@@ -1,0 +1,35 @@
+import type { NoteMeta, NoteStore } from '../storage/types';
+import { parseTasks, type Task } from './parse';
+
+/** Tasks of every note, re-reading only notes whose modified date changed. */
+export class TaskIndex {
+  private byNote = new Map<string, { modified: string; tasks: Task[] }>();
+
+  get all(): Task[] {
+    return [...this.byNote.values()].flatMap((n) => n.tasks);
+  }
+
+  /** Updates the index from known content (after an edit), without a read. */
+  set(note: NoteMeta, markdown: string) {
+    this.byNote.set(note.id, { modified: note.modified, tasks: parseTasks(note.id, note.name, markdown) });
+  }
+
+  delete(noteId: string) {
+    this.byNote.delete(noteId);
+  }
+
+  async refresh(store: NoteStore, notes: NoteMeta[]) {
+    const ids = new Set(notes.map((n) => n.id));
+    for (const id of this.byNote.keys()) if (!ids.has(id)) this.byNote.delete(id);
+    const stale = notes.filter((n) => this.byNote.get(n.id)?.modified !== n.modified);
+    const queue = [...stale];
+    const worker = async () => {
+      for (let n = queue.shift(); n; n = queue.shift()) this.set(n, await store.read(n.id));
+    };
+    await Promise.all(Array.from({ length: 4 }, worker));
+  }
+
+  clear() {
+    this.byNote.clear();
+  }
+}

@@ -1,4 +1,4 @@
-import { ensureMd, type NoteMeta, type NoteStore } from './types';
+import { ensureMd, type Config, type NoteMeta, type NoteStore } from './types';
 
 /**
  * Notes stored as plain .md files in one Google Drive folder.
@@ -9,6 +9,7 @@ const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 const FIELDS = 'id,name,modifiedTime';
 const MIME = 'text/markdown';
+const CONFIG = '.notes-tracker.json';
 
 interface DriveFile {
   id: string;
@@ -74,12 +75,12 @@ export class DriveStore implements NoteStore {
     return (await this.fetch(`${API}/files/${id}?alt=media`)).text();
   }
 
-  async create(name: string, content: string) {
+  async create(name: string, content: string, mime = MIME) {
     const boundary = `nt${crypto.randomUUID()}`;
-    const metadata = { name: ensureMd(name), mimeType: MIME, parents: [await this.folder()] };
+    const metadata = { name: mime === MIME ? ensureMd(name) : name, mimeType: mime, parents: [await this.folder()] };
     const body =
       `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n` +
-      `--${boundary}\r\nContent-Type: ${MIME}; charset=UTF-8\r\n\r\n${content}\r\n--${boundary}--`;
+      `--${boundary}\r\nContent-Type: ${mime}; charset=UTF-8\r\n\r\n${content}\r\n--${boundary}--`;
     return meta(
       await this.json<DriveFile>(`${UPLOAD}/files?uploadType=multipart&fields=${FIELDS}`, {
         method: 'POST',
@@ -89,11 +90,11 @@ export class DriveStore implements NoteStore {
     );
   }
 
-  async write(id: string, content: string) {
+  async write(id: string, content: string, mime = MIME) {
     return meta(
       await this.json<DriveFile>(`${UPLOAD}/files/${id}?uploadType=media&fields=${FIELDS}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': `${MIME}; charset=UTF-8` },
+        headers: { 'Content-Type': `${mime}; charset=UTF-8` },
         body: content,
       }),
     );
@@ -116,5 +117,26 @@ export class DriveStore implements NoteStore {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ trashed: true }),
     });
+  }
+
+  private configId?: string;
+
+  private async findConfig(): Promise<string | undefined> {
+    if (this.configId) return this.configId;
+    const query = `'${await this.folder()}' in parents and name='${CONFIG}' and trashed=false`;
+    const found = await this.json<{ files: DriveFile[] }>(`${API}/files?q=${encodeURIComponent(query)}&fields=files(id)`);
+    return (this.configId = found.files[0]?.id);
+  }
+
+  async getConfig(): Promise<Config> {
+    const id = await this.findConfig();
+    return id ? JSON.parse(await this.read(id)) : {};
+  }
+
+  async setConfig(config: Config) {
+    const id = await this.findConfig();
+    const body = JSON.stringify(config, null, 2);
+    if (id) await this.write(id, body, 'application/json');
+    else this.configId = (await this.create(CONFIG, body, 'application/json')).id;
   }
 }

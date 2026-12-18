@@ -3,10 +3,16 @@ import { GoogleAuth } from '../auth/google';
 import { DriveStore } from '../storage/drive-store';
 import { LocalStore } from '../storage/local-store';
 import { title, type NoteMeta, type NoteStore } from '../storage/types';
+import { CalendarSync } from '../calendar/calendar-sync';
+import { isoDay, setDone, type Task } from '../tasks/parse';
+import { TaskIndex } from '../tasks/task-index';
 import './note-editor';
+import './task-list';
+import type { TaskView } from './task-list';
 
 type SaveState = 'saved' | 'pending' | 'saving' | 'error';
 const SAVE_DELAY = 800;
+const SYNC_DELAY = 5000;
 
 export class AppShell extends LitElement {
   static properties = {
@@ -17,7 +23,16 @@ export class AppShell extends LitElement {
     save: { state: true },
     error: { state: true },
     signedIn: { state: true },
+    view: { state: true },
+    tasks: { state: true },
+    syncState: { state: true },
+    menu: { state: true },
   };
+  /** Mobile only: whether the sidebar is shown instead of the main pane. */
+  declare menu: boolean;
+  declare view: TaskView | 'note';
+  declare tasks: Task[];
+  declare syncState: string;
   declare notes: NoteMeta[];
   declare current?: NoteMeta;
   declare content: string;
@@ -30,6 +45,10 @@ export class AppShell extends LitElement {
   private store: NoteStore = new LocalStore();
   private timer?: number;
   private draft?: { id: string; content: string };
+  private index = new TaskIndex();
+  private calendar = new CalendarSync(this.auth.getToken);
+  private syncTimer?: number;
+  private indexReady = false;
 
   constructor() {
     super();
@@ -39,6 +58,10 @@ export class AppShell extends LitElement {
     this.save = 'saved';
     this.error = '';
     this.signedIn = false;
+    this.view = 'today';
+    this.tasks = [];
+    this.syncState = '';
+    this.menu = false;
   }
 
   connectedCallback() {
@@ -74,6 +97,7 @@ export class AppShell extends LitElement {
       this.store = new DriveStore(this.auth.getToken, import.meta.env.VITE_NOTES_FOLDER || 'Notes');
       this.signedIn = true;
       this.current = undefined;
+      this.index.clear();
     });
     await this.refresh();
   }
@@ -84,12 +108,70 @@ export class AppShell extends LitElement {
     this.store = new LocalStore();
     this.signedIn = false;
     this.current = undefined;
+    this.index.clear();
+    this.syncState = '';
     await this.refresh();
   }
 
   private async refresh() {
     const notes = await this.run(() => this.store.list());
-    if (notes) this.notes = notes.sort((a, b) => b.modified.localeCompare(a.modified));
+    if (!notes) return;
+    this.notes = notes.sort((a, b) => b.modified.localeCompare(a.modified));
+    this.indexReady = false;
+    if ((await this.run(() => this.index.refresh(this.store, this.notes))) === undefined && this.error) return;
+    this.indexReady = true;
+    this.tasks = this.index.all;
+    this.scheduleSync(0);
+  }
+
+  /** Pushes dated tasks to Google Calendar, debounced. Only once every note is indexed. */
+  private scheduleSync(delay = SYNC_DELAY) {
+    if (!this.signedIn) return;
+    clearTimeout(this.syncTimer);
+    this.syncTimer = window.setTimeout(() => void this.syncCalendar(), delay);
+  }
+
+  private async syncCalendar() {
+    if (!this.indexReady || !this.signedIn) return;
+    this.syncState = 'Synchronisation de l’agenda…';
+    const r = await this.run(() => this.calendar.sync(this.store, this.index.all));
+    this.syncState = r
+      ? `Agenda à jour ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
+      : 'Agenda non synchronisé';
+  }
+
+  private async toggleTask(e: CustomEvent<{ task: Task; done: boolean }>) {
+    const { task, done } = e.detail;
+    const note = this.notes.find((n) => n.id === task.noteId);
+    if (!note) return;
+    if (this.current?.id === note.id) {
+      this.content = setDone(this.content, task.line, done);
+      this.draft = { id: note.id, content: this.content };
+      await this.flush();
+      return;
+    }
+    const meta = await this.run(async () => {
+      const md = setDone(await this.store.read(note.id), task.line, done);
+      const meta = await this.store.write(note.id, md);
+      this.index.set(meta, md);
+      return meta;
+    });
+    if (!meta) return;
+    this.notes = [meta, ...this.notes.filter((n) => n.id !== meta.id)];
+    this.tasks = this.index.all;
+    this.scheduleSync();
+  }
+
+  private async openById(id: string) {
+    const note = this.notes.find((n) => n.id === id);
+    if (note) await this.open(note);
+  }
+
+  private async showView(view: TaskView) {
+    await this.flush();
+    this.current = undefined;
+    this.view = view;
+    this.menu = false;
   }
 
   private async open(note: NoteMeta) {
@@ -98,6 +180,8 @@ export class AppShell extends LitElement {
     if (text === undefined) return;
     this.current = note;
     this.content = text;
+    this.view = 'note';
+    this.menu = false;
   }
 
   private async create() {
@@ -111,6 +195,8 @@ export class AppShell extends LitElement {
     this.notes = [note, ...this.notes];
     this.current = note;
     this.content = '';
+    this.view = 'note';
+    this.menu = false;
   }
 
   private onChange(e: CustomEvent<string>) {
@@ -137,6 +223,9 @@ export class AppShell extends LitElement {
     }
     this.notes = [meta, ...this.notes.filter((n) => n.id !== meta.id)];
     if (this.current?.id === meta.id) this.current = meta;
+    this.index.set(meta, draft.content);
+    this.tasks = this.index.all;
+    this.scheduleSync();
     this.save = this.draft ? 'pending' : 'saved';
   }
 
@@ -148,6 +237,9 @@ export class AppShell extends LitElement {
     if (!meta) return;
     this.current = meta;
     this.notes = this.notes.map((n) => (n.id === meta.id ? meta : n));
+    this.index.set(meta, this.content);
+    this.tasks = this.index.all;
+    this.scheduleSync();
   }
 
   private async removeNote() {
@@ -158,7 +250,18 @@ export class AppShell extends LitElement {
     await this.run(() => this.store.remove(note.id));
     this.notes = this.notes.filter((n) => n.id !== note.id);
     this.current = undefined;
+    this.view = 'today';
     this.save = 'saved';
+    this.index.delete(note.id);
+    this.tasks = this.index.all;
+    this.scheduleSync();
+  }
+
+  private count(view: TaskView) {
+    const today = isoDay();
+    if (view === 'inbox') return this.tasks.filter((t) => !t.done && !t.date).length;
+    if (view === 'today') return this.tasks.filter((t) => !t.done && t.date && t.date <= today).length;
+    return 0;
   }
 
   private get visible() {
@@ -169,11 +272,19 @@ export class AppShell extends LitElement {
   render() {
     const saveLabel = { saved: 'Enregistré', pending: 'Modifié…', saving: 'Enregistrement…', error: 'Non enregistré' }[this.save];
     return html`
-      <aside class=${this.current ? 'hidden-mobile' : ''}>
+      <aside class=${this.menu ? '' : 'hidden-mobile'}>
         <header>
           <strong>Notes</strong>
           <button @click=${this.create} title="Nouvelle note">＋</button>
         </header>
+        <nav>
+          ${(['today', 'upcoming', 'inbox'] as const).map(
+            (v) => html`<button class=${this.view === v ? 'active' : ''} @click=${() => this.showView(v)}>
+              ${{ today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date' }[v]}
+              <span class="count">${this.count(v) || ''}</span>
+            </button>`,
+          )}
+        </nav>
         <input
           type="search"
           placeholder="Rechercher…"
@@ -191,6 +302,11 @@ export class AppShell extends LitElement {
         </ul>
         <footer>
           <small>${this.store.label}</small>
+          ${this.signedIn
+            ? html`<button class="link" @click=${() => this.syncCalendar()} title="Synchroniser maintenant">
+                ${this.syncState || 'Synchroniser l’agenda'}
+              </button>`
+            : nothing}
           ${!this.auth.configured
             ? html`<small class="muted">Ajoute VITE_GOOGLE_CLIENT_ID pour Google Drive</small>`
             : this.signedIn
@@ -198,19 +314,27 @@ export class AppShell extends LitElement {
               : html`<button class="link" @click=${() => this.useDrive(true)}>Se connecter à Google</button>`}
         </footer>
       </aside>
-      <main class=${this.current ? '' : 'hidden-mobile'}>
+      <main class=${this.menu ? 'hidden-mobile' : ''}>
         ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}
         ${this.current
           ? html`
               <div class="toolbar">
-                <button class="back" @click=${async () => { await this.flush(); this.current = undefined; }}>‹ Notes</button>
+                <button class="back" @click=${async () => { await this.flush(); this.menu = true; }}>‹ Menu</button>
                 <span class="status ${this.save}">${saveLabel}</span>
                 <button class="link danger" @click=${this.removeNote}>Supprimer</button>
               </div>
               <input class="title" .value=${title(this.current.name)} @change=${this.rename} aria-label="Titre" />
               <note-editor .markdown=${this.content} @change=${this.onChange}></note-editor>
             `
-          : html`<p class="empty">Choisis une note ou crée‑en une.</p>`}
+          : html`
+              <div class="toolbar"><button class="back" @click=${() => (this.menu = true)}>‹ Menu</button></div>
+              <task-list
+                .tasks=${this.tasks}
+                .view=${this.view === 'note' ? 'today' : this.view}
+                @toggle=${this.toggleTask}
+                @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
+              ></task-list>
+            `}
       </main>
     `;
   }
@@ -221,8 +345,11 @@ export class AppShell extends LitElement {
     header, footer, .toolbar { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
     footer { flex-direction: column; align-items: flex-start; margin-top: auto; }
     ul { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; }
-    li button { width: 100%; text-align: left; padding: .4rem .5rem; border-radius: 6px; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
-    li button:hover, li button.active { background: var(--hover); }
+    nav { display: flex; flex-direction: column; }
+    nav button { display: flex; justify-content: space-between; }
+    nav button, li button { width: 100%; text-align: left; padding: .4rem .5rem; border-radius: 6px; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+    nav button:hover, nav button.active, li button:hover, li button.active { background: var(--hover); }
+    .count { color: var(--muted); font-size: .8rem; }
     input[type='search'] { padding: .4rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; font: inherit; }
     header button { border: 0; background: none; font-size: 1.2rem; cursor: pointer; color: inherit; }
     main { overflow: auto; padding: 1rem clamp(1rem, 5vw, 4rem); min-width: 0; }

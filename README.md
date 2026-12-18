@@ -1,6 +1,6 @@
 # Notes
 
-PWA de prise de notes : de simples fichiers Markdown dans un dossier Google Drive, un éditeur par blocs, et bientôt les tâches dans Google Agenda et le suivi sport.
+PWA de prise de notes : de simples fichiers Markdown dans un dossier Google Drive, un éditeur par blocs, des tâches synchronisées avec Google Agenda, et bientôt le suivi sport.
 
 Stack : TypeScript, [Lit](https://lit.dev), [TipTap](https://tiptap.dev) (sans framework), Vite + `vite-plugin-pwa`.
 
@@ -24,6 +24,23 @@ Sans Client ID, l'app fonctionne avec un stockage local au navigateur (IndexedDB
 5. Copie le Client ID dans `.env.local`.
 
 L'app demande le scope `drive` complet pour voir aussi les `.md` créés hors de l'app (Obsidian, Drive pour ordinateur). En mode *Testing*, Google demande de se reconnecter environ tous les 7 jours.
+
+## Tâches
+
+Une tâche est une case à cocher Markdown dans n'importe quelle note (compatible avec le plugin Obsidian Tasks) :
+
+```md
+- [ ] Appeler Anna @2026-12-20 16:00 #travail
+- [ ] Pompes ×100 📅 2026-12-19 #santé
+- [ ] Idée sans date
+```
+
+- Date : `@AAAA-MM-JJ` ou `📅 AAAA-MM-JJ`, heure `HH:MM` optionnelle. Tags : `#tag`.
+- Vues **Aujourd'hui** (en retard + du jour), **À venir**, **Sans date**. Cocher dans une vue modifie le fichier `.md`.
+
+## Google Agenda
+
+Une fois connecté, les tâches datées sont copiées dans un agenda dédié **Tâches (Notes)**, créé par l'app (scope `calendar.app.created` : l'app ne voit pas tes autres agendas). Tâche avec heure : évènement de 30 min ; sans heure : journée entière ; tâche cochée : préfixe ✓. Modifier le texte d'une tâche remplace l'évènement. La synchro se fait au démarrage, quelques secondes après une modification, ou via le bouton en bas de la barre latérale. L'id de l'agenda est gardé dans `.notes-tracker.json` dans le dossier de notes, pour que PC et mobile utilisent le même.
 
 ## Stockage
 

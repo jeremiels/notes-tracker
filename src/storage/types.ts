@@ -13,7 +13,12 @@ export interface NoteStore {
   write(id: string, content: string): Promise<NoteMeta>;
   rename(id: string, name: string): Promise<NoteMeta>;
   remove(id: string): Promise<void>;
+  /** Small JSON settings shared across devices (e.g. the Google Calendar id). */
+  getConfig(): Promise<Config>;
+  setConfig(config: Config): Promise<void>;
 }
+
+export type Config = Record<string, string>;
 
 export const ensureMd = (name: string) => (name.toLowerCase().endsWith('.md') ? name : `${name}.md`);
 export const title = (name: string) => name.replace(/\.md$/i, '');

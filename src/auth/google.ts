@@ -1,10 +1,14 @@
 /**
  * Google sign-in with Google Identity Services (token model), fully client-side.
  * Access tokens last about an hour; we re-request silently when one expires.
- * Calendar scopes will be added in step 2.
+ * Scopes: Drive (notes) and a calendar the app creates (tasks).
  */
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
-export const SCOPES = ['https://www.googleapis.com/auth/drive'].join(' ');
+export const SCOPES = [
+  'https://www.googleapis.com/auth/drive',
+  // Create one calendar and manage only the calendars this app created.
+  'https://www.googleapis.com/auth/calendar.app.created',
+].join(' ');
 
 interface TokenResponse {
   access_token: string;

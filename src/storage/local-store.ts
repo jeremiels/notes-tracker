@@ -1,4 +1,4 @@
-import { ensureMd, type NoteMeta, type NoteStore } from './types';
+import { ensureMd, type Config, type NoteMeta, type NoteStore } from './types';
 
 /**
  * Notes kept in the browser (IndexedDB). Used when not signed in to Google,
@@ -66,5 +66,13 @@ export class LocalStore implements NoteStore {
 
   async remove(id: string) {
     await tx('readwrite', (s) => s.delete(id));
+  }
+
+  async getConfig(): Promise<Config> {
+    return JSON.parse(localStorage.getItem('nt.config') ?? '{}');
+  }
+
+  async setConfig(config: Config) {
+    localStorage.setItem('nt.config', JSON.stringify(config));
   }
 }

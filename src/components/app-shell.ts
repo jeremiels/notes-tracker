@@ -8,7 +8,11 @@ import { isoDay, setDone, type Task } from '../tasks/parse';
 import { TaskIndex } from '../tasks/task-index';
 import './note-editor';
 import './task-list';
+import './sport-view';
 import type { TaskView } from './task-list';
+import { addEntry, newTracker, type Entry, type Tracker } from '../sport/tracker';
+
+type View = TaskView | 'sport';
 
 type SaveState = 'saved' | 'pending' | 'saving' | 'error';
 const SAVE_DELAY = 800;
@@ -25,13 +29,15 @@ export class AppShell extends LitElement {
     signedIn: { state: true },
     view: { state: true },
     tasks: { state: true },
+    trackers: { state: true },
     syncState: { state: true },
     menu: { state: true },
   };
   /** Mobile only: whether the sidebar is shown instead of the main pane. */
   declare menu: boolean;
-  declare view: TaskView | 'note';
+  declare view: View | 'note';
   declare tasks: Task[];
+  declare trackers: Tracker[];
   declare syncState: string;
   declare notes: NoteMeta[];
   declare current?: NoteMeta;
@@ -60,6 +66,7 @@ export class AppShell extends LitElement {
     this.signedIn = false;
     this.view = 'today';
     this.tasks = [];
+    this.trackers = [];
     this.syncState = '';
     this.menu = false;
   }
@@ -120,8 +127,38 @@ export class AppShell extends LitElement {
     this.indexReady = false;
     if ((await this.run(() => this.index.refresh(this.store, this.notes))) === undefined && this.error) return;
     this.indexReady = true;
-    this.tasks = this.index.all;
+    this.syncIndex();
     this.scheduleSync(0);
+  }
+
+  private syncIndex() {
+    this.tasks = this.index.all;
+    this.trackers = this.index.trackers.sort((a, b) => a.noteName.localeCompare(b.noteName));
+  }
+
+  private async addEntry(e: CustomEvent<{ tracker: Tracker; entry: Entry }>) {
+    const { tracker, entry } = e.detail;
+    const note = this.notes.find((n) => n.id === tracker.noteId);
+    if (!note) return;
+    const meta = await this.run(async () => {
+      const md = addEntry(await this.store.read(note.id), entry);
+      const meta = await this.store.write(note.id, md);
+      this.index.set(meta, md);
+      return meta;
+    });
+    if (!meta) return;
+    this.notes = [meta, ...this.notes.filter((n) => n.id !== meta.id)];
+    this.syncIndex();
+  }
+
+  private async newTracker(e: CustomEvent<{ name: string; unit: string; goal?: number }>) {
+    const { name, unit, goal } = e.detail;
+    const md = newTracker(unit, goal);
+    const meta = await this.run(() => this.store.create(name, md));
+    if (!meta) return;
+    this.index.set(meta, md);
+    this.notes = [meta, ...this.notes];
+    this.syncIndex();
   }
 
   /** Pushes dated tasks to Google Calendar, debounced. Only once every note is indexed. */
@@ -158,7 +195,7 @@ export class AppShell extends LitElement {
     });
     if (!meta) return;
     this.notes = [meta, ...this.notes.filter((n) => n.id !== meta.id)];
-    this.tasks = this.index.all;
+    this.syncIndex();
     this.scheduleSync();
   }
 
@@ -167,7 +204,7 @@ export class AppShell extends LitElement {
     if (note) await this.open(note);
   }
 
-  private async showView(view: TaskView) {
+  private async showView(view: View) {
     await this.flush();
     this.current = undefined;
     this.view = view;
@@ -224,7 +261,7 @@ export class AppShell extends LitElement {
     this.notes = [meta, ...this.notes.filter((n) => n.id !== meta.id)];
     if (this.current?.id === meta.id) this.current = meta;
     this.index.set(meta, draft.content);
-    this.tasks = this.index.all;
+    this.syncIndex();
     this.scheduleSync();
     this.save = this.draft ? 'pending' : 'saved';
   }
@@ -238,7 +275,7 @@ export class AppShell extends LitElement {
     this.current = meta;
     this.notes = this.notes.map((n) => (n.id === meta.id ? meta : n));
     this.index.set(meta, this.content);
-    this.tasks = this.index.all;
+    this.syncIndex();
     this.scheduleSync();
   }
 
@@ -253,11 +290,11 @@ export class AppShell extends LitElement {
     this.view = 'today';
     this.save = 'saved';
     this.index.delete(note.id);
-    this.tasks = this.index.all;
+    this.syncIndex();
     this.scheduleSync();
   }
 
-  private count(view: TaskView) {
+  private count(view: View) {
     const today = isoDay();
     if (view === 'inbox') return this.tasks.filter((t) => !t.done && !t.date).length;
     if (view === 'today') return this.tasks.filter((t) => !t.done && t.date && t.date <= today).length;
@@ -278,9 +315,9 @@ export class AppShell extends LitElement {
           <button @click=${this.create} title="Nouvelle note">＋</button>
         </header>
         <nav>
-          ${(['today', 'upcoming', 'inbox'] as const).map(
+          ${(['today', 'upcoming', 'inbox', 'sport'] as const).map(
             (v) => html`<button class=${this.view === v ? 'active' : ''} @click=${() => this.showView(v)}>
-              ${{ today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date' }[v]}
+              ${{ today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', sport: 'Sport' }[v]}
               <span class="count">${this.count(v) || ''}</span>
             </button>`,
           )}
@@ -328,12 +365,19 @@ export class AppShell extends LitElement {
             `
           : html`
               <div class="toolbar"><button class="back" @click=${() => (this.menu = true)}>‹ Menu</button></div>
-              <task-list
-                .tasks=${this.tasks}
-                .view=${this.view === 'note' ? 'today' : this.view}
-                @toggle=${this.toggleTask}
-                @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
-              ></task-list>
+              ${this.view === 'sport'
+                ? html`<sport-view
+                    .trackers=${this.trackers}
+                    @add-entry=${this.addEntry}
+                    @new-tracker=${this.newTracker}
+                    @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
+                  ></sport-view>`
+                : html`<task-list
+                    .tasks=${this.tasks}
+                    .view=${this.view === 'note' ? 'today' : this.view}
+                    @toggle=${this.toggleTask}
+                    @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
+                  ></task-list>`}
             `}
       </main>
     `;

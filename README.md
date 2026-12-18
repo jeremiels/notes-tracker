@@ -1,6 +1,6 @@
 # Notes
 
-PWA de prise de notes : de simples fichiers Markdown dans un dossier Google Drive, un éditeur par blocs, des tâches synchronisées avec Google Agenda, et bientôt le suivi sport.
+PWA de prise de notes : de simples fichiers Markdown dans un dossier Google Drive, un éditeur par blocs, des tâches synchronisées avec Google Agenda, et des suivis sport.
 
 Stack : TypeScript, [Lit](https://lit.dev), [TipTap](https://tiptap.dev) (sans framework), Vite + `vite-plugin-pwa`.
 
@@ -41,6 +41,21 @@ Une tâche est une case à cocher Markdown dans n'importe quelle note (compatibl
 ## Google Agenda
 
 Une fois connecté, les tâches datées sont copiées dans un agenda dédié **Tâches (Notes)**, créé par l'app (scope `calendar.app.created` : l'app ne voit pas tes autres agendas). Tâche avec heure : évènement de 30 min ; sans heure : journée entière ; tâche cochée : préfixe ✓. Modifier le texte d'une tâche remplace l'évènement. La synchro se fait au démarrage, quelques secondes après une modification, ou via le bouton en bas de la barre latérale. L'id de l'agenda est gardé dans `.notes-tracker.json` dans le dossier de notes, pour que PC et mobile utilisent le même.
+
+## Suivi sport
+
+Un suivi est une note normale qui contient une ligne `suivi::` (l'unité), un objectif par jour optionnel et des entrées datées :
+
+```md
+suivi:: reps
+objectif:: 100
+
+- 2026-12-18 60
+- 2026-12-18 40 le soir
+- 2026-12-17 80
+```
+
+La vue **Sport** montre pour chaque suivi le total du jour face à l'objectif, un graphique sur 30 jours, les totaux 7 et 30 jours, et un formulaire d'ajout rapide (valeur, commentaire, date). Les entrées d'un même jour s'additionnent ; la virgule décimale est acceptée (`5,2`). Le bouton « Nouveau suivi » crée la note.
 
 ## Stockage
 

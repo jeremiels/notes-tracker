@@ -17,7 +17,7 @@ Sans Client ID, l'app fonctionne avec un stockage local au navigateur (IndexedDB
 ## Configurer Google (une fois)
 
 1. Dans [Google Cloud Console](https://console.cloud.google.com/), crée un projet.
-2. **APIs & Services → Library** : active **Google Drive API** (et **Google Calendar API** pour l'étape 2).
+2. **APIs & Services → Library** : active **Google Drive API** et **Google Calendar API**.
 3. **OAuth consent screen** : type *External*, statut *Testing*, ajoute ton adresse Gmail comme *test user*.
 4. **Credentials → Create credentials → OAuth client ID** : type *Web application*, origines JavaScript autorisées :
    `http://localhost:5173`, `http://localhost:4173` et l'URL de déploiement.

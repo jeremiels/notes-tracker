@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { distanceSummary, distanceTrackers, excerpt, heatmap, relativeTime, totalsByDay, weekStart, wordCount } from './stats';
+import { distanceSummary, distanceTrackers, excerpt, goalProgress, heatmap, periods, relativeTime, totalsByDay, weekStart, wordCount } from './stats';
 import type { Tracker } from '../sport/tracker';
 
 const run: Tracker = {
@@ -63,5 +63,23 @@ describe('home stats', () => {
     expect(relativeTime('2026-12-19T06:00:00', now)).toBe('il y a 4 h');
     expect(relativeTime('2026-12-18T22:00:00', now)).toBe('hier');
     expect(relativeTime('2026-12-15T10:00:00', now)).toBe('il y a 4 j');
+  });
+});
+
+describe('distance goals', () => {
+  it('finds month and year bounds', () => {
+    expect(periods('2027-02-10')).toEqual({ month: { from: '2027-02-01', to: '2027-02-28' }, year: { from: '2027-01-01', to: '2027-12-31' } });
+  });
+  it('measures pace against a steady line', () => {
+    const totals = new Map([['2026-12-01', 20], ['2026-12-05', 10], ['2026-11-30', 99]]);
+    const g = goalProgress(totals, 155, '2026-12-01', '2026-12-31', '2026-12-10');
+    expect(g.done).toBe(30);
+    expect(g.expected).toBeCloseTo(50); // 10 of 31 days
+    expect(g.ahead).toBeCloseTo(-20);
+    expect(g.perDay).toBeCloseTo(125 / 22); // 22 days left, today included
+    expect(g.projection).toBeCloseTo(93);
+  });
+  it('needs nothing more once reached', () => {
+    expect(goalProgress(new Map([['2026-12-02', 60]]), 50, '2026-12-01', '2026-12-31', '2026-12-03').perDay).toBe(0);
   });
 });

@@ -8,6 +8,7 @@ const CALENDAR = 'nt.calendar';
 const REMINDERS = 'nt.reminders';
 const LEAD = 'nt.reminderLead';
 const PREVIEWS = 'nt.linkPreviews';
+const LAST_BACKUP = 'nt.lastBackup';
 
 export const settings = {
   get storage(): StorageMode {
@@ -44,5 +45,12 @@ export const settings = {
   },
   set previews(v: PreviewMode) {
     localStorage.setItem(PREVIEWS, v);
+  },
+  /** When a .zip backup was last downloaded on this device (ISO date), if ever. */
+  get lastBackup(): string | undefined {
+    return localStorage.getItem(LAST_BACKUP) ?? undefined;
+  },
+  set lastBackup(v: string | undefined) {
+    if (v) localStorage.setItem(LAST_BACKUP, v);
   },
 };

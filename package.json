@@ -23,6 +23,7 @@
     "@tiptap/pm": "^3.35.3",
     "@tiptap/starter-kit": "^3.35.3",
     "@tiptap/suggestion": "^3.35.3",
+    "fflate": "^0.8.4",
     "lit": "^3.3.3",
     "lucide": "^1.94.0",
     "sql.js": "^1.17.0"

@@ -6,6 +6,7 @@ import { getTheme, setTheme, type Theme } from '../theme';
 import { DriveStore } from '../storage/drive-store';
 import { LocalStore } from '../storage/local-store';
 import { folderOf, title, type NoteMeta, type NoteStore } from '../storage/types';
+import { backupName, collect, fromZip, plan, restore, toZip, type Backup, type RestorePlan } from '../storage/backup';
 import { ancestors, baseName, buildTree, joinPath, parentPath, rebase, within, type FolderNode } from '../notes/folders';
 import './note-tree';
 import type { NoteTree } from './note-tree';
@@ -83,6 +84,8 @@ export class AppShell extends LitElement {
     previewing: { state: true },
     folders: { state: true },
     openFolders: { state: true },
+    backupBusy: { state: true },
+    pendingRestore: { state: true },
   };
   /** Every folder path of the notes folder, empty ones included. */
   declare folders: string[];
@@ -110,6 +113,12 @@ export class AppShell extends LitElement {
   /** Whether the note's ⋯ menu is open. */
   declare more: boolean;
   private toastTimer?: number;
+  /** What the backup section is doing ("Export…", "Restauration 3/40"), empty when idle. */
+  declare backupBusy: string;
+  /** A backup file read and compared with the store, waiting for « Restaurer ». */
+  declare pendingRestore?: { file: string; backup: Backup; plan: RestorePlan };
+  /** Result of the last export or restore, shown under the buttons. */
+  private backupDone = '';
   declare blocker?: Blocker;
   /** Mobile only: whether the sidebar is shown instead of the main pane. */
   declare menu: boolean;
@@ -164,6 +173,7 @@ export class AppShell extends LitElement {
     this.tagsOpen = true;
     this.allTags = false;
     this.folders = [];
+    this.backupBusy = '';
     this.openFolders = new Set(JSON.parse(localStorage.getItem('nt.openFolders') ?? '[]'));
   }
 
@@ -796,6 +806,98 @@ export class AppShell extends LitElement {
     </div>`;
   }
 
+  /** Downloads every note as a .zip of Markdown files, folders kept. */
+  private async exportBackup() {
+    if (this.backupBusy) return;
+    this.backupBusy = 'Préparation…';
+    this.backupDone = '';
+    await this.flush();
+    const backup = await this.run(() => collect(this.store));
+    if (backup) {
+      const name = backupName();
+      const blob = new Blob([toZip(backup, name) as Uint8Array<ArrayBuffer>], { type: 'application/zip' });
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${name}.zip` });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+      settings.lastBackup = new Date().toISOString();
+      const n = backup.notes.length;
+      this.backupDone = `${n} note${n > 1 ? 's' : ''} dans ${name}.zip`;
+    }
+    this.backupBusy = '';
+  }
+
+  /** Reads the chosen .zip and shows what restoring it would change. */
+  private async pickBackup(e: Event) {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || this.backupBusy) return;
+    this.backupBusy = 'Lecture…';
+    this.backupDone = '';
+    await this.flush();
+    const read = await this.run(async () => {
+      const backup = fromZip(new Uint8Array(await file.arrayBuffer()));
+      return { file: file.name, backup, plan: await plan(this.store, backup) };
+    });
+    this.pendingRestore = read;
+    this.backupBusy = '';
+  }
+
+  private async applyRestore() {
+    const p = this.pendingRestore;
+    if (!p || this.backupBusy) return;
+    this.backupBusy = 'Restauration…';
+    await this.flush();
+    const ok = await this.run(async () => {
+      await restore(this.store, p.backup, p.plan, (done, total) => (this.backupBusy = `Restauration ${done}/${total}…`));
+      return true;
+    });
+    this.pendingRestore = undefined;
+    this.backupBusy = '';
+    if (!ok) return;
+    const n = p.plan.added.length + p.plan.replaced.length;
+    this.backupDone = n ? `${n} note${n > 1 ? 's' : ''} restaurée${n > 1 ? 's' : ''} depuis ${p.file}` : `Rien à restaurer : tout est déjà à jour`;
+    const mine = this.current && p.plan.replaced.find((r) => r.id === this.current!.id);
+    if (mine) this.content = mine.content;
+    await this.refresh();
+  }
+
+  private renderBackup() {
+    const p = this.pendingRestore;
+    const last = settings.lastBackup;
+    const count = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
+    return html`
+      <h2 class="section-label">Sauvegarde</h2>
+      <div class="card backup">
+        <p class="backup-text">
+          Toutes les notes en fichiers Markdown dans un .zip, dossiers compris. Le fichier s’ouvre tel quel dans Obsidian ou n’importe quel éditeur.
+          ${settings.storage === 'browser' ? html`<b>Conseillé ici :</b> vider les données du navigateur efface les notes.` : nothing}
+        </p>
+        <div class="backup-actions">
+          <button class="btn primary" ?disabled=${!!this.backupBusy || !!this.blocker} @click=${this.exportBackup}>${icon('download')}Exporter (.zip)</button>
+          <label class="btn ${this.backupBusy || this.blocker ? 'disabled' : ''}">${icon('archive-restore')}Restaurer…
+            <input type="file" accept=".zip,application/zip" hidden ?disabled=${!!this.backupBusy || !!this.blocker} @change=${this.pickBackup} />
+          </label>
+          <small class="backup-status" role="status">${this.backupBusy || this.backupDone || (last ? `Dernière sauvegarde le ${new Date(last).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}` : 'Aucune sauvegarde sur cet appareil')}</small>
+        </div>
+        ${p
+          ? html`<div class="restore-plan">
+              <p><b>${p.file}</b> · ${count(p.backup.notes.length, 'note')}${p.backup.folders.length ? `, ${count(p.backup.folders.length, 'dossier')}` : ''}</p>
+              <ul>
+                <li>${count(p.plan.added.length, 'note nouvelle', 'notes nouvelles')}</li>
+                <li>${count(p.plan.replaced.length, 'note remplacée', 'notes remplacées')} par la version du .zip (même nom, même dossier)</li>
+                <li>${count(p.plan.same, 'note déjà identique', 'notes déjà identiques')}</li>
+              </ul>
+              <p class="hint">Aucune note n’est supprimée : celles absentes du .zip restent telles quelles.</p>
+              <div class="backup-actions">
+                <button class="btn primary" ?disabled=${!!this.backupBusy} @click=${this.applyRestore}>Restaurer dans « ${this.store.label} »</button>
+                <button class="btn" ?disabled=${!!this.backupBusy} @click=${() => (this.pendingRestore = undefined)}>Annuler</button>
+              </div>
+            </div>`
+          : nothing}
+      </div>`;
+  }
+
   private renderSettings() {
     const mode = settings.storage;
     const google = this.auth.configured;
@@ -820,7 +922,8 @@ export class AppShell extends LitElement {
             ? 'Fichiers .md dans un dossier Drive, accessibles depuis le PC et le mobile.'
             : 'Nécessite un Client ID Google (voir README).', !google)}
         </div>
-        <p class="hint">Changer de stockage ne déplace pas les notes existantes.</p>
+        <p class="hint">Changer de stockage ne déplace pas les notes existantes : exporte un .zip ici, puis restaure-le dans le nouveau stockage.</p>
+        ${this.renderBackup()}
         <h2 class="section-label">Rappels</h2>
         <div class="card">
           <label class="option ${Reminders.supported ? '' : 'disabled'}">
@@ -894,6 +997,7 @@ export class AppShell extends LitElement {
       const to: Space = getSpace(this.content) === 'pro' ? 'perso' : 'pro';
       actions.push({ id: 'move', label: `Déplacer la note vers ${SPACE_LABELS[to]}`, section: 'Actions', icon: 'briefcase', keywords: 'espace perso pro deplacer', run: () => this.moveNote(to) });
     }
+    actions.push({ id: 'backup', label: 'Exporter une sauvegarde (.zip)', section: 'Actions', icon: 'download', keywords: 'sauvegarde backup export zip telecharger markdown', run: () => void this.exportBackup() });
     if (this.signedIn && settings.calendar) {
       actions.push({ id: 'sync', label: 'Synchroniser l’agenda', section: 'Actions', icon: 'sync', keywords: 'google calendar', run: () => void this.syncCalendar() });
     }
@@ -1591,6 +1695,18 @@ export class AppShell extends LitElement {
     .option.disabled { opacity: .55; cursor: default; }
     .sub { margin: -4px 0 10px 24px; font-size: 13px; color: var(--text-2); }
     .hint { color: var(--muted); font-size: 13px; margin: 8px 2px; }
+    .backup { padding: 12px 14px; }
+    .backup-text { margin: 0 0 10px; font-size: 13px; color: var(--text-2); }
+    .backup-text b { font-weight: 500; color: var(--text); }
+    .backup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .backup .btn { background: var(--bg); }
+    .backup .btn.primary { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, white), var(--accent)); }
+    .backup .btn:disabled, .backup .btn.disabled { opacity: .55; cursor: default; pointer-events: none; }
+    .backup-status { color: var(--muted); font-size: 13px; }
+    .restore-plan { margin-top: 12px; padding-top: 12px; box-shadow: 0 -1px 0 var(--line); font-size: 13px; }
+    .restore-plan p { margin: 0 0 6px; }
+    .restore-plan ul { margin: 0 0 6px; padding-left: 1.2em; color: var(--text-2); }
+    .restore-plan .hint { margin: 0 0 10px; }
 
     /* Editor content (note-editor renders in this shadow root) */
     /* ProseMirror base styles: TipTap injects them in <head>, which doesn't reach this shadow root. */

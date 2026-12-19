@@ -6,7 +6,7 @@ import {
   BookOpen, CalendarRange, CircleDashed, MapPin, NotebookPen, Rocket, Tag, Target, User, Users,
   House, ArrowUpRight, Flame, TrendingUp, TrendingDown, Upload, Link, Repeat, Bell, Footprints, Hash, Moon, Monitor, Ticket,
   Bookmark, BookmarkCheck, ExternalLink, Play, RotateCw, Undo2, Briefcase, ChevronLeft,
-  Folder, FolderOpen, FolderPlus, FolderInput, Pencil,
+  Folder, FolderOpen, FolderPlus, FolderInput, Pencil, Download, ArchiveRestore,
   type IconNode,
 } from 'lucide';
 
@@ -49,6 +49,8 @@ const ICONS = {
   'trend-up': TrendingUp,
   'trend-down': TrendingDown,
   upload: Upload,
+  download: Download,
+  'archive-restore': ArchiveRestore,
   link: Link,
   repeat: Repeat,
   bell: Bell,

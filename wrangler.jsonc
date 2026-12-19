@@ -11,5 +11,7 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application"
   },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Needed by `npx wrangler preview`, which Workers Builds runs for pull requests.
+  "previews": {}
 }

@@ -1,6 +1,7 @@
 import { isoDay } from '../tasks/parse';
 import { frontmatter, type PropValue } from './frontmatter';
 import type { IconName } from '../ui/icon';
+import { EVENT_STATUSES, EVENT_TEMPLATE, EVENT_TYPES, WISH, eventNote } from '../events/events';
 
 /**
  * Note templates offered on an empty note and in the Ctrl+K palette.
@@ -184,6 +185,25 @@ export const TEMPLATES: Template[] = [
         '## Idées clés', '', '- Idée 1', '',
         '## Citations', '', '> « Une phrase marquante » (p. )',
       ]);
+    },
+  },
+  {
+    id: EVENT_TEMPLATE,
+    label: 'Événement',
+    glyph: 'ticket',
+    hue: PLUM,
+    hint: 'Concert, festival, spectacle, expo',
+    fields: [
+      { key: 'type', label: 'Type', type: 'select', icon: 'tag', options: EVENT_TYPES },
+      date('date', 'Date'),
+      date('fin', 'Jusqu’au'),
+      { key: 'lieu', label: 'Lieu', type: 'text', icon: 'pin', placeholder: 'Salle, ville' },
+      { key: 'statut', label: 'Statut', type: 'select', icon: 'status', options: EVENT_STATUSES },
+      { key: 'lien', label: 'Lien', type: 'text', icon: 'link', placeholder: 'Billetterie, programme…', wide: true },
+    ],
+    name: () => 'Nouvel événement',
+    body(d) {
+      return eventNote({ type: 'Concert', date: isoDay(d), end: '', place: '', status: WISH, link: '' });
     },
   },
 ];

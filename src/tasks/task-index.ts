@@ -7,6 +7,7 @@ import { linkKey, parseLinks, type WikiLink } from '../notes/links';
 import { countTags, parseTags, type TagCount } from '../notes/tags';
 import { searchNotes, searchText, type SearchHit } from '../notes/search';
 import { title } from '../storage/types';
+import { parseEvent, type CulturalEvent } from '../events/events';
 
 /** A note that links to another one, with the lines the links sit on. */
 export interface Backlink {
@@ -17,7 +18,7 @@ export interface Backlink {
 
 /** Tasks, sport trackers, templates, wiki links, tags, searchable text and previews of every note, re-reading only notes whose modified date changed. */
 export class TaskIndex {
-  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; template?: string; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
+  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; event?: CulturalEvent; template?: string; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
 
   get all(): Task[] {
     return [...this.byNote.values()].flatMap((n) => n.tasks);
@@ -25,6 +26,11 @@ export class TaskIndex {
 
   get trackers(): Tracker[] {
     return [...this.byNote.values()].flatMap((n) => (n.tracker ? [n.tracker] : []));
+  }
+
+  /** Cultural events: notes made from the « Événement » template. */
+  get events(): CulturalEvent[] {
+    return [...this.byNote.values()].flatMap((n) => (n.event ? [n.event] : []));
   }
 
   /** Whether the note is a sport tracker (`suivi::`): it lives on the Sport page, not among the notes. */
@@ -88,6 +94,7 @@ export class TaskIndex {
       modified: note.modified,
       tasks: parseTasks(note.id, note.name, markdown),
       tracker: parseTracker(note.id, note.name, markdown),
+      event: parseEvent(note.id, note.name, markdown),
       template: getTemplateId(markdown),
       excerpt: excerpt(markdown),
       words: wordCount(markdown),

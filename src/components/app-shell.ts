@@ -503,6 +503,13 @@ export class AppShell extends LitElement {
     .error { color: var(--danger); background: var(--hover); padding: .5rem; border-radius: 6px; }
     .back { display: none; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
     /* Editor content (note-editor renders in this shadow root) */
+    /* ProseMirror base styles: TipTap injects them in <head>, which doesn't reach this shadow root. */
+    .ProseMirror { position: relative; word-wrap: break-word; white-space: pre-wrap; white-space: break-spaces; font-variant-ligatures: none; }
+    .ProseMirror [contenteditable='false'] { white-space: normal; }
+    .ProseMirror [contenteditable='false'] [contenteditable='true'], .ProseMirror pre { white-space: pre-wrap; }
+    .ProseMirror-hideselection *::selection { background: transparent; }
+    .ProseMirror-gapcursor { display: none; pointer-events: none; position: absolute; }
+    img.ProseMirror-separator { display: inline !important; border: none !important; margin: 0 !important; width: 0 !important; height: 0 !important; }
     .nt-editor .ProseMirror { outline: none; min-height: 60vh; line-height: 1.6; }
     .nt-editor p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--muted); float: left; height: 0; pointer-events: none; }
     .nt-editor ul[data-type='taskList'] { list-style: none; padding-left: .2rem; }
@@ -525,6 +532,11 @@ export class AppShell extends LitElement {
     .option.disabled { opacity: .55; cursor: default; }
     .sub { margin: 0 0 .5rem 1.6rem; font-size: .9rem; }
     header button:disabled { opacity: .4; cursor: default; }
+    .slash-menu { position: fixed; z-index: 10; width: 260px; max-height: 320px; overflow: auto; padding: .3rem; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px rgb(0 0 0 / .18); }
+    .slash-menu button { display: flex; justify-content: space-between; width: 100%; padding: .4rem .55rem; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    .slash-menu button.active, .slash-menu button:hover { background: var(--hover); }
+    .slash-menu small { color: var(--muted); font-family: ui-monospace, monospace; }
+    .slash-menu p { margin: .4rem .55rem; color: var(--muted); }
     @media (max-width: 720px) {
       :host { grid-template-columns: 1fr; }
       .hidden-mobile { display: none; }

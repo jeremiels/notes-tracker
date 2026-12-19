@@ -4,6 +4,7 @@ import StarterKit from '@tiptap/starter-kit';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { Placeholder } from '@tiptap/extensions';
 import { Markdown } from '@tiptap/markdown';
+import { SlashMenu } from './slash-menu';
 
 /**
  * Block editor (TipTap) that reads and emits Markdown.
@@ -31,8 +32,9 @@ export class NoteEditor extends LitElement {
         StarterKit,
         TaskList,
         TaskItem.configure({ nested: true }),
-        Placeholder.configure({ placeholder: 'Écris quelque chose…' }),
+        Placeholder.configure({ placeholder: 'Écris quelque chose, ou tape / pour les blocs…' }),
         Markdown,
+        SlashMenu,
       ],
       content: this.markdown,
       contentType: 'markdown',

@@ -24,4 +24,11 @@ describe('weekAgenda', () => {
   it('adds sport entries as perso', () => {
     expect(week[4].items.map((i) => [i.text, i.space, !!i.task])).toEqual([['Vélo · 32,5 km', 'perso', false]]);
   });
+
+  it('shows cultural events on each of their days', () => {
+    const ev = { noteId: 'fest', noteName: 'Festival.md', type: 'festival', date: '2026-12-19', end: '2026-12-21', place: '', status: '', link: '' };
+    const w = weekAgenda('2026-12-19', [], [], () => 'pro', [ev]);
+    expect(w.filter((d) => d.items.some((i) => i.text === 'Festival')).map((d) => d.date)).toEqual(['2026-12-19', '2026-12-20']);
+    expect(w[5].items[0].space).toBe('perso');
+  });
 });

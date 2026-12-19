@@ -1,10 +1,13 @@
 /** Per-device settings. Cloud features are off unless the user turns them on. */
+import type { PreviewMode } from './veille/preview';
+
 export type StorageMode = 'browser' | 'folder' | 'drive';
 
 const STORAGE = 'nt.storage';
 const CALENDAR = 'nt.calendar';
 const REMINDERS = 'nt.reminders';
 const LEAD = 'nt.reminderLead';
+const PREVIEWS = 'nt.linkPreviews';
 
 export const settings = {
   get storage(): StorageMode {
@@ -33,5 +36,13 @@ export const settings = {
   },
   set reminderLead(v: number) {
     localStorage.setItem(LEAD, String(v));
+  },
+  /** Where reading-list link previews come from (see veille/preview.ts). */
+  get previews(): PreviewMode {
+    const v = localStorage.getItem(PREVIEWS);
+    return v === 'off' || v === 'microlink' ? v : 'app';
+  },
+  set previews(v: PreviewMode) {
+    localStorage.setItem(PREVIEWS, v);
   },
 };

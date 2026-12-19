@@ -55,8 +55,9 @@ L'app a deux espaces, qu'on bascule en haut de la barre latérale (ou avec Ctrl+
 
 - Une note est **pro** si son front matter contient `espace: pro` (`travail` marche aussi), sinon elle est **perso**. Ses tâches la suivent ; les suivis sport restent en perso.
 - L'espace actif filtre la liste des notes, les tags, les vues de tâches et leurs compteurs, et l'accueil. La recherche Ctrl+K et les liens `[[…]]` portent sur toutes les notes ; ouvrir une note de l'autre espace bascule dessus.
-- Chaque espace a sa couleur (perso en terre cuite, pro en outremer) et son accueil : vélo, pas et régularité en perso ; notes, reprises et tâches dans les deux.
-- En haut de l'accueil, le calendrier de la semaine montre les deux espaces : l'espace actif en plein, l'autre en pointillés. Les flèches changent de semaine.
+- Chaque espace a sa couleur (perso en terre cuite, pro en outremer) et son accueil : vélo, pas et régularité en perso ; notes, reprises, tâches et veille dans les deux.
+- Sport et Événements sont en perso. La veille a une liste par espace : « Veille » en perso, « Veille pro » (avec `espace: pro`) créée au premier lien collé en pro.
+- En haut de l'accueil, le calendrier de la semaine montre les deux espaces (tâches datées, sorties sport, événements) : l'espace actif en plein, l'autre en pointillés. Les flèches changent de semaine.
 - Une nouvelle note se crée dans l'espace actif ; la pastille Perso / Pro en haut d'une note la déplace dans l'autre.
 - L'espace actif est retenu par appareil.
 
@@ -119,6 +120,53 @@ Les fichiers .fit d'activité ne contiennent pas le total de pas de la journée.
 
 - **Saisie rapide** : un suivi `suivi:: pas` (Nouveau suivi › « Suivi des pas », objectif 10 000/j), avec le formulaire d'ajout de la vue Sport.
 - **Import Health Connect** (Android) : si l'app Suunto écrit tes pas dans Health Connect, exporte-les depuis Paramètres › Health Connect › Gérer les données › Sauvegarde et restauration › Exporter (ou programme un export quotidien), puis dans la vue Sport clique **Pas Health Connect** et choisis le fichier `Health Connect.zip`. Le fichier est lu dans le navigateur (SQLite en WebAssembly, chargé seulement à ce moment-là), rien n'est envoyé. Comme plusieurs apps peuvent compter la même marche, tu choisis la source (Suunto par défaut). Une ligne par jour est écrite, avec le commentaire `Health Connect · Suunto` ; réimporter remplace ces lignes sans doublon et garde tes saisies manuelles.
+
+## Veille
+
+La vue **Veille** garde les liens à lire ou regarder plus tard : colle un lien d'article, de vidéo ou de podcast dans le champ (ou n'importe où sur la page avec Ctrl V, ou dans la carte Veille de l'accueil), il est enregistré tout de suite. Sur Android, avec la PWA installée, partage un lien vers « Notes » depuis n'importe quelle app.
+
+- Chaque lien a un aperçu (titre, image, description) tiré de ses balises Open Graph quand la page en a. Sans aperçu, le lien reste enregistré avec son adresse ; le bouton ↻ réessaie.
+- **À lire / Lus / Tout** ; le signet marque un lien comme lu. L'accueil montre les 4 derniers liens à lire.
+- Les liens sont dans une note Markdown `Veille` (ligne `veille::`), lisible dans Obsidian, éditable via « Modifier le document brut » :
+
+```md
+veille::
+
+- 2026-12-19 [Titre de l'article](https://exemple.com/article)
+  ![](https://exemple.com/og.jpg)
+  > Courte description.
+- 2026-12-18 https://exemple.com/autre ✅ 2026-12-19
+```
+
+**Aperçus et CORS.** Un navigateur ne peut pas lire le HTML d'un autre site, donc l'aperçu passe par un serveur. Réglages › *Veille : aperçus des liens* :
+
+- **Par le serveur de l'app** (par défaut) : `/api/preview?url=…`, servi par Vite en `npm run dev` / `npm run preview`, et par la Cloudflare Pages Function `functions/api/preview.ts` une fois déployé sur Cloudflare Pages. Aucun service tiers ; seul le titre, l'image et la description sont renvoyés. Sur un hébergement statique sans ce serveur, les liens sont gardés sans aperçu.
+- **Par Microlink** : service externe (microlink.io) qui répond aux navigateurs, gratuit pour ~50 liens par jour. Il reçoit l'adresse des liens.
+- **Désactivés** : aucune requête.
+
+Les miniatures YouTube ne demandent aucune requête (leur adresse est connue), quel que soit le réglage. Les images sont affichées depuis leur site d'origine, donc pas hors ligne.
+## Événements (concerts, festivals…)
+
+La page **Événements** rassemble les concerts, festivals, spectacles, expos et séances de cinéma auxquels tu veux aller. **Ajouter** ouvre un petit formulaire : nom, type, date (et « jusqu’au » pour un festival), lieu, statut, lien vers la billetterie.
+
+Chaque événement est une note normale, créée avec le modèle **Événement** (aussi proposé dans Ctrl K et sur une note vide). Ses infos sont dans le front matter, lisible par Obsidian, et le corps de la note sert aux infos pratiques et aux souvenirs :
+
+```md
+---
+modele: evenement
+type: Festival
+date: 2027-08-27
+fin: 2027-08-30
+lieu: Domaine de Saint-Cloud
+statut: Billet pris
+lien: https://…
+---
+```
+
+- Statuts : **Envie**, **Billet pris**, **J'y étais**, **Raté**. Un clic sur le statut le change.
+- La page montre les événements **à venir** (par mois, avec « dans 9 jours ») puis les **passés**. Un festival en cours reste dans « à venir ».
+- Un événement passé encore en Envie ou Billet pris demande « Tu y étais ? » : Oui le passe en J'y étais, Non en Raté.
+- Filtre par type, et un résumé : à venir, billets pris, vus cette année.
 
 ## Stockage
 

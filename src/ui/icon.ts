@@ -4,7 +4,8 @@ import {
   Activity, CalendarDays, Check, ChevronRight, CircleAlert, Cloud, CloudOff, Ellipsis, FileText, Inbox, LoaderCircle,
   PanelLeft, Plus, RefreshCw, Search, Settings, Smile, SquarePen, Sun, Trash2, X,
   BookOpen, CalendarRange, CircleDashed, MapPin, NotebookPen, Rocket, Tag, Target, User, Users,
-  House, ArrowUpRight, Flame, TrendingUp, TrendingDown, Upload, Link, Repeat, Bell, Footprints, Hash, Moon, Monitor, Briefcase, ChevronLeft,
+  House, ArrowUpRight, Flame, TrendingUp, TrendingDown, Upload, Link, Repeat, Bell, Footprints, Hash, Moon, Monitor, Ticket,
+  Bookmark, BookmarkCheck, ExternalLink, Play, RotateCw, Undo2, Briefcase, ChevronLeft,
   type IconNode,
 } from 'lucide';
 
@@ -56,6 +57,13 @@ const ICONS = {
   monitor: Monitor,
   briefcase: Briefcase,
   'chevron-left': ChevronLeft,
+  bookmark: Bookmark,
+  'bookmark-check': BookmarkCheck,
+  external: ExternalLink,
+  play: Play,
+  retry: RotateCw,
+  undo: Undo2,
+  ticket: Ticket,
 } satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof ICONS;

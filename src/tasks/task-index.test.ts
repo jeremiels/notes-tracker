@@ -38,4 +38,13 @@ describe('TaskIndex and spaces', () => {
     expect(index.tagCounts('perso').map((t) => t.key)).toEqual(['vie']);
     expect(index.words('perso')).toBe(3);
   });
+
+  it('keeps one reading list per space', () => {
+    const idx = new TaskIndex();
+    idx.set(meta('Veille'), 'veille::\n\n- 2026-12-19 https://perso.example/a\n');
+    idx.set(meta('Veille pro'), '---\nespace: pro\n---\nveille::\n\n- 2026-12-19 https://pro.example/b\n');
+    expect(idx.veilleId('perso')).toBe('Veille');
+    expect(idx.veilleId('pro')).toBe('Veille pro');
+    expect(idx.bookmarks('pro').map((b) => b.url)).toEqual(['https://pro.example/b']);
+  });
 });

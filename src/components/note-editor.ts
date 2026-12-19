@@ -8,16 +8,20 @@ import { SlashMenu } from './slash-menu';
 import { Callout } from '../editor/callout';
 import { BlockHandle } from '../editor/block-handle';
 import { splitFrontmatter } from '../notes/frontmatter';
+import { WikiLink, refreshLinks, type LinkTarget } from '../editor/wiki-link';
 
 /**
  * Block editor (TipTap) that reads and emits Markdown.
  * Renders in light DOM so ProseMirror and global styles work without shadow-DOM issues.
  * Front matter (`---` … `---`) is kept aside and not shown in the editor.
- * Fires `change` with `detail: string` (the whole Markdown) on each edit.
+ * Fires `change` with `detail: string` (the whole Markdown) on each edit,
+ * and `open-link` with `detail: string` (the target) when a `[[wiki link]]` is clicked.
  */
 export class NoteEditor extends LitElement {
-  static properties = { markdown: { type: String } };
+  static properties = { markdown: { type: String }, links: { attribute: false } };
   declare markdown: string;
+  /** Notes that `[[` suggests and that links resolve to. */
+  declare links: LinkTarget[];
   private editor?: Editor;
   /** Front matter of the current note, put back in front of the body on each change. */
   private front = '';
@@ -25,6 +29,7 @@ export class NoteEditor extends LitElement {
   constructor() {
     super();
     this.markdown = '';
+    this.links = [];
   }
 
   protected createRenderRoot() {
@@ -48,6 +53,10 @@ export class NoteEditor extends LitElement {
         Placeholder.configure({ placeholder: 'Écris quelque chose, ou tape / pour les blocs…' }),
         Markdown,
         SlashMenu,
+        WikiLink.configure({
+          notes: () => this.links,
+          onOpen: (target) => this.dispatchEvent(new CustomEvent('open-link', { detail: target })),
+        }),
         BlockHandle,
       ],
       content: body,
@@ -58,6 +67,7 @@ export class NoteEditor extends LitElement {
   }
 
   updated(changed: Map<string, unknown>) {
+    if (this.editor && changed.has('links')) refreshLinks(this.editor);
     if (!this.editor || !changed.has('markdown')) return;
     if (this.markdown === this.full) return;
     const { front, body } = splitFrontmatter(this.markdown);

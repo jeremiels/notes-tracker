@@ -31,6 +31,15 @@ La copie des tâches vers **Google Agenda** est une case à cocher séparée, d�
 
 L'app demande le scope `drive` complet pour voir aussi les `.md` créés hors de l'app (Obsidian, Drive pour ordinateur). En mode *Testing*, Google demande de se reconnecter environ tous les 7 jours.
 
+## Liens entre notes
+
+Les liens sont ceux d'Obsidian : `[[Titre de la note]]`, `[[Titre|texte affiché]]`, `[[Titre#Section]]`, `[[Dossier/Titre]]`.
+
+- Tape `[[` dans l'éditeur pour chercher une note ; `]]` transforme aussi le texte en lien. Retour arrière juste après un lien le repasse en texte.
+- Un clic ouvre la note. Un lien vers une note qui n'existe pas est en pointillé, et un clic la crée.
+- Sous chaque note, **Mentionné dans** liste les notes qui pointent vers elle, avec la ligne du lien.
+- Renommer une note met à jour les liens des autres notes, comme Obsidian.
+
 ## Tâches
 
 Une tâche est une case à cocher Markdown dans n'importe quelle note (compatible avec le plugin Obsidian Tasks) :

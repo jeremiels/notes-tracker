@@ -27,6 +27,9 @@
   --accent-softer: color-mix(in srgb, var(--accent) 7%, transparent);
   --accent-glow: 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), 0 4px 16px color-mix(in srgb, var(--accent) 30%, transparent);
   --on-accent: #fff;
+  /* Spaces: perso in terracotta, pro in the ultramarine accent. The active one becomes the accent. */
+  --perso: light-dark(#a84a18, #e8925f);
+  --pro: light-dark(#2443d6, #7189ff);
   --danger: light-dark(#b4323f, #f0727f);
   --warning: light-dark(#b47a1c, #e5b04f);
   --success: light-dark(#3a7a55, #6cc493);
@@ -54,6 +57,8 @@
   font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
 }
+:root[data-space='perso'] { --accent: var(--perso); }
+:root[data-space='pro'] { --accent: var(--pro); }
 html, body { margin: 0; background: var(--canvas); color: var(--text); }
 ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
 * { caret-color: var(--accent); }

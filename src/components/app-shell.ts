@@ -29,6 +29,7 @@ import './note-properties';
 import { renameLinks, resolveLink } from '../notes/links';
 import type { LinkTarget } from '../editor/wiki-link';
 import { hasTag, tagKey } from '../notes/tags';
+import { SPACES, SPACE_LABELS, getActiveSpace, getSpace, setActiveSpace, setSpace, type Space } from '../notes/spaces';
 
 type View = 'home' | TaskView | 'sport' | 'settings';
 
@@ -66,6 +67,7 @@ export class AppShell extends LitElement {
     picker: { state: true },
     goals: { state: true },
     tagFilter: { state: true },
+    space: { state: true },
     tagsOpen: { state: true },
     allTags: { state: true },
   };
@@ -73,6 +75,8 @@ export class AppShell extends LitElement {
   declare goals: Goals;
   /** Tag the sidebar's note list is filtered on (a tag key, without `#`). */
   declare tagFilter?: string;
+  /** Perso or pro: which notes, tasks and home the app shows. */
+  declare space: Space;
   /** Whether the sidebar's Tags section is expanded, and whether it shows every tag. */
   declare tagsOpen: boolean;
   declare allTags: boolean;
@@ -119,6 +123,8 @@ export class AppShell extends LitElement {
     this.error = '';
     this.signedIn = false;
     this.view = 'home';
+    this.space = getActiveSpace();
+    document.documentElement.dataset.space = this.space;
     this.tasks = [];
     this.trackers = [];
     this.syncState = '';
@@ -418,6 +424,8 @@ export class AppShell extends LitElement {
     await this.flush();
     const text = await this.run(() => this.store.read(note.id));
     if (text === undefined) return;
+    // Opening a note of the other space (search, link, calendar) moves there, so the sidebar shows its neighbours.
+    if (!this.index.isTracker(note.id) && getSpace(text) !== this.space) this.switchSpace(getSpace(text));
     this.picker = false;
     this.current = note;
     this.content = text;
@@ -436,7 +444,7 @@ export class AppShell extends LitElement {
 
   /** Tags suggested after `#` in the editor, most used first. */
   private get tagNames(): string[] {
-    return this.index.tagCounts.map((t) => t.tag);
+    return this.index.tagCounts().map((t) => t.tag);
   }
 
   private linkCache?: { notes: NoteMeta[]; targets: LinkTarget[] };
@@ -459,7 +467,7 @@ export class AppShell extends LitElement {
     await this.flush();
     const now = new Date();
     const name = named ?? uniqueName(template.name(now), this.takenNames());
-    const md = template.body(now);
+    const md = setSpace(template.body(now), this.space);
     const note = await this.run(() => this.store.create(name, md));
     if (!note) return;
     this.notes = [note, ...this.notes];
@@ -477,7 +485,7 @@ export class AppShell extends LitElement {
   /** Fills the open, still empty note with a template; gives it the template's title if untitled. */
   private async applyTemplate(template: Template) {
     if (!this.current) return;
-    this.onChange(new CustomEvent('change', { detail: template.body(new Date()) }));
+    this.onChange(new CustomEvent('change', { detail: setSpace(template.body(new Date()), getSpace(this.content)) }));
     if (title(this.current.name).startsWith('Sans titre')) {
       await this.renameTo(uniqueName(template.name(new Date()), this.takenNames(this.current.id)));
     }
@@ -582,8 +590,8 @@ export class AppShell extends LitElement {
 
   private count(view: View) {
     const today = isoDay();
-    if (view === 'inbox') return this.tasks.filter((t) => !t.done && !t.date).length;
-    if (view === 'today') return this.tasks.filter((t) => !t.done && t.date && t.date <= today).length;
+    if (view === 'inbox') return this.spaceTasks.filter((t) => !t.done && !t.date).length;
+    if (view === 'today') return this.spaceTasks.filter((t) => !t.done && t.date && t.date <= today).length;
     return 0;
   }
 
@@ -677,6 +685,12 @@ export class AppShell extends LitElement {
       })),
       nav('home', 'home'), nav('today', 'sun'), nav('upcoming', 'calendar'), nav('inbox', 'inbox'), nav('sport', 'activity'), nav('settings', 'settings'),
     ];
+    const other: Space = this.space === 'perso' ? 'pro' : 'perso';
+    actions.push({ id: 'space', label: `Passer à l’espace ${SPACE_LABELS[other]}`, section: 'Actions', icon: other === 'pro' ? 'briefcase' : 'home', keywords: 'espace perso pro basculer travail', run: () => this.switchSpace(other) });
+    if (this.current && !this.editingTracker) {
+      const to: Space = getSpace(this.content) === 'pro' ? 'perso' : 'pro';
+      actions.push({ id: 'move', label: `Déplacer la note vers ${SPACE_LABELS[to]}`, section: 'Actions', icon: 'briefcase', keywords: 'espace perso pro deplacer', run: () => this.moveNote(to) });
+    }
     if (this.signedIn && settings.calendar) {
       actions.push({ id: 'sync', label: 'Synchroniser l’agenda', section: 'Actions', icon: 'sync', keywords: 'google calendar', run: () => void this.syncCalendar() });
     }
@@ -686,7 +700,7 @@ export class AppShell extends LitElement {
     const notes = this.proseNotes.map((n): Command => ({
       id: `note:${n.id}`, label: title(n.name), section: 'Notes', target: n.id, ...this.noteGlyph(this.index.template(n.id)), run: () => void this.open(n),
     }));
-    const tags = this.index.tagCounts.map((t): Command => ({
+    const tags = this.index.tagCounts().map((t): Command => ({
       id: `tag:${t.key}`, label: `#${t.tag}`, section: 'Tags', icon: 'hash', hint: `${t.count} note${t.count > 1 ? 's' : ''}`,
       keywords: 'tag etiquette filtrer', run: () => this.filterTag(t.key),
     }));
@@ -716,7 +730,7 @@ export class AppShell extends LitElement {
   }
 
   private renderTags() {
-    const counts = this.index.tagCounts;
+    const counts = this.index.tagCounts(this.space);
     if (!counts.length) return nothing;
     const MAX = 8;
     const shown = this.allTags ? counts : counts.slice(0, MAX);
@@ -748,7 +762,7 @@ export class AppShell extends LitElement {
       ${tab('Accueil', 'home', onView('home'), () => void this.showView('home'))}
       ${tab("Aujourd'hui", 'sun', onView('today'), () => void this.showView('today'))}
       ${tab('Notes', 'file', this.menu || !!this.current, async () => { await this.flush(); this.menu = true; })}
-      ${tab('Sport', 'activity', onView('sport'), () => void this.showView('sport'))}
+      ${this.space === 'perso' ? tab('Sport', 'activity', onView('sport'), () => void this.showView('sport')) : nothing}
       ${tab('Chercher', 'search', false, () => void this.palette?.show())}
     </nav>`;
   }
@@ -785,8 +799,13 @@ export class AppShell extends LitElement {
           <div class="emojis">${EMOJIS.map((e) => html`<button @click=${() => this.setPageIcon(e)} aria-label=${e}>${e}</button>`)}</div>
         </div>`
       : nothing;
+    const space = getSpace(this.content);
+    const to: Space = space === 'pro' ? 'perso' : 'pro';
+    const move = html`<button class="space-chip ${space}" @click=${() => this.moveNote(to)} title=${`Déplacer vers ${SPACE_LABELS[to]}`}>
+      <span class="dot"></span>${SPACE_LABELS[space]}<span class="to">→ ${SPACE_LABELS[to]}</span></button>`;
     return html`
       <div class="page-head">
+        ${move}
         ${current
           ? html`<button class="page-icon" @click=${() => (this.picker = !this.picker)} title="Changer l'icône">${current}</button>`
           : html`<div class="page-actions"><button class="ghost" @click=${() => (this.picker = !this.picker)}>${icon('smile')}Ajouter une icône</button></div>`}
@@ -852,6 +871,11 @@ export class AppShell extends LitElement {
       </div>`;
   }
 
+  /** The open note holds nothing yet (its space aside): templates are offered. */
+  private get blank(): boolean {
+    return !setSpace(this.content, 'perso').trim();
+  }
+
   private async deleteFromMenu() {
     this.more = false;
     await this.removeNote();
@@ -871,7 +895,40 @@ export class AppShell extends LitElement {
   /** The sidebar's notes: all of them, or those with the filtered tag. */
   private get visibleNotes(): NoteMeta[] {
     const f = this.tagFilter;
-    return f ? this.proseNotes.filter((n) => hasTag(this.index.tags(n.id), f)) : this.proseNotes;
+    const notes = this.spaceNotes;
+    return f ? notes.filter((n) => hasTag(this.index.tags(n.id), f)) : notes;
+  }
+
+  /** Notes of the active space. */
+  private get spaceNotes(): NoteMeta[] {
+    return this.proseNotes.filter((n) => this.index.space(n.id) === this.space);
+  }
+
+  /** Tasks of the active space (the home calendar shows both). */
+  private get spaceTasks(): Task[] {
+    return this.tasks.filter((t) => this.index.space(t.noteId) === this.space);
+  }
+
+  /** Shows the other space: its notes, tasks, tags and home, in its color. */
+  private switchSpace(space: Space) {
+    if (space === this.space) return;
+    setActiveSpace(space);
+    this.space = space;
+    this.tagFilter = undefined;
+    if (space === 'pro' && this.view === 'sport') this.view = 'home';
+  }
+
+  /** Moves the open note to the other space (front matter `espace:`), and follows it. */
+  private moveNote(space: Space) {
+    this.onChange(new CustomEvent('change', { detail: setSpace(this.content, space) }));
+    this.switchSpace(space);
+  }
+
+  private renderSpaceSwitch() {
+    return html`<div class="space-switch" role="radiogroup" aria-label="Espace">
+      ${SPACES.map((s) => html`<button role="radio" aria-checked=${this.space === s} class="${s} ${this.space === s ? 'on' : ''}"
+        @click=${() => this.switchSpace(s)}><span class="dot"></span>${SPACE_LABELS[s]}</button>`)}
+    </div>`;
   }
 
   /** The open note is a sport tracker: edited as raw text, reached from the Sport page. */
@@ -891,6 +948,7 @@ export class AppShell extends LitElement {
           <span class="brand"><span class="logo">N</span>Notes</span>
           <button class="icon-btn" @click=${() => this.create()} title="Nouvelle note" aria-label="Nouvelle note" ?disabled=${!!this.blocker}>${icon('compose')}</button>
         </header>
+        ${this.renderSpaceSwitch()}
         <button class="item search" @click=${() => this.palette?.show()}>
           ${icon('search')}<span class="label">Rechercher</span><kbd>${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'} K</kbd>
         </button>
@@ -899,7 +957,7 @@ export class AppShell extends LitElement {
           ${navItem('today', 'sun')}
           ${navItem('upcoming', 'calendar')}
           ${navItem('inbox', 'inbox')}
-          ${navItem('sport', 'activity')}
+          ${this.space === 'perso' ? navItem('sport', 'activity') : nothing}
         </nav>
         ${this.renderTags()}
         <div class="section">
@@ -997,12 +1055,12 @@ export class AppShell extends LitElement {
     }
     if (this.current) {
       return html`
-        <div class="page doc ${this.content.trim() ? '' : 'empty'}">
+        <div class="page doc ${this.blank ? 'empty' : ''}">
           ${this.renderPageHeader()}
           <input class="title" .value=${title(this.current.name)} @change=${this.rename} aria-label="Titre" placeholder="Sans titre" />
           <note-properties .fields=${this.fields} .values=${visibleProps(this.content)} @prop-change=${this.onProp}></note-properties>
           <note-editor .markdown=${this.content} .links=${this.linkTargets} .tags=${this.tagNames} @change=${this.onChange} @open-link=${this.openLink} @open-tag=${(e: CustomEvent<string>) => this.filterTag(tagKey(e.detail))}></note-editor>
-          ${this.content.trim() ? nothing : this.renderTemplates()}
+          ${this.blank ? this.renderTemplates() : nothing}
           ${this.renderBacklinks()}
         </div>`;
     }
@@ -1018,10 +1076,13 @@ export class AppShell extends LitElement {
     }
     if (this.view === 'home' || this.view === 'note') {
       return html`<div class="page home"><home-view
-        .notes=${this.proseNotes}
-        .tasks=${this.tasks}
+        .notes=${this.spaceNotes}
+        .tasks=${this.spaceTasks}
+        .allTasks=${this.tasks}
+        .space=${this.space}
+        .spaceOf=${(id: string) => this.index.space(id)}
         .trackers=${this.trackers}
-        .words=${this.index.words}
+        .words=${this.index.words(this.space)}
         .goals=${this.goals}
         @set-goals=${this.setGoals}
         .noteIcon=${(id: string) => this.noteIcon(this.index.template(id))}
@@ -1033,7 +1094,7 @@ export class AppShell extends LitElement {
       ></home-view></div>`;
     }
     return html`<div class="page wide"><task-list
-      .tasks=${this.tasks}
+      .tasks=${this.spaceTasks}
       .view=${this.view}
       @toggle=${this.toggleTask}
       @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
@@ -1105,6 +1166,13 @@ export class AppShell extends LitElement {
     .theme-switch button:hover { color: var(--text-2); }
     .theme-switch button.on { background: var(--bg-elev); color: var(--accent); box-shadow: inset 0 1px 0 var(--highlight), var(--shadow-sm); }
     .theme-switch .icon { width: 14px; height: 14px; }
+    .space-switch { display: flex; gap: 2px; padding: 3px; margin: 0 0 8px; border-radius: 8px; background: var(--hover); }
+    .space-switch button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-2); font: 500 13px var(--font); cursor: pointer; transition: background var(--fast) var(--ease), color var(--fast) var(--ease); }
+    .space-switch button:hover { color: var(--text); }
+    .space-switch button.on { background: var(--bg-elev); color: var(--c); font-weight: 600; box-shadow: inset 0 1px 0 var(--highlight), var(--shadow-sm); }
+    .space-switch .perso, .space-chip.perso { --c: var(--perso); }
+    .space-switch .pro, .space-chip.pro { --c: var(--pro); }
+    .space-switch .dot, .space-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c); flex: none; }
     .store { padding: 4px 8px 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     /* Main */
@@ -1141,6 +1209,9 @@ export class AppShell extends LitElement {
     .doc { padding-top: 6vh; }
     .title { width: 100%; font-size: 2.5rem; font-weight: 700; letter-spacing: -.025em; line-height: 1.2; border: 0; outline: 0; background: none; color: var(--text); padding: 0; margin: 0 0 .75rem; font-family: inherit; }
     .page-head { position: relative; min-height: 28px; margin-bottom: 4px; }
+    .space-chip { position: absolute; top: 0; right: 0; z-index: 1; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: 13px; background: color-mix(in srgb, var(--c) 12%, transparent); color: var(--c); font: 600 12px var(--font); cursor: pointer; }
+    .space-chip .to { display: none; font-weight: 500; }
+    .space-chip:hover .to, .space-chip:focus-visible .to { display: inline; }
     .page-actions { opacity: 0; transition: opacity var(--fast) var(--ease); }
     .doc:hover .page-actions, .page-actions:focus-within { opacity: 1; }
     @media (hover: none) { .page-actions { opacity: 1; } }

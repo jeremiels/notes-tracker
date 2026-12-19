@@ -49,6 +49,17 @@ Les tags sont ceux d'Obsidian : `#projet`, `#sport/vélo` (tag imbriqué), ou la
 - **Ctrl K** cherche aussi dans le texte des notes, sans tenir compte des accents ni de la casse, avec un extrait. Un mot `#tag` dans la recherche ne garde que les notes qui ont ce tag (`#sport sortie`).
 - Tout se fait dans l'app, sans serveur : la recherche marche hors ligne.
 
+## Espaces perso et pro
+
+L'app a deux espaces, qu'on bascule en haut de la barre latérale (ou avec Ctrl+K, « Passer à l'espace Pro ») :
+
+- Une note est **pro** si son front matter contient `espace: pro` (`travail` marche aussi), sinon elle est **perso**. Ses tâches la suivent ; les suivis sport restent en perso.
+- L'espace actif filtre la liste des notes, les tags, les vues de tâches et leurs compteurs, et l'accueil. La recherche Ctrl+K et les liens `[[…]]` portent sur toutes les notes ; ouvrir une note de l'autre espace bascule dessus.
+- Chaque espace a sa couleur (perso en terre cuite, pro en outremer) et son accueil : vélo, pas et régularité en perso ; notes, reprises et tâches dans les deux.
+- En haut de l'accueil, le calendrier de la semaine montre les deux espaces : l'espace actif en plein, l'autre en pointillés. Les flèches changent de semaine.
+- Une nouvelle note se crée dans l'espace actif ; la pastille Perso / Pro en haut d'une note la déplace dans l'autre.
+- L'espace actif est retenu par appareil.
+
 ## Tâches
 
 Une tâche est une case à cocher Markdown dans n'importe quelle note (compatible avec le plugin Obsidian Tasks) :

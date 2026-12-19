@@ -5,7 +5,9 @@ import { icon } from '../ui/icon';
 import { title, type NoteMeta } from '../storage/types';
 import { isoDay, type Task } from '../tasks/parse';
 import type { Tracker } from '../sport/tracker';
-import { bikeTrackers, distanceSummary, heatmap, homeDistance, relativeTime, stepsSummary, totalsByDay } from '../home/stats';
+import { weekAgenda, type WeekItem } from '../home/week';
+import { SPACE_LABELS, type Space } from '../notes/spaces';
+import { addDays, bikeTrackers, distanceSummary, heatmap, homeDistance, relativeTime, stepsSummary, totalsByDay } from '../home/stats';
 
 /** Distance goals in km; stored in the notes folder's settings file, so every device shares them. */
 export interface Goals {
@@ -35,7 +37,8 @@ function weekNumber(day: string): number {
 
 /**
  * The home dashboard: distance from sport trackers in km (FIT imports included),
- * note stats, notes to pick up again and today's tasks. Fires:
+ * note stats, notes to pick up again and today's tasks, for the active space;
+ * on top, the week's calendar with both spaces (the other one drawn in outline). Fires:
  *  - `open-note` noteId
  *  - `toggle` { task, done }
  *  - `new-note`
@@ -55,7 +58,17 @@ export class HomeView extends LitElement {
     goals: { attribute: false },
     editGoal: { state: true },
     period: { state: true },
+    allTasks: { attribute: false },
+    space: { attribute: false },
+    spaceOf: { attribute: false },
+    weekShift: { state: true },
   };
+  /** Tasks of both spaces, for the week calendar (`tasks` holds the active space's). */
+  declare allTasks: Task[];
+  declare space: Space;
+  declare spaceOf: (noteId: string) => Space;
+  /** Weeks before (negative) or after the current one shown by the calendar. */
+  declare weekShift: number;
   declare goals: Goals;
   /** Whether the goal bar shows its input. */
   declare editGoal: boolean;
@@ -80,6 +93,10 @@ export class HomeView extends LitElement {
     this.noteIcon = () => icon('file');
     this.excerpt = () => '';
     this.goals = {};
+    this.allTasks = [];
+    this.space = 'perso';
+    this.spaceOf = () => 'perso';
+    this.weekShift = 0;
     this.editGoal = false;
     this.period = localStorage.getItem('nt.goalPeriod') === 'year' ? 'year' : 'month';
   }
@@ -106,16 +123,19 @@ export class HomeView extends LitElement {
     const parts: string[] = [];
     if (due.length) parts.push(`${plural(due.length, 'tâche')} pour aujourd’hui${late ? `, dont ${late} en retard` : ''}`);
     else parts.push('Aucune tâche pour aujourd’hui');
-    if (km?.week) parts.push(`${fmt(km.week)} km parcourus cette semaine`);
+    if (km?.week && this.space === 'perso') parts.push(`${fmt(km.week)} km parcourus cette semaine`);
+    const other: Space = this.space === 'pro' ? 'perso' : 'pro';
+    const otherDue = this.allTasks.filter((t) => !t.done && t.date && t.date <= today && this.spaceOf(t.noteId) === other).length;
+    if (otherDue) parts.push(`Côté ${SPACE_LABELS[other].toLowerCase()}\u00a0: ${plural(otherDue, 'tâche')} aujourd’hui`);
     return html`
       <header class="head">
         <div>
-          <p class="eyebrow">${cap(longDay(now))} · semaine ${weekNumber(today)}</p>
+          <p class="eyebrow">${cap(longDay(now))} · semaine ${weekNumber(today)} · espace ${SPACE_LABELS[this.space].toLowerCase()}</p>
           <h1>${this.greeting(now)}.</h1>
           <p class="summary">${parts.join('. ')}.</p>
         </div>
         <div class="head-actions">
-          <button class="btn" @click=${() => this.emit('show-view', 'sport')}>${icon('upload')}Importer une activité</button>
+          ${this.space === 'perso' ? html`<button class="btn" @click=${() => this.emit('show-view', 'sport')}>${icon('upload')}Importer une activité</button>` : nothing}
           <button class="btn primary" @click=${() => this.emit('new-note')}>${icon('compose')}Nouvelle note</button>
         </div>
       </header>`;
@@ -261,7 +281,7 @@ export class HomeView extends LitElement {
     const stat = (value: string, label: string, sub?: string) =>
       html`<div class="stat"><b>${value}</b><span>${label}</span>${sub ? html`<small>${sub}</small>` : nothing}</div>`;
     return html`
-      <article class="card stats">
+      <article class="card stats ${this.space === 'pro' ? 'wide' : ''}">
         <p class="label">${icon('file')}Notes</p>
         <div class="stat-grid">
           ${stat(fmt(this.notes.length, 0), this.notes.length > 1 ? 'notes' : 'note')}
@@ -311,6 +331,38 @@ export class HomeView extends LitElement {
       </article>`;
   }
 
+  /** The week, Monday to Sunday, with both spaces: the active one filled, the other in outline. */
+  private renderWeek(today: string) {
+    const days = weekAgenda(addDays(today, this.weekShift * 7), this.allTasks, this.trackers.filter((t) => !/^\s*pas/i.test(t.unit)), this.spaceOf);
+    const first = days[0].date, last = days[6].date;
+    const range = `${new Date(`${first}T12:00:00`).getDate()} au ${shortDay(last)}`;
+    const MAX = 4;
+    const item = (i: WeekItem) => html`<li><button class="ev ${i.space} ${i.space === this.space ? '' : 'other'} ${i.done && i.task ? 'done' : ''}"
+        title=${`${SPACE_LABELS[i.space]} · ${i.text}`} @click=${() => this.emit('open-note', i.noteId)}>
+        ${i.time ? html`<span class="ev-time">${i.time}</span>` : nothing}<span class="ev-text">${i.text}</span></button></li>`;
+    return html`
+      <article class="card week">
+        <p class="label">${icon('calendar-range')}Semaine du ${range}
+          <span class="w-tools">
+            <span class="legend-dots"><span class="perso">${SPACE_LABELS.perso}</span><span class="pro">${SPACE_LABELS.pro}</span></span>
+            <button class="icon-btn small" @click=${() => this.weekShift--} aria-label="Semaine précédente">${icon('chevron-left')}</button>
+            ${this.weekShift ? html`<button class="link" @click=${() => (this.weekShift = 0)}>Cette semaine</button>` : nothing}
+            <button class="icon-btn small" @click=${() => this.weekShift++} aria-label="Semaine suivante">${icon('chevron')}</button>
+          </span></p>
+        <div class="days">
+          ${days.map((d) => {
+            const date = new Date(`${d.date}T12:00:00`);
+            const name = `${cap(date.toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', ''))} ${date.getDate()}`;
+            return html`<div class="day ${d.date === today ? 'today' : ''} ${d.date < today ? 'past' : ''}">
+              <p class="d-name">${name}${d.date === today ? html` <span>· auj.</span>` : nothing}</p>
+              <ul>${d.items.slice(0, MAX).map(item)}</ul>
+              ${d.items.length > MAX ? html`<p class="d-more">+ ${d.items.length - MAX}</p>` : nothing}
+            </div>`;
+          })}
+        </div>
+      </article>`;
+  }
+
   /** One square per day over six months, darker with more kilometers. */
   private renderHeatmap(trackers: Tracker[], today: string, km: ReturnType<typeof distanceSummary>) {
     const totals = totalsByDay(trackers);
@@ -357,11 +409,11 @@ export class HomeView extends LitElement {
     return html`
       ${this.renderHead(today, km)}
       <div class="grid">
-        ${this.renderDistance(km, today)}
-        ${this.renderNoteStats()}
-        ${this.renderRecent()}
-        ${this.renderTasks(today)}
-        ${km ? this.renderHeatmap(trackers, today, km) : nothing}
+        ${this.renderWeek(today)}
+        ${this.space === 'perso'
+          ? html`${this.renderDistance(km, today)}${this.renderNoteStats()}${this.renderRecent()}${this.renderTasks(today)}
+              ${km ? this.renderHeatmap(trackers, today, km) : nothing}`
+          : html`${this.renderRecent()}${this.renderTasks(today)}${this.renderNoteStats()}`}
       </div>`;
   }
 
@@ -382,7 +434,32 @@ export class HomeView extends LitElement {
     .stats { grid-column: span 2; }
     .recent { grid-column: span 4; }
     .tasks { grid-column: span 2; }
-    .heat { grid-column: span 6; }
+    .heat, .week, .stats.wide { grid-column: span 6; }
+    .stats.wide .stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .stats.wide .stat { padding: .8rem .9rem .7rem; }
+
+    /* Week calendar: both spaces, the active one filled, the other in outline. */
+    .w-tools { margin-left: auto; display: flex; align-items: center; gap: .35rem; font-weight: 500; letter-spacing: 0; }
+    .w-tools .icon-btn { width: 24px; height: 24px; }
+    .legend-dots { display: flex; gap: .75rem; margin-right: .5rem; color: var(--muted); }
+    .legend-dots span::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: .35rem; border-radius: 50%; background: var(--c); }
+    .perso { --c: var(--perso); }
+    .pro { --c: var(--pro); }
+    .days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+    .day { min-width: 0; padding: 6px; margin: -6px 0; border-radius: var(--radius); }
+    .day.today { background: var(--accent-softer); }
+    .d-name { margin: 0 0 .35rem; font-size: .75rem; color: var(--muted); }
+    .day.today .d-name { color: var(--accent); font-weight: 650; }
+    .d-name span { font-weight: 500; }
+    .day ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+    .ev { display: flex; gap: .35rem; width: 100%; padding: .3rem .45rem; border: 1px solid transparent; border-radius: var(--radius); background: color-mix(in srgb, var(--c) 13%, transparent); color: color-mix(in srgb, var(--c) 82%, var(--text)); font: inherit; font-size: .76rem; line-height: 1.3; text-align: left; cursor: pointer; }
+    .ev:hover { background: color-mix(in srgb, var(--c) 20%, transparent); }
+    .ev.other { background: none; border: 1px dashed color-mix(in srgb, var(--c) 45%, transparent); color: var(--text-2); }
+    .ev.other:hover { background: color-mix(in srgb, var(--c) 7%, transparent); }
+    .ev.done .ev-text { text-decoration: line-through; opacity: .7; }
+    .ev-time { flex: none; font-weight: 600; }
+    .ev-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    .d-more { margin: .3rem 0 0; font-size: .72rem; color: var(--muted); }
     .label { display: flex; align-items: center; gap: .45rem; margin: 0 0 .9rem; font-size: .75rem; font-weight: 600; letter-spacing: .02em; color: var(--muted); }
     .label .icon { width: 14px; height: 14px; }
     .label .more, .label .h-sum { margin-left: auto; font-weight: 500; letter-spacing: 0; }
@@ -514,6 +591,13 @@ export class HomeView extends LitElement {
       .heat svg.wide { display: none; }
       .heat svg.narrow { display: block; }
       .label .h-sum { display: none; }
+      .stats.wide { grid-column: auto; }
+      .stats.wide .stat-grid { grid-template-columns: 1fr 1fr; }
+      .days { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+      .day { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: start; margin: 0; }
+      .day .d-name { margin: .3rem 0 0; }
+      .day.past:not(:has(li)) { display: none; }
+      .legend-dots { display: none; }
     }
   `];
 }

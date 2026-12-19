@@ -2,6 +2,7 @@ import type { NoteMeta, NoteStore } from '../storage/types';
 import { parseTasks, type Task } from './parse';
 import { parseTracker, type Tracker } from '../sport/tracker';
 import { getTemplateId } from '../notes/frontmatter';
+import { getSpace, type Space } from '../notes/spaces';
 import { excerpt, wordCount } from '../home/stats';
 import { linkKey, parseLinks, type WikiLink } from '../notes/links';
 import { countTags, parseTags, type TagCount } from '../notes/tags';
@@ -17,7 +18,7 @@ export interface Backlink {
 
 /** Tasks, sport trackers, templates, wiki links, tags, searchable text and previews of every note, re-reading only notes whose modified date changed. */
 export class TaskIndex {
-  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; template?: string; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
+  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; template?: string; space: Space; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
 
   get all(): Task[] {
     return [...this.byNote.values()].flatMap((n) => n.tasks);
@@ -42,15 +43,21 @@ export class TaskIndex {
     return this.byNote.get(noteId)?.template;
   }
 
+  /** The note's space (front matter `espace:`); sport trackers are perso. */
+  space(noteId: string): Space {
+    const n = this.byNote.get(noteId);
+    return n && !n.tracker ? n.space : 'perso';
+  }
+
   /** The note's first line of prose, for previews. */
   excerpt(noteId: string): string {
     return this.byNote.get(noteId)?.excerpt ?? '';
   }
 
-  /** Words written across every note (trackers aside). */
-  get words(): number {
+  /** Words written across every note (in one space, if given; trackers aside). */
+  words(space?: Space): number {
     let n = 0;
-    for (const [, v] of this.prose) n += v.words;
+    for (const [, v] of this.prose) if (!space || v.space === space) n += v.words;
     return n;
   }
 
@@ -59,9 +66,9 @@ export class TaskIndex {
     return this.byNote.get(noteId)?.tags ?? [];
   }
 
-  /** Every tag in use, with how many notes carry it. */
-  get tagCounts(): TagCount[] {
-    return countTags(this.prose.map(([, n]) => n.tags));
+  /** Every tag in use (in one space, if given), with how many notes carry it. */
+  tagCounts(space?: Space): TagCount[] {
+    return countTags(this.prose.filter(([, n]) => !space || n.space === space).map(([, n]) => n.tags));
   }
 
   /** Full-text search over every note but trackers (see notes/search.ts). */
@@ -89,6 +96,7 @@ export class TaskIndex {
       tasks: parseTasks(note.id, note.name, markdown),
       tracker: parseTracker(note.id, note.name, markdown),
       template: getTemplateId(markdown),
+      space: getSpace(markdown),
       excerpt: excerpt(markdown),
       words: wordCount(markdown),
       name: note.name,

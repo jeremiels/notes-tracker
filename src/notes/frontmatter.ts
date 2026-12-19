@@ -31,8 +31,8 @@ export function setIcon(md: string, icon: string | undefined): string {
 /** A front matter value: plain text, or a YAML list (`[a, b]` or `- a` lines). */
 export type PropValue = string | string[];
 
-/** Keys handled elsewhere, not shown as properties. */
-const HIDDEN = new Set(['icon', 'modele']);
+/** Keys handled elsewhere (page icon, template, space), not shown as properties. */
+const HIDDEN = new Set(['icon', 'modele', 'espace']);
 const KEY = /^([\p{L}\p{N}_-]+):[ \t]*(.*)$/u;
 const ITEM = /^[ \t]+-[ \t]*(.*)$/;
 

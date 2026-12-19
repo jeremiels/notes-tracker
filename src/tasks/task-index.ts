@@ -3,10 +3,18 @@ import { parseTasks, type Task } from './parse';
 import { parseTracker, type Tracker } from '../sport/tracker';
 import { getTemplateId } from '../notes/frontmatter';
 import { excerpt, wordCount } from '../home/stats';
+import { linkKey, parseLinks, type WikiLink } from '../notes/links';
 
-/** Tasks, sport trackers, templates and previews of every note, re-reading only notes whose modified date changed. */
+/** A note that links to another one, with the lines the links sit on. */
+export interface Backlink {
+  noteId: string;
+  noteName: string;
+  contexts: string[];
+}
+
+/** Tasks, sport trackers, templates, wiki links and previews of every note, re-reading only notes whose modified date changed. */
 export class TaskIndex {
-  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; template?: string; excerpt: string; words: number }>();
+  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; template?: string; excerpt: string; words: number; name: string; links: WikiLink[] }>();
 
   get all(): Task[] {
     return [...this.byNote.values()].flatMap((n) => n.tasks);
@@ -33,6 +41,18 @@ export class TaskIndex {
     return n;
   }
 
+  /** Notes linking to the note named `name` (by title, as Obsidian resolves `[[Note]]`), itself excepted. */
+  backlinks(noteId: string, name: string): Backlink[] {
+    const key = linkKey(name);
+    const out: Backlink[] = [];
+    for (const [id, n] of this.byNote) {
+      if (id === noteId) continue;
+      const contexts = n.links.filter((l) => linkKey(l.target) === key).map((l) => l.context);
+      if (contexts.length) out.push({ noteId: id, noteName: n.name, contexts: [...new Set(contexts)] });
+    }
+    return out.sort((a, b) => a.noteName.localeCompare(b.noteName));
+  }
+
   /** Updates the index from known content (after an edit), without a read. */
   set(note: NoteMeta, markdown: string) {
     this.byNote.set(note.id, {
@@ -42,6 +62,8 @@ export class TaskIndex {
       template: getTemplateId(markdown),
       excerpt: excerpt(markdown),
       words: wordCount(markdown),
+      name: note.name,
+      links: parseLinks(markdown),
     });
   }
 

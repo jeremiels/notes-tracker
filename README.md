@@ -109,6 +109,29 @@ Les fichiers .fit d'activité ne contiennent pas le total de pas de la journée.
 - **Saisie rapide** : un suivi `suivi:: pas` (Nouveau suivi › « Suivi des pas », objectif 10 000/j), avec le formulaire d'ajout de la vue Sport.
 - **Import Health Connect** (Android) : si l'app Suunto écrit tes pas dans Health Connect, exporte-les depuis Paramètres › Health Connect › Gérer les données › Sauvegarde et restauration › Exporter (ou programme un export quotidien), puis dans la vue Sport clique **Pas Health Connect** et choisis le fichier `Health Connect.zip`. Le fichier est lu dans le navigateur (SQLite en WebAssembly, chargé seulement à ce moment-là), rien n'est envoyé. Comme plusieurs apps peuvent compter la même marche, tu choisis la source (Suunto par défaut). Une ligne par jour est écrite, avec le commentaire `Health Connect · Suunto` ; réimporter remplace ces lignes sans doublon et garde tes saisies manuelles.
 
+## Événements (concerts, festivals…)
+
+La page **Événements** rassemble les concerts, festivals, spectacles, expos et séances de cinéma auxquels tu veux aller. **Ajouter** ouvre un petit formulaire : nom, type, date (et « jusqu’au » pour un festival), lieu, statut, lien vers la billetterie.
+
+Chaque événement est une note normale, créée avec le modèle **Événement** (aussi proposé dans Ctrl K et sur une note vide). Ses infos sont dans le front matter, lisible par Obsidian, et le corps de la note sert aux infos pratiques et aux souvenirs :
+
+```md
+---
+modele: evenement
+type: Festival
+date: 2027-08-27
+fin: 2027-08-30
+lieu: Domaine de Saint-Cloud
+statut: Billet pris
+lien: https://…
+---
+```
+
+- Statuts : **Envie**, **Billet pris**, **J'y étais**, **Raté**. Un clic sur le statut le change.
+- La page montre les événements **à venir** (par mois, avec « dans 9 jours ») puis les **passés**. Un festival en cours reste dans « à venir ».
+- Un événement passé encore en Envie ou Billet pris demande « Tu y étais ? » : Oui le passe en J'y étais, Non en Raté.
+- Filtre par type, et un résumé : à venir, billets pris, vus cette année.
+
 ## Stockage
 
 Les notes sont des fichiers `.md` dans le dossier Drive `Notes` (modifiable via `VITE_NOTES_FOLDER`), créé au besoin. Avec Google Drive pour ordinateur sur Windows, ce dossier est un dossier local normal : Obsidian peut l'ouvrir comme coffre. Supprimer une note la met dans la corbeille Drive.

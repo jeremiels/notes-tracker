@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TEMPLATES, isoWeek, templateById, uniqueName } from './templates';
-import { getIcon } from './frontmatter';
+import { getIcon, getProps } from './frontmatter';
 import { parseTasks } from '../tasks/parse';
 
 const day = new Date(2026, 11, 19); // Saturday 19 Dec 2026
@@ -21,6 +21,18 @@ describe('templates', () => {
     const tasks = parseTasks('n', 'Réunion', t.body(day));
     expect(tasks).toHaveLength(1);
     expect(tasks[0].date).toBe('2026-12-19');
+  });
+
+  it('writes each field with a default, and the template id', () => {
+    for (const t of TEMPLATES.slice(1)) {
+      const p = getProps(t.body(day));
+      expect(p.get('modele')).toBe(t.id);
+      for (const f of t.fields) expect(p.has(f.key)).toBe(true);
+    }
+    const meeting = getProps(templateById('meeting')!.body(day));
+    expect(meeting.get('date')).toBe('2026-12-19');
+    expect(meeting.get('participants')).toEqual([]);
+    expect(getProps(templateById('weekly')!.body(day)).get('debut')).toBe('2026-12-14');
   });
 
   it('journal is named after the day', () => {

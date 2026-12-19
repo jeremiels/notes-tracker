@@ -3,6 +3,7 @@ import { unsafeSVG } from 'lit/directives/unsafe-svg.js';
 import {
   Activity, CalendarDays, Check, ChevronRight, CircleAlert, Cloud, CloudOff, Ellipsis, FileText, Inbox, LoaderCircle,
   PanelLeft, Plus, RefreshCw, Search, Settings, Smile, SquarePen, Sun, Trash2, X,
+  BookOpen, CalendarRange, CircleDashed, MapPin, NotebookPen, Rocket, Tag, Target, User, Users,
   type IconNode,
 } from 'lucide';
 
@@ -29,6 +30,16 @@ const ICONS = {
   sun: Sun,
   trash: Trash2,
   x: X,
+  book: BookOpen,
+  'calendar-range': CalendarRange,
+  status: CircleDashed,
+  pin: MapPin,
+  notebook: NotebookPen,
+  rocket: Rocket,
+  tag: Tag,
+  target: Target,
+  user: User,
+  users: Users,
 } satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof ICONS;
@@ -36,11 +47,13 @@ export type IconName = keyof typeof ICONS;
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const cache = new Map<IconName, string>();
 
+const shapes = (name: IconName) => ICONS[name].map(([tag, attrs]) =>
+  `<${tag} ${Object.entries(attrs).map(([k, v]) => `${k}="${esc(String(v))}"`).join(' ')}/>`).join('');
+
 function markup(name: IconName): string {
   let s = cache.get(name);
   if (!s) {
-    const body = ICONS[name].map(([tag, attrs]) =>
-      `<${tag} ${Object.entries(attrs).map(([k, v]) => `${k}="${esc(String(v))}"`).join(' ')}/>`).join('');
+    const body = shapes(name);
     s = `<svg class="icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
     cache.set(name, s);
   }
@@ -49,3 +62,21 @@ function markup(name: IconName): string {
 
 /** An inline 16 px icon (size it with `.icon` CSS). */
 export const icon = (name: IconName) => html`${unsafeSVG(markup(name))}`;
+
+const duoCache = new Map<IconName, string>();
+
+/**
+ * A two-tone illustration of an icon: the shapes filled with a light tint of
+ * `currentColor`, then outlined in full color. Size it with CSS.
+ */
+export function duotone(name: IconName) {
+  let s = duoCache.get(name);
+  if (!s) {
+    const body = shapes(name);
+    s = `<svg class="duotone" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true">`
+      + `<g fill="currentColor" fill-opacity=".38" stroke="none">${body}</g>`
+      + `<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${body}</g></svg>`;
+    duoCache.set(name, s);
+  }
+  return html`${unsafeSVG(s)}`;
+}

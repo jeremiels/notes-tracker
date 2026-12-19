@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TEMPLATES, isoWeek, templateById, uniqueName } from './templates';
+import { TEMPLATES, isoWeek, previewBlocks, templateById, uniqueName } from './templates';
 import { getIcon, getProps } from './frontmatter';
 import { parseTasks } from '../tasks/parse';
 
@@ -58,5 +58,13 @@ describe('uniqueName', () => {
   it('adds a number when taken', () => {
     expect(uniqueName('A', new Set())).toBe('A');
     expect(uniqueName('A', new Set(['A', 'A 2']))).toBe('A 3');
+  });
+});
+
+describe('previewBlocks', () => {
+  it('maps the body to block kinds, front matter skipped', () => {
+    const kinds = previewBlocks(templateById('meeting')!.body(day)).map((b) => b.kind);
+    expect(kinds).toEqual(['heading', 'number', 'heading', 'bullet', 'heading', 'bullet', 'heading']);
+    expect(previewBlocks(templateById('journal')!.body(day), 20).at(-1)!.kind).toBe('quote');
   });
 });

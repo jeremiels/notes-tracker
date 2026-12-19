@@ -17,10 +17,10 @@ import type { SportView } from './sport-view';
 import { takeSharedFiles } from '../sport/shared-files';
 import type { TaskView } from './task-list';
 import { addEntry, newTracker, type Entry, type Tracker } from '../sport/tracker';
-import { duotone, icon, type IconName } from '../ui/icon';
+import { icon, type IconName } from '../ui/icon';
 import { base } from '../ui/base';
 import { getIcon, getTemplateId, setIcon, setProp, visibleProps, type PropValue } from '../notes/frontmatter';
-import { TEMPLATES, templateById, uniqueName, type Field, type Template } from '../notes/templates';
+import { TEMPLATES, previewBlocks, templateById, uniqueName, type Field, type Template } from '../notes/templates';
 import './note-properties';
 
 type View = TaskView | 'sport' | 'settings';
@@ -578,6 +578,15 @@ export class AppShell extends LitElement {
     this.onChange(new CustomEvent('change', { detail: setProp(this.content, e.detail.key, e.detail.value) }));
   }
 
+  /** A miniature of the page a template makes: title, property chips, then its first blocks. */
+  private renderMiniature(t: Template) {
+    return html`<span class="mini" aria-hidden="true"><span class="sheet">
+      <span class="m-title"></span>
+      <span class="m-props">${t.fields.slice(0, 3).map((f, i) => html`<span class="m-prop ${i ? '' : 'first'}" style="--w: ${18 + f.label.length * 2}px"></span>`)}</span>
+      ${previewBlocks(t.body(new Date())).map((b) => html`<span class="m-block ${b.kind}" style="--w: ${b.width}%"><i></i><b></b></span>`)}
+    </span></span>`;
+  }
+
   /** Offered on an empty note, like Notion: one click fills it. */
   private renderTemplates() {
     return html`
@@ -586,8 +595,11 @@ export class AppShell extends LitElement {
         <div class="template-list">
           ${TEMPLATES.slice(1).map((t) => html`
             <button class="template" style="--hue: ${t.hue}" @click=${() => this.applyTemplate(t)}>
-              <span class="t-art">${duotone(t.glyph)}</span>
-              <span class="t-label">${t.label}</span><span class="t-hint">${t.hint}</span>
+              ${this.renderMiniature(t)}
+              <span class="t-foot">
+                <span class="glyph">${icon(t.glyph)}</span>
+                <span class="t-text"><span class="t-label">${t.label}</span><span class="t-hint">${t.hint}</span></span>
+              </span>
             </button>`)}
         </div>
       </div>`;
@@ -697,8 +709,7 @@ export class AppShell extends LitElement {
         <div class="page doc ${this.content.trim() ? '' : 'empty'}">
           ${this.renderPageHeader()}
           <input class="title" .value=${title(this.current.name)} @change=${this.rename} aria-label="Titre" placeholder="Sans titre" />
-          <note-properties .fields=${this.fields} .values=${visibleProps(this.content)} .glyph=${this.template?.glyph} .hue=${this.template?.hue}
-            @prop-change=${this.onProp}></note-properties>
+          <note-properties .fields=${this.fields} .values=${visibleProps(this.content)} @prop-change=${this.onProp}></note-properties>
           <note-editor .markdown=${this.content} @change=${this.onChange}></note-editor>
           ${this.content.trim() ? nothing : this.renderTemplates()}
         </div>`;
@@ -746,7 +757,7 @@ export class AppShell extends LitElement {
     aside .item:not(.active) .label { color: var(--text-2); opacity: .85; }
     aside header { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 2px 0 6px; margin-bottom: 4px; }
     .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text); }
-    .logo { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #00d4ff)); box-shadow: var(--accent-glow); color: var(--on-accent); font-size: 11px; font-weight: 700; }
+    .logo { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 60%, white)); box-shadow: var(--accent-glow); color: var(--on-accent); font-size: 11px; font-weight: 700; }
     .item { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius); background: none; color: inherit; text-align: left; cursor: pointer; transition: background var(--fast) var(--ease); }
     .item .icon { color: var(--muted); }
     .item:hover { background: var(--hover); }
@@ -811,19 +822,34 @@ export class AppShell extends LitElement {
     .templates { margin-top: 32px; }
     .templates p { margin: 0 0 8px; font-size: 12px; font-weight: 500; color: var(--muted); }
     .template-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
-    .template { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; min-height: 112px; padding: 14px; border: 0; border-radius: var(--radius-lg); text-align: left; cursor: pointer; font: inherit; color: var(--text);
-      background: linear-gradient(135deg, var(--bg-elev) 30%, color-mix(in srgb, var(--hue) 6%, var(--bg-elev)));
-      box-shadow: inset 0 1px 0 var(--highlight), 0 0 0 1px var(--line-strong), 0 1px 2px light-dark(rgb(0 0 0 / .04), rgb(0 0 0 / .3));
-      transition: box-shadow var(--fast) var(--ease), transform var(--fast) var(--ease); }
-    .template:hover { transform: translateY(-1px); box-shadow: inset 0 1px 0 var(--highlight), 0 0 0 1px color-mix(in srgb, var(--hue) 55%, transparent), 0 8px 24px -8px color-mix(in srgb, var(--hue) 45%, transparent); }
-    .t-art { position: absolute; top: -8px; right: -8px; color: var(--hue); opacity: .85; transition: transform 200ms var(--ease), opacity 200ms var(--ease); pointer-events: none; }
-    .template:hover .t-art { transform: rotate(-8deg) scale(1.05); opacity: 1; }
-    .t-art .duotone { display: block; width: 80px; height: 80px; }
-    .t-label { position: relative; font-size: 14px; font-weight: 600; }
-    .t-hint { position: relative; }
+    .template { display: flex; flex-direction: column; padding: 0; border: 0; border-radius: var(--radius-lg); overflow: hidden; text-align: left; cursor: pointer; font: inherit; color: var(--text);
+      background: var(--bg-elev); box-shadow: 0 0 0 1px var(--line-strong), 0 1px 2px rgb(60 50 30 / .05); transition: box-shadow var(--fast) var(--ease); }
+    .template:hover { box-shadow: 0 0 0 1px color-mix(in srgb, var(--hue) 50%, var(--line-strong)), 0 10px 28px -14px color-mix(in srgb, var(--hue) 55%, transparent); }
+    .mini { display: block; height: 116px; padding: 16px 18px 0; overflow: hidden; background: linear-gradient(160deg, var(--bg-sunken), color-mix(in srgb, var(--hue) 10%, var(--bg-sunken))); border-bottom: 1px solid var(--line); }
+    .sheet { display: flex; flex-direction: column; gap: 6px; height: 140px; padding: 14px 14px 0; border-radius: 6px 6px 0 0; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 4px 14px -6px rgb(40 30 20 / .18);
+      transition: transform 180ms var(--ease); }
+    .template:hover .sheet { transform: translateY(-4px); }
+    .sheet > span { display: flex; align-items: center; gap: 4px; flex: none; }
+    .m-title { width: 52%; height: 7px; border-radius: 2px; background: var(--text); opacity: .85; margin-bottom: 1px; }
+    .m-props { gap: 4px; }
+    .m-prop { width: var(--w); height: 7px; border-radius: 99px; background: var(--active); }
+    .m-prop.first { background: color-mix(in srgb, var(--hue) 35%, transparent); }
+    .m-block { width: var(--w); }
+    .m-block b { flex: 1; height: 3px; border-radius: 2px; background: var(--text); opacity: .22; }
+    .m-block.heading { margin-top: 3px; }
+    .m-block.heading b { height: 4px; opacity: .6; }
+    .m-block i { display: none; flex: none; }
+    .m-block.task i { display: block; width: 5px; height: 5px; border-radius: 1.5px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hue) 80%, transparent); }
+    .m-block.bullet i, .m-block.number i { display: block; width: 3px; height: 3px; border-radius: 50%; background: var(--text); opacity: .4; margin: 0 1px; }
+    .m-block.quote { padding: 4px 5px; border-radius: 2px; background: color-mix(in srgb, var(--hue) 14%, transparent); }
+    .m-block.quote b { background: var(--hue); opacity: .55; }
+    .t-foot { display: flex; align-items: flex-start; gap: 10px; padding: 11px 14px 12px; }
+    .t-foot .glyph { margin-top: 1px; }
+    .t-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .t-label { font-size: 14px; font-weight: 600; }
+    .t-hint { font-size: 12px; color: var(--muted); line-height: 1.35; }
     .glyph { display: inline-flex; color: var(--hue); flex: none; }
     .crumb .glyph, .crumb .emoji { display: inline-flex; vertical-align: -2px; margin-right: 6px; }
-    .t-hint { font-size: 12px; color: var(--muted); line-height: 1.35; }
     .page-icon { display: block; padding: 0; margin: 0 0 8px -4px; width: 78px; height: 78px; border: 0; border-radius: var(--radius-lg); background: none; font-size: 64px; line-height: 78px; cursor: pointer; transition: background var(--fast) var(--ease); }
     .page-icon:hover { background: var(--accent-softer); }
     .picker { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: 320px; padding: 8px; background: var(--bg-elev); border-radius: 8px; box-shadow: var(--shadow-pop); animation: pop var(--fast) var(--ease); }

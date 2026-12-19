@@ -3,40 +3,44 @@
   color-scheme: light dark;
   /* Surfaces, from back to front: the app canvas (sidebar), the content
      panel, then floating layers (menus, palette, toasts). */
-  --canvas: light-dark(#f4f4f2, #141414);
+  /* Palette: warm paper and ink in light mode, aubergine in dark mode,
+     with an ultramarine accent in both. */
+  --canvas: light-dark(#dcd8cd, #1d1521);
   --sidebar: var(--canvas);
-  --bg: light-dark(#ffffff, #1b1b1b);
-  --bg-elev: light-dark(#ffffff, #232323);
-  --bg-sunken: light-dark(#f7f7f5, #171717);
+  --bg: light-dark(#f1eee6, #291e2d);
+  --bg-elev: light-dark(#f8f6f0, #342738);
+  --bg-sunken: light-dark(#e8e4da, #231927);
   /* Lines are translucent so they read the same on every surface. */
-  --line: light-dark(rgb(0 0 0 / .07), rgb(255 255 255 / .065));
-  --line-strong: light-dark(rgb(0 0 0 / .12), rgb(255 255 255 / .11));
-  --hover: light-dark(rgb(0 0 0 / .045), rgb(255 255 255 / .05));
-  --active: light-dark(rgb(0 0 0 / .07), rgb(255 255 255 / .08));
+  --line: light-dark(rgb(38 40 35 / .1), rgb(240 232 222 / .07));
+  --line-strong: light-dark(rgb(38 40 35 / .18), rgb(240 232 222 / .13));
+  --hover: light-dark(rgb(38 40 35 / .05), rgb(240 232 222 / .055));
+  --active: light-dark(rgb(38 40 35 / .08), rgb(240 232 222 / .09));
   /* Top-edge highlight that gives raised dark surfaces a lit edge. */
-  --highlight: light-dark(rgb(255 255 255 / 0), rgb(255 255 255 / .06));
+  --highlight: light-dark(rgb(255 255 255 / .5), rgb(255 240 250 / .06));
   /* Text */
-  --text: light-dark(#37352f, #e2e2e1);
-  --text-2: light-dark(#5f5e5b, #b3b3b1);
-  --muted: light-dark(#91918e, #7d7d7b);
+  --text: light-dark(#262823, #ebe5da);
+  --text-2: light-dark(#4b4a43, #c2b8bc);
+  --muted: light-dark(#86827a, #92859a);
   /* Colors */
-  --accent: light-dark(#5b3dff, #7f66ff);
+  --accent: light-dark(#2443d6, #7189ff);
   --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
   --accent-softer: color-mix(in srgb, var(--accent) 7%, transparent);
-  --accent-glow: 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), 0 4px 16px color-mix(in srgb, var(--accent) 35%, transparent);
+  --accent-glow: 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), 0 4px 16px color-mix(in srgb, var(--accent) 30%, transparent);
   --on-accent: #fff;
-  --danger: light-dark(#e5484d, #ff6b70);
-  --warning: light-dark(#d97706, #f5a524);
-  --success: light-dark(#2f9e6c, #4cc38a);
+  --danger: light-dark(#b4323f, #f0727f);
+  --warning: light-dark(#b47a1c, #e5b04f);
+  --success: light-dark(#3a7a55, #6cc493);
+  --plum: light-dark(#6e2c5f, #d197c2);
+  --wine: light-dark(#8a2c3b, #ea8c99);
   /* Shape */
   --radius-sm: 4px;
   --radius: 6px;
   --radius-lg: 10px;
   /* Elevation: a hairline ring + a tight key shadow + a soft ambient one. */
-  --shadow-sm: 0 0 0 1px var(--line), 0 1px 2px light-dark(rgb(0 0 0 / .04), rgb(0 0 0 / .3));
+  --shadow-sm: 0 0 0 1px var(--line), 0 1px 2px light-dark(rgb(60 50 30 / .05), rgb(0 0 0 / .3));
   --shadow-panel: 0 0 0 1px var(--line), 0 1px 3px light-dark(rgb(0 0 0 / .04), rgb(0 0 0 / .35)), 0 8px 24px -12px light-dark(rgb(0 0 0 / .08), rgb(0 0 0 / .5));
-  --shadow-pop: inset 0 1px 0 var(--highlight), 0 0 0 1px var(--line-strong), 0 2px 4px light-dark(rgb(0 0 0 / .04), rgb(0 0 0 / .3)), 0 12px 32px -4px light-dark(rgb(0 0 0 / .12), rgb(0 0 0 / .55));
-  --shadow-modal: inset 0 1px 0 var(--highlight), 0 0 0 1px var(--line-strong), 0 4px 8px light-dark(rgb(0 0 0 / .04), rgb(0 0 0 / .3)), 0 24px 64px -8px light-dark(rgb(0 0 0 / .22), rgb(0 0 0 / .7));
+  --shadow-pop: inset 0 1px 0 var(--highlight), 0 0 0 1px var(--line-strong), 0 2px 4px light-dark(rgb(60 50 30 / .05), rgb(0 0 0 / .3)), 0 12px 32px -4px light-dark(rgb(0 0 0 / .12), rgb(0 0 0 / .55));
+  --shadow-modal: inset 0 1px 0 var(--highlight), 0 0 0 1px var(--line-strong), 0 4px 8px light-dark(rgb(60 50 30 / .05), rgb(0 0 0 / .3)), 0 24px 64px -8px light-dark(rgb(0 0 0 / .22), rgb(0 0 0 / .7));
   /* Type */
   --font: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, monospace;

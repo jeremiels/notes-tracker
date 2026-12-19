@@ -67,6 +67,8 @@ La vue **Sport** montre pour chaque suivi le total du jour face à l'objectif, u
 
 Dans l'app Suunto, exporte une activité au format **.fit**, puis dans la vue Sport clique **Importer .fit** (plusieurs fichiers possibles). Le fichier est lu dans le navigateur, rien n'est envoyé ailleurs. Pour chaque activité, l'app propose un suivi et une valeur selon son unité : `km` (distance), `min` ou `h` (durée), `kcal`, `m` / `D+` (dénivelé), `séances` (1). Tu peux changer le suivi ou la valeur avant d'ajouter. Le commentaire résume l'activité (`Suunto · Course · 5,23 km · 28 min · D+ 42 m · FC 152`).
 
+Sur Android, une fois la PWA **installée** (servie en HTTPS), elle apparaît dans le menu Partager : depuis l'app Suunto, partage le fichier .fit vers « Notes », l'activité s'affiche dans la vue Sport, prête à importer.
+
 ## Stockage
 
 Les notes sont des fichiers `.md` dans le dossier Drive `Notes` (modifiable via `VITE_NOTES_FOLDER`), créé au besoin. Avec Google Drive pour ordinateur sur Windows, ce dossier est un dossier local normal : Obsidian peut l'ouvrir comme coffre. Supprimer une note la met dans la corbeille Drive.

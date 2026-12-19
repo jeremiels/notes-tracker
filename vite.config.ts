@@ -5,6 +5,8 @@ export default defineConfig({
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',
+      // Handles POST /share-target (receiving .fit files from the Suunto app on Android).
+      workbox: { importScripts: ['share-target-sw.js'] },
       manifest: {
         name: 'Notes',
         short_name: 'Notes',
@@ -14,6 +16,12 @@ export default defineConfig({
         background_color: '#191919',
         display: 'standalone',
         start_url: '/',
+        share_target: {
+          action: '/share-target',
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: { files: [{ name: 'file', accept: ['.fit', 'application/vnd.ant.fit', 'application/fit', 'application/octet-stream'] }] },
+        },
         icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
       },
     }),

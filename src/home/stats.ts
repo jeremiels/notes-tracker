@@ -14,6 +14,28 @@ export const weekStart = (day: string) => addDays(day, -((new Date(`${day}T00:00
 /** Trackers that count distance (unit km, kilomètres…): FIT imports and manual logs alike. */
 export const distanceTrackers = (trackers: Tracker[]) => trackers.filter((t) => /^\s*(km|kilom)/i.test(t.unit));
 
+/** Cycling trackers, by note name (Vélo, VTT, Gravel, Cyclisme, Bike…). */
+export const bikeTrackers = (trackers: Tracker[]) =>
+  distanceTrackers(trackers).filter((t) => /v[ée]lo|vtt|gravel|cycl|bike|ride/i.test(t.noteName));
+
+/** The distance the home page shows: cycling when there are bike trackers, else every km tracker. */
+export const homeDistance = (trackers: Tracker[]) => {
+  const bikes = bikeTrackers(trackers);
+  return bikes.length ? bikes : distanceTrackers(trackers);
+};
+
+/** Today's steps, the last 7 days and their average, from the first steps tracker (unit `pas` or `steps`). */
+export function stepsSummary(trackers: Tracker[], today: string) {
+  const t = trackers.find((t) => /^\s*(pas|steps?)\s*$/i.test(t.unit));
+  if (!t) return undefined;
+  const totals = totalsByDay([t]);
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(today, i - 6);
+    return { date, total: totals.get(date) ?? 0 };
+  });
+  return { noteId: t.noteId, goal: t.goal, today: totals.get(today) ?? 0, days, average: days.reduce((s, d) => s + d.total, 0) / 7 };
+}
+
 /** Total per day across the trackers. */
 export function totalsByDay(trackers: Tracker[]): Map<string, number> {
   const totals = new Map<string, number>();
@@ -70,53 +92,6 @@ export function distanceSummary(trackers: Tracker[], today: string, weeks = 12):
       .sort((a, b) => b.total - a.total),
     streak,
     activeDays30,
-  };
-}
-
-/** Progress toward a distance goal over a period (a month or a year), with today counted as elapsed. */
-export interface GoalProgress {
-  done: number;
-  goal: number;
-  /** done / goal, may exceed 1. */
-  ratio: number;
-  /** Share of the period elapsed, today included (0–1). */
-  elapsed: number;
-  /** Where a steady pace would be today. */
-  expected: number;
-  /** done − expected: ahead when positive. */
-  ahead: number;
-  /** km per day still needed, today included; 0 once reached. */
-  perDay: number;
-  /** Where the current pace leads by the period's end. */
-  projection: number;
-}
-
-export function goalProgress(totals: Map<string, number>, goal: number, from: string, to: string, today: string): GoalProgress {
-  const days = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5) + 1;
-  const length = days(from, to);
-  const passed = Math.min(length, Math.max(0, days(from, today)));
-  const done = sumBetween(totals, from, today < to ? today : to);
-  const elapsed = passed / length;
-  const left = length - passed + 1; // today still counts
-  return {
-    done,
-    goal,
-    ratio: goal ? done / goal : 0,
-    elapsed,
-    expected: goal * elapsed,
-    ahead: done - goal * elapsed,
-    perDay: done >= goal ? 0 : (goal - done) / left,
-    projection: passed ? (done / passed) * length : 0,
-  };
-}
-
-/** First and last day of the month and of the year of `today`. */
-export function periods(today: string) {
-  const [y, m] = today.split('-').map(Number);
-  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  return {
-    month: { from: `${today.slice(0, 7)}-01`, to: `${today.slice(0, 7)}-${String(last).padStart(2, '0')}` },
-    year: { from: `${y}-01-01`, to: `${y}-12-31` },
   };
 }
 

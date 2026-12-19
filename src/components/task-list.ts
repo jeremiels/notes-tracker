@@ -3,6 +3,7 @@ import { live } from 'lit/directives/live.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { title } from '../storage/types';
 import { isoDay, type Task } from '../tasks/parse';
+import { parseRule, ruleLabel } from '../tasks/recur';
 import { icon } from '../ui/icon';
 import { base } from '../ui/base';
 
@@ -41,6 +42,10 @@ export function tagHue(tag: string): number {
 
 const shortDay = (d: string) =>
   new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+const recurLabel = (r: string) => {
+  const rule = parseRule(r);
+  return rule ? ruleLabel(rule) : r;
+};
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
@@ -110,6 +115,8 @@ export class TaskList extends LitElement {
           ? html`<span class="chip ${late ? 'late' : ''}">${icon('calendar')}${shortDay(t.date)}</span>`
           : ''}
         ${t.time ? html`<span class="chip time">${t.time}</span>` : ''}
+        ${t.recur && !t.done ? html`<span class="chip" title=${`🔁 ${t.recur}`}>${icon('repeat')}${recurLabel(t.recur)}</span>` : ''}
+        ${t.remind && !t.done ? html`<span class="chip" title="Rappel">${icon('bell')}${t.remind.time}</span>` : ''}
         <span class="chip note" title=${title(t.noteName)}>${icon('file')}<span>${title(t.noteName)}</span></span>
       </span>
     </li>`;

@@ -1,12 +1,12 @@
 import type { NoteMeta, NoteStore } from '../storage/types';
 import { parseTasks, type Task } from './parse';
 import { parseTracker, type Tracker } from '../sport/tracker';
-import { getIcon, getTemplateId } from '../notes/frontmatter';
+import { getTemplateId } from '../notes/frontmatter';
 import { excerpt, wordCount } from '../home/stats';
 
-/** Tasks, sport trackers, page icons and previews of every note, re-reading only notes whose modified date changed. */
+/** Tasks, sport trackers, templates and previews of every note, re-reading only notes whose modified date changed. */
 export class TaskIndex {
-  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; icon?: string; template?: string; excerpt: string; words: number }>();
+  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; template?: string; excerpt: string; words: number }>();
 
   get all(): Task[] {
     return [...this.byNote.values()].flatMap((n) => n.tasks);
@@ -14,11 +14,6 @@ export class TaskIndex {
 
   get trackers(): Tracker[] {
     return [...this.byNote.values()].flatMap((n) => (n.tracker ? [n.tracker] : []));
-  }
-
-  /** The note's page icon (front matter `icon:`), if any. */
-  icon(noteId: string): string | undefined {
-    return this.byNote.get(noteId)?.icon;
   }
 
   /** Id of the template the note was made from, if any. */
@@ -44,7 +39,6 @@ export class TaskIndex {
       modified: note.modified,
       tasks: parseTasks(note.id, note.name, markdown),
       tracker: parseTracker(note.id, note.name, markdown),
-      icon: getIcon(markdown),
       template: getTemplateId(markdown),
       excerpt: excerpt(markdown),
       words: wordCount(markdown),

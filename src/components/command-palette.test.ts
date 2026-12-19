@@ -16,3 +16,11 @@ describe('command palette', () => {
     expect(filterCommands(all, '  ')).toHaveLength(4);
   });
 });
+
+describe('filterCommands sections', () => {
+  it('keeps each section in one block', () => {
+    const c = (id: string, label: string, section: string) => ({ id, label, section, run: () => {} });
+    const out = filterCommands([c('1', 'Créer', 'Actions'), c('2', 'Exporter', 'Actions'), c('3', 'Échéance', 'Notes')], 'e');
+    expect(out.map((x) => x.section)).toEqual(['Actions', 'Actions', 'Notes']);
+  });
+});

@@ -23,6 +23,8 @@ import { base } from '../ui/base';
 import { getIcon, getTemplateId, setIcon, setProp, visibleProps, type PropValue } from '../notes/frontmatter';
 import { TEMPLATES, previewBlocks, templateById, uniqueName, type Field, type Template } from '../notes/templates';
 import './note-properties';
+import { renameLinks, resolveLink } from '../notes/links';
+import type { LinkTarget } from '../editor/wiki-link';
 
 type View = 'home' | TaskView | 'sport' | 'settings';
 
@@ -338,15 +340,35 @@ export class AppShell extends LitElement {
     this.menu = false;
   }
 
+  /** A click on `[[Note]]`: opens the note, or creates it when it doesn't exist yet (as Obsidian does). */
+  private async openLink(e: CustomEvent<string>) {
+    const target = e.detail;
+    const note = resolveLink(target, this.notes);
+    if (note) return this.open(note);
+    const name = target.split('#')[0].split('/').pop()!.replace(/\.md$/i, '').trim();
+    if (name) await this.create(TEMPLATES[0], name);
+  }
+
+  private linkCache?: { notes: NoteMeta[]; targets: LinkTarget[] };
+
+  /** What `[[` suggests: every note's title, with its folder when the storage has folders. */
+  private get linkTargets(): LinkTarget[] {
+    if (this.linkCache?.notes !== this.notes) {
+      const targets = this.notes.map((n) => ({ title: title(n.name), folder: n.id.includes('/') ? n.id.slice(0, n.id.lastIndexOf('/')) : '' }));
+      this.linkCache = { notes: this.notes, targets };
+    }
+    return this.linkCache.targets;
+  }
+
   private takenNames(exceptId?: string) {
     return new Set(this.notes.filter((n) => n.id !== exceptId).map((n) => title(n.name)));
   }
 
   /** Creates a note from a template (blank by default) and opens it. */
-  private async create(template: Template = TEMPLATES[0]) {
+  private async create(template: Template = TEMPLATES[0], named?: string) {
     await this.flush();
     const now = new Date();
-    const name = uniqueName(template.name(now), this.takenNames());
+    const name = named ?? uniqueName(template.name(now), this.takenNames());
     const md = template.body(now);
     const note = await this.run(() => this.store.create(name, md));
     if (!note) return;
@@ -407,13 +429,49 @@ export class AppShell extends LitElement {
 
   private async renameTo(name: string) {
     if (!this.current || !name || name === title(this.current.name)) return;
+    const old = title(this.current.name);
+    const linking = this.index.backlinks(this.current.id, this.current.name);
     const meta = await this.run(() => this.store.rename(this.current!.id, name));
     if (!meta) return;
     this.current = meta;
     this.notes = this.notes.map((n) => (n.id === meta.id ? meta : n));
     this.index.set(meta, this.content);
+    await this.relink(linking.map((b) => b.noteId), old, title(meta.name));
     this.syncIndex();
     this.scheduleSync();
+  }
+
+  /** Points `[[old]]` links of the given notes to the renamed note. */
+  private async relink(ids: string[], from: string, to: string) {
+    for (const id of ids) {
+      const updated = await this.run(async () => {
+        const md = await this.store.read(id);
+        const next = renameLinks(md, from, to);
+        if (next === md) return undefined;
+        const meta = await this.store.write(id, next);
+        this.index.set(meta, next);
+        return meta;
+      });
+      if (updated) this.notes = [updated, ...this.notes.filter((n) => n.id !== updated.id)];
+    }
+  }
+
+  /** Notes that link to the open one, under the editor (like Obsidian's backlinks pane). */
+  private renderBacklinks() {
+    const links = this.index.backlinks(this.current!.id, this.current!.name);
+    if (!links.length) return nothing;
+    return html`
+      <section class="backlinks" aria-label="Rétroliens">
+        <h2 class="section-label">${icon('link')}Mentionné dans ${links.length} note${links.length > 1 ? 's' : ''}</h2>
+        <ul>
+          ${links.map((b) => html`<li>
+            <button @click=${() => this.openById(b.noteId)}>
+              <span class="b-title">${this.noteIcon(this.index.template(b.noteId))}${title(b.noteName)}</span>
+              ${b.contexts.slice(0, 3).map((c) => html`<span class="b-context">${c}</span>`)}
+            </button>
+          </li>`)}
+        </ul>
+      </section>`;
   }
 
   private async removeNote() {
@@ -737,8 +795,9 @@ export class AppShell extends LitElement {
           ${this.renderPageHeader()}
           <input class="title" .value=${title(this.current.name)} @change=${this.rename} aria-label="Titre" placeholder="Sans titre" />
           <note-properties .fields=${this.fields} .values=${visibleProps(this.content)} @prop-change=${this.onProp}></note-properties>
-          <note-editor .markdown=${this.content} @change=${this.onChange}></note-editor>
+          <note-editor .markdown=${this.content} .links=${this.linkTargets} @change=${this.onChange} @open-link=${this.openLink}></note-editor>
           ${this.content.trim() ? nothing : this.renderTemplates()}
+          ${this.renderBacklinks()}
         </div>`;
     }
     if (this.view === 'settings') return html`<div class="page">${this.renderSettings()}</div>`;
@@ -900,6 +959,17 @@ export class AppShell extends LitElement {
     .emojis button { height: 34px; border: 0; border-radius: var(--radius); background: none; font-size: 20px; cursor: pointer; }
     .emojis button:hover { background: var(--accent-soft); }
     .title::placeholder { color: var(--muted); opacity: .6; }
+    .backlinks { margin-top: 48px; padding-top: 16px; box-shadow: 0 -1px 0 var(--line); }
+    .backlinks h2 { display: flex; align-items: center; gap: 6px; }
+    .backlinks ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+    .backlinks button { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--radius); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    .backlinks button:hover { background: var(--hover); }
+    .b-title { display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 14px; }
+    .b-context { padding-left: 24px; color: var(--muted); font-size: 13px; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .nt-editor .wikilink { color: var(--accent); font-weight: 500; border-radius: 3px; cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 35%, transparent); text-underline-offset: 3px; }
+    .nt-editor .wikilink:hover { background: var(--accent-softer); text-decoration-color: var(--accent); }
+    .nt-editor .wikilink.missing { color: var(--muted); text-decoration-style: dashed; text-decoration-color: currentColor; }
+    .nt-editor .wikilink.ProseMirror-selectednode { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); }
 
     /* Toast */
     .toast { position: fixed; right: 16px; bottom: 16px; z-index: 30; display: flex; align-items: center; gap: 10px; max-width: min(420px, calc(100vw - 32px)); padding: 10px 8px 10px 12px; background: var(--bg-elev); border-radius: 8px; box-shadow: var(--shadow-pop); font-size: 13px; animation: pop var(--fast) var(--ease); }

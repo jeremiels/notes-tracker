@@ -6,6 +6,10 @@
     <meta name="theme-color" content="#1f1f1f" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <title>Notes</title>
+    <!-- Applies the saved theme before the first paint (see src/theme.ts). -->
+    <script>
+      try { const t = localStorage.getItem('nt.theme'); if (t === 'light' || t === 'dark') document.documentElement.style.colorScheme = t; } catch {}
+    </script>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>

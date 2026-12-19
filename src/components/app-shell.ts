@@ -2,6 +2,7 @@ import { LitElement, css, html, nothing } from 'lit';
 import { CALENDAR_SCOPE, DRIVE_SCOPE, GoogleAuth } from '../auth/google';
 import { FolderStore } from '../storage/folder-store';
 import { settings, type StorageMode } from '../settings';
+import { getTheme, setTheme, type Theme } from '../theme';
 import { DriveStore } from '../storage/drive-store';
 import { LocalStore } from '../storage/local-store';
 import { title, type NoteMeta, type NoteStore } from '../storage/types';
@@ -58,6 +59,7 @@ export class AppShell extends LitElement {
     trackers: { state: true },
     syncState: { state: true },
     menu: { state: true },
+    theme: { state: true },
     blocker: { state: true },
     notesOpen: { state: true },
     more: { state: true },
@@ -84,6 +86,8 @@ export class AppShell extends LitElement {
   declare blocker?: Blocker;
   /** Mobile only: whether the sidebar is shown instead of the main pane. */
   declare menu: boolean;
+  /** Light / dark / follow the system. */
+  declare theme: Theme;
   declare view: View | 'note';
   declare tasks: Task[];
   declare trackers: Tracker[];
@@ -109,6 +113,7 @@ export class AppShell extends LitElement {
   constructor() {
     super();
     this.notes = [];
+    this.theme = getTheme();
     this.content = '';
     this.save = 'saved';
     this.error = '';
@@ -582,6 +587,16 @@ export class AppShell extends LitElement {
     return 0;
   }
 
+  /** Segmented control: light, dark, or follow the system. */
+  private renderThemeSwitch() {
+    const opt = (value: Theme, name: 'sun' | 'moon' | 'monitor', label: string) => html`
+      <button role="radio" aria-checked=${this.theme === value} class=${this.theme === value ? 'on' : ''}
+        title=${label} aria-label=${label} @click=${() => { setTheme(value); this.theme = value; }}>${icon(name)}</button>`;
+    return html`<div class="theme-switch" role="radiogroup" aria-label="Thème">
+      ${opt('light', 'sun', 'Thème clair')}${opt('dark', 'moon', 'Thème sombre')}${opt('system', 'monitor', 'Thème du système')}
+    </div>`;
+  }
+
   private renderSettings() {
     const mode = settings.storage;
     const google = this.auth.configured;
@@ -914,9 +929,12 @@ export class AppShell extends LitElement {
                 ${icon('sync')}<span class="label">${this.syncState || 'Synchroniser l’agenda'}</span>
               </button>`
             : nothing}
-          <button class="item ${this.view === 'settings' && !this.current ? 'active' : ''}" @click=${() => this.showView('settings')}>
-            ${icon('settings')}<span class="label">Réglages</span>
-          </button>
+          <div class="foot-row">
+            <button class="item ${this.view === 'settings' && !this.current ? 'active' : ''}" @click=${() => this.showView('settings')}>
+              ${icon('settings')}<span class="label">Réglages</span>
+            </button>
+            ${this.renderThemeSwitch()}
+          </div>
           <small class="store">${this.blocker ? 'Stockage non ouvert' : this.store.label}</small>
         </footer>
       </aside>
@@ -1081,6 +1099,12 @@ export class AppShell extends LitElement {
     .filter-chip .icon { width: 12px; height: 12px; flex: none; }
     .filter-chip:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
     aside footer { display: flex; flex-direction: column; gap: 1px; margin-top: auto; padding-top: 8px; }
+    .foot-row { display: flex; align-items: center; gap: 4px; }
+    .theme-switch { display: flex; flex: none; gap: 1px; padding: 2px; border-radius: var(--radius); background: var(--hover); }
+    .theme-switch button { display: grid; place-items: center; width: 24px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); cursor: pointer; transition: background var(--fast) var(--ease), color var(--fast) var(--ease); }
+    .theme-switch button:hover { color: var(--text-2); }
+    .theme-switch button.on { background: var(--bg-elev); color: var(--accent); box-shadow: inset 0 1px 0 var(--highlight), var(--shadow-sm); }
+    .theme-switch .icon { width: 14px; height: 14px; }
     .store { padding: 4px 8px 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     /* Main */

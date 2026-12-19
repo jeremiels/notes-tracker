@@ -30,4 +30,10 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    // Keeps `light-dark()` native instead of lowering it to a prefers-color-scheme
+    // media query: the theme switch forces `color-scheme`, which only native
+    // light-dark() follows. Component styles already used it natively.
+    cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'],
+  },
 });

@@ -4,6 +4,9 @@ import { parseTracker, type Tracker } from '../sport/tracker';
 import { getTemplateId } from '../notes/frontmatter';
 import { excerpt, wordCount } from '../home/stats';
 import { linkKey, parseLinks, type WikiLink } from '../notes/links';
+import { countTags, parseTags, type TagCount } from '../notes/tags';
+import { searchNotes, searchText, type SearchHit } from '../notes/search';
+import { title } from '../storage/types';
 
 /** A note that links to another one, with the lines the links sit on. */
 export interface Backlink {
@@ -12,9 +15,9 @@ export interface Backlink {
   contexts: string[];
 }
 
-/** Tasks, sport trackers, templates, wiki links and previews of every note, re-reading only notes whose modified date changed. */
+/** Tasks, sport trackers, templates, wiki links, tags, searchable text and previews of every note, re-reading only notes whose modified date changed. */
 export class TaskIndex {
-  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; template?: string; excerpt: string; words: number; name: string; links: WikiLink[] }>();
+  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; template?: string; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
 
   get all(): Task[] {
     return [...this.byNote.values()].flatMap((n) => n.tasks);
@@ -41,6 +44,22 @@ export class TaskIndex {
     return n;
   }
 
+  /** The note's tags (`#tag` and front matter `tags:`). */
+  tags(noteId: string): string[] {
+    return this.byNote.get(noteId)?.tags ?? [];
+  }
+
+  /** Every tag in use, with how many notes carry it. */
+  get tagCounts(): TagCount[] {
+    return countTags([...this.byNote.values()].map((n) => n.tags));
+  }
+
+  /** Full-text search over every note (see notes/search.ts). */
+  search(query: string, limit?: number): SearchHit[] {
+    const docs = [...this.byNote].map(([id, n]) => ({ id, title: title(n.name), text: n.text, tags: n.tags }));
+    return searchNotes(docs, query, limit);
+  }
+
   /** Notes linking to the note named `name` (by title, as Obsidian resolves `[[Note]]`), itself excepted. */
   backlinks(noteId: string, name: string): Backlink[] {
     const key = linkKey(name);
@@ -64,6 +83,8 @@ export class TaskIndex {
       words: wordCount(markdown),
       name: note.name,
       links: parseLinks(markdown),
+      tags: parseTags(markdown),
+      text: searchText(markdown),
     });
   }
 

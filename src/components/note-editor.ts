@@ -9,19 +9,23 @@ import { Callout } from '../editor/callout';
 import { BlockHandle } from '../editor/block-handle';
 import { splitFrontmatter } from '../notes/frontmatter';
 import { WikiLink, refreshLinks, type LinkTarget } from '../editor/wiki-link';
+import { Tag } from '../editor/tag';
 
 /**
  * Block editor (TipTap) that reads and emits Markdown.
  * Renders in light DOM so ProseMirror and global styles work without shadow-DOM issues.
  * Front matter (`---` … `---`) is kept aside and not shown in the editor.
  * Fires `change` with `detail: string` (the whole Markdown) on each edit,
- * and `open-link` with `detail: string` (the target) when a `[[wiki link]]` is clicked.
+ * `open-link` with `detail: string` (the target) when a `[[wiki link]]` is clicked,
+ * and `open-tag` with `detail: string` (the tag, without `#`) when a `#tag` is clicked.
  */
 export class NoteEditor extends LitElement {
-  static properties = { markdown: { type: String }, links: { attribute: false } };
+  static properties = { markdown: { type: String }, links: { attribute: false }, tags: { attribute: false } };
   declare markdown: string;
   /** Notes that `[[` suggests and that links resolve to. */
   declare links: LinkTarget[];
+  /** Tags that `#` suggests. */
+  declare tags: string[];
   private editor?: Editor;
   /** Front matter of the current note, put back in front of the body on each change. */
   private front = '';
@@ -30,6 +34,7 @@ export class NoteEditor extends LitElement {
     super();
     this.markdown = '';
     this.links = [];
+    this.tags = [];
   }
 
   protected createRenderRoot() {
@@ -56,6 +61,10 @@ export class NoteEditor extends LitElement {
         WikiLink.configure({
           notes: () => this.links,
           onOpen: (target) => this.dispatchEvent(new CustomEvent('open-link', { detail: target })),
+        }),
+        Tag.configure({
+          tags: () => this.tags,
+          onOpen: (tag) => this.dispatchEvent(new CustomEvent('open-tag', { detail: tag })),
         }),
         BlockHandle,
       ],

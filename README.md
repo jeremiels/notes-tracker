@@ -40,6 +40,15 @@ Les liens sont ceux d'Obsidian : `[[Titre de la note]]`, `[[Titre|texte affiché
 - Sous chaque note, **Mentionné dans** liste les notes qui pointent vers elle, avec la ligne du lien.
 - Renommer une note met à jour les liens des autres notes, comme Obsidian.
 
+## Tags et recherche
+
+Les tags sont ceux d'Obsidian : `#projet`, `#sport/vélo` (tag imbriqué), ou la liste `tags: [lecture, roman]` du front matter. Un tag commence au début d'une ligne ou après une espace et contient au moins une lettre (`#2026` n'en est pas un) ; la casse ne compte pas.
+
+- Tape `#` dans l'éditeur pour retrouver un tag existant. Un clic sur un tag filtre les notes.
+- La barre latérale liste les tags avec leur nombre de notes ; un clic filtre la liste des notes (`#sport` montre aussi `#sport/vélo`).
+- **Ctrl K** cherche aussi dans le texte des notes, sans tenir compte des accents ni de la casse, avec un extrait. Un mot `#tag` dans la recherche ne garde que les notes qui ont ce tag (`#sport sortie`).
+- Tout se fait dans l'app, sans serveur : la recherche marche hors ligne.
+
 ## Tâches
 
 Une tâche est une case à cocher Markdown dans n'importe quelle note (compatible avec le plugin Obsidian Tasks) :

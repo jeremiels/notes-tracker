@@ -2,10 +2,11 @@ import type { NoteMeta, NoteStore } from '../storage/types';
 import { parseTasks, type Task } from './parse';
 import { parseTracker, type Tracker } from '../sport/tracker';
 import { getIcon, getTemplateId } from '../notes/frontmatter';
+import { excerpt, wordCount } from '../home/stats';
 
-/** Tasks, sport trackers and page icons of every note, re-reading only notes whose modified date changed. */
+/** Tasks, sport trackers, page icons and previews of every note, re-reading only notes whose modified date changed. */
 export class TaskIndex {
-  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; icon?: string; template?: string }>();
+  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; icon?: string; template?: string; excerpt: string; words: number }>();
 
   get all(): Task[] {
     return [...this.byNote.values()].flatMap((n) => n.tasks);
@@ -25,6 +26,18 @@ export class TaskIndex {
     return this.byNote.get(noteId)?.template;
   }
 
+  /** The note's first line of prose, for previews. */
+  excerpt(noteId: string): string {
+    return this.byNote.get(noteId)?.excerpt ?? '';
+  }
+
+  /** Words written across every note. */
+  get words(): number {
+    let n = 0;
+    for (const v of this.byNote.values()) n += v.words;
+    return n;
+  }
+
   /** Updates the index from known content (after an edit), without a read. */
   set(note: NoteMeta, markdown: string) {
     this.byNote.set(note.id, {
@@ -33,6 +46,8 @@ export class TaskIndex {
       tracker: parseTracker(note.id, note.name, markdown),
       icon: getIcon(markdown),
       template: getTemplateId(markdown),
+      excerpt: excerpt(markdown),
+      words: wordCount(markdown),
     });
   }
 

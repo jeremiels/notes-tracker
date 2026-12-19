@@ -76,3 +76,19 @@ export function addEntry(markdown: string, entry: Entry): string {
 export function newTracker(unit: string, goal?: number): string {
   return `suivi:: ${unit}\n${goal ? `objectif:: ${goal}\n` : ''}`;
 }
+
+/**
+ * Puts one entry per day from an import (Health Connect steps), replacing the entries a previous
+ * import of the same source wrote for those days (same comment), so importing again doesn't double count.
+ * Manual entries are kept.
+ */
+export function mergeDaily(markdown: string, entries: Entry[]): string {
+  const replaced = new Set(entries.map((e) => `${e.date}\n${e.comment}`));
+  const kept = markdown.split('\n').filter((l) => {
+    const m = ENTRY.exec(l);
+    return !m || !replaced.has(`${m[1]}\n${m[3].trim()}`);
+  });
+  let md = kept.join('\n');
+  for (const e of [...entries].sort((a, b) => a.date.localeCompare(b.date))) md = addEntry(md, e);
+  return md;
+}

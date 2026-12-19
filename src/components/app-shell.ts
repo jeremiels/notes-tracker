@@ -17,7 +17,7 @@ import type { CommandPalette, Command } from './command-palette';
 import type { SportView } from './sport-view';
 import { takeSharedFiles } from '../sport/shared-files';
 import type { TaskView } from './task-list';
-import { addEntry, newTracker, type Entry, type Tracker } from '../sport/tracker';
+import { addEntry, mergeDaily, newTracker, type Entry, type Tracker } from '../sport/tracker';
 import { icon, type IconName } from '../ui/icon';
 import { base } from '../ui/base';
 import { getIcon, getTemplateId, setIcon, setProp, visibleProps, type PropValue } from '../notes/frontmatter';
@@ -254,6 +254,26 @@ export class AppShell extends LitElement {
     if (!meta) return;
     this.index.set(meta, md);
     this.notes = [meta, ...this.notes];
+    this.syncIndex();
+  }
+
+  /** Health Connect steps: one entry per day into a steps tracker, created if needed. */
+  private async importSteps(e: CustomEvent<{ trackerId?: string; entries: Entry[] }>) {
+    const { trackerId, entries } = e.detail;
+    const meta = await this.run(async () => {
+      if (trackerId) {
+        const md = mergeDaily(await this.store.read(trackerId), entries);
+        const meta = await this.store.write(trackerId, md);
+        this.index.set(meta, md);
+        return meta;
+      }
+      const md = mergeDaily(newTracker('pas', 10000), entries);
+      const meta = await this.store.create(uniqueName('Pas', this.takenNames()), md);
+      this.index.set(meta, md);
+      return meta;
+    });
+    if (!meta) return;
+    this.notes = [meta, ...this.notes.filter((n) => n.id !== meta.id)];
     this.syncIndex();
   }
 
@@ -727,6 +747,7 @@ export class AppShell extends LitElement {
         .trackers=${this.trackers}
         @add-entry=${this.addEntry}
         @new-tracker=${this.newTracker}
+        @import-steps=${this.importSteps}
         @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
       ></sport-view></div>`;
     }

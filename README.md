@@ -69,6 +69,13 @@ Dans l'app Suunto, exporte une activité au format **.fit**, puis dans la vue Sp
 
 Sur Android, une fois la PWA **installée** (servie en HTTPS), elle apparaît dans le menu Partager : depuis l'app Suunto, partage le fichier .fit vers « Notes », l'activité s'affiche dans la vue Sport, prête à importer.
 
+### Pas (Health Connect)
+
+Les fichiers .fit d'activité ne contiennent pas le total de pas de la journée. Deux façons de les suivre :
+
+- **Saisie rapide** : un suivi `suivi:: pas` (Nouveau suivi › « Suivi des pas », objectif 10 000/j), avec le formulaire d'ajout de la vue Sport.
+- **Import Health Connect** (Android) : si l'app Suunto écrit tes pas dans Health Connect, exporte-les depuis Paramètres › Health Connect › Gérer les données › Sauvegarde et restauration › Exporter (ou programme un export quotidien), puis dans la vue Sport clique **Pas Health Connect** et choisis le fichier `Health Connect.zip`. Le fichier est lu dans le navigateur (SQLite en WebAssembly, chargé seulement à ce moment-là), rien n'est envoyé. Comme plusieurs apps peuvent compter la même marche, tu choisis la source (Suunto par défaut). Une ligne par jour est écrite, avec le commentaire `Health Connect · Suunto` ; réimporter remplace ces lignes sans doublon et garde tes saisies manuelles.
+
 ## Stockage
 
 Les notes sont des fichiers `.md` dans le dossier Drive `Notes` (modifiable via `VITE_NOTES_FOLDER`), créé au besoin. Avec Google Drive pour ordinateur sur Windows, ce dossier est un dossier local normal : Obsidian peut l'ouvrir comme coffre. Supprimer une note la met dans la corbeille Drive.

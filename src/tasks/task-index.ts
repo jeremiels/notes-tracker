@@ -2,6 +2,7 @@ import type { NoteMeta, NoteStore } from '../storage/types';
 import { parseTasks, type Task } from './parse';
 import { parseTracker, type Tracker } from '../sport/tracker';
 import { getTemplateId } from '../notes/frontmatter';
+import { getSpace, type Space } from '../notes/spaces';
 import { excerpt, wordCount } from '../home/stats';
 import { linkKey, parseLinks, type WikiLink } from '../notes/links';
 import { countTags, parseTags, type TagCount } from '../notes/tags';
@@ -19,7 +20,7 @@ export interface Backlink {
 
 /** Tasks, sport trackers, templates, wiki links, tags, searchable text and previews of every note, re-reading only notes whose modified date changed. */
 export class TaskIndex {
-  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; event?: CulturalEvent; veille?: Bookmark[]; template?: string; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
+  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; event?: CulturalEvent; veille?: Bookmark[]; template?: string; space: Space; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
 
   get all(): Task[] {
     return [...this.byNote.values()].flatMap((n) => n.tasks);
@@ -39,16 +40,21 @@ export class TaskIndex {
     return !!this.byNote.get(noteId)?.tracker;
   }
 
-  /** The reading list's note (`veille::`), the first by name if there are several. */
-  get veilleId(): string | undefined {
-    const docs = [...this.byNote].filter(([, n]) => n.veille).sort(([, a], [, b]) => a.name.localeCompare(b.name));
+  /** The space's reading list note (`veille::`, with `espace: pro` for pro), the first by name if there are several. */
+  veilleId(space: Space = 'perso'): string | undefined {
+    const docs = [...this.byNote].filter(([, n]) => n.veille && n.space === space).sort(([, a], [, b]) => a.name.localeCompare(b.name));
     return docs[0]?.[0];
   }
 
-  /** Saved links of the reading list, newest first as written. */
-  get bookmarks(): Bookmark[] {
-    const id = this.veilleId;
+  /** Saved links of the space's reading list, newest first as written. */
+  bookmarks(space: Space = 'perso'): Bookmark[] {
+    const id = this.veilleId(space);
     return id ? this.byNote.get(id)!.veille! : [];
+  }
+
+  /** Whether the note is a cultural event (perso, like sport). */
+  isEvent(noteId: string): boolean {
+    return !!this.byNote.get(noteId)?.event;
   }
 
   /** Whether the note is the reading list. */
@@ -72,15 +78,21 @@ export class TaskIndex {
     return this.byNote.get(noteId)?.template;
   }
 
+  /** The note's space (front matter `espace:`); sport trackers and events are perso. */
+  space(noteId: string): Space {
+    const n = this.byNote.get(noteId);
+    return n && !n.tracker && !n.event ? n.space : 'perso';
+  }
+
   /** The note's first line of prose, for previews. */
   excerpt(noteId: string): string {
     return this.byNote.get(noteId)?.excerpt ?? '';
   }
 
-  /** Words written across every note (trackers and the reading list aside). */
-  get words(): number {
+  /** Words written across every note (in one space, if given; trackers and the reading list aside). */
+  words(space?: Space): number {
     let n = 0;
-    for (const [, v] of this.prose) n += v.words;
+    for (const [, v] of this.prose) if (!space || v.space === space) n += v.words;
     return n;
   }
 
@@ -89,9 +101,9 @@ export class TaskIndex {
     return this.byNote.get(noteId)?.tags ?? [];
   }
 
-  /** Every tag in use, with how many notes carry it. */
-  get tagCounts(): TagCount[] {
-    return countTags(this.prose.map(([, n]) => n.tags));
+  /** Every tag in use (in one space, if given), with how many notes carry it. */
+  tagCounts(space?: Space): TagCount[] {
+    return countTags(this.prose.filter(([, n]) => !space || n.space === space).map(([, n]) => n.tags));
   }
 
   /** Full-text search over every note but data notes (see notes/search.ts). */
@@ -121,6 +133,7 @@ export class TaskIndex {
       veille: isVeille(markdown) ? parseVeille(markdown) : undefined,
       event: parseEvent(note.id, note.name, markdown),
       template: getTemplateId(markdown),
+      space: getSpace(markdown),
       excerpt: excerpt(markdown),
       words: wordCount(markdown),
       name: note.name,

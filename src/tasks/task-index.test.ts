@@ -16,7 +16,35 @@ describe('TaskIndex and sport trackers', () => {
 
   it('leaves trackers out of search, tags and word count', () => {
     expect(index.search('vélo').map((h) => h.id)).toEqual(['Journal']);
-    expect(index.tagCounts).toEqual([expect.objectContaining({ key: 'sport', count: 1 })]);
-    expect(index.words).toBe(6);
+    expect(index.tagCounts()).toEqual([expect.objectContaining({ key: 'sport', count: 1 })]);
+    expect(index.words()).toBe(6);
+  });
+});
+
+describe('TaskIndex and spaces', () => {
+  const index = new TaskIndex();
+  index.set(meta('Réunion'), '---\nespace: pro\n---\nPoint roadmap #projet\n- [ ] Envoyer le compte rendu @2026-12-21\n');
+  index.set(meta('Journal'), 'Matinée calme #vie\n');
+  index.set(meta('Pas'), '---\nespace: pro\n---\nsuivi:: pas\n- 2026-12-18 9000\n');
+
+  it('reads each note\'s space; trackers stay perso', () => {
+    expect(index.space('Réunion')).toBe('pro');
+    expect(index.space('Journal')).toBe('perso');
+    expect(index.space('Pas')).toBe('perso');
+  });
+
+  it('counts tags and words per space', () => {
+    expect(index.tagCounts('pro').map((t) => t.key)).toEqual(['projet']);
+    expect(index.tagCounts('perso').map((t) => t.key)).toEqual(['vie']);
+    expect(index.words('perso')).toBe(3);
+  });
+
+  it('keeps one reading list per space', () => {
+    const idx = new TaskIndex();
+    idx.set(meta('Veille'), 'veille::\n\n- 2026-12-19 https://perso.example/a\n');
+    idx.set(meta('Veille pro'), '---\nespace: pro\n---\nveille::\n\n- 2026-12-19 https://pro.example/b\n');
+    expect(idx.veilleId('perso')).toBe('Veille');
+    expect(idx.veilleId('pro')).toBe('Veille pro');
+    expect(idx.bookmarks('pro').map((b) => b.url)).toEqual(['https://pro.example/b']);
   });
 });

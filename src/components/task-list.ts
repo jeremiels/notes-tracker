@@ -85,7 +85,7 @@ export class TaskList extends LitElement {
   }
 
   static styles = css`
-    h1 { font-size: 1.8rem; margin: .5rem 0 1rem; }
+    h1 { font-size: 1.75rem; font-weight: 700; letter-spacing: -.02em; margin: 2rem 0 1.25rem; }
     h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 1.5rem 0 .25rem; }
     ul { list-style: none; padding: 0; margin: 0; }
     li { display: flex; gap: .6rem; padding: .5rem 0; border-bottom: 1px solid var(--line); align-items: flex-start; }

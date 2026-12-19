@@ -1,4 +1,5 @@
 import { LitElement, css, html, svg } from 'lit';
+import { base } from '../ui/base';
 import { repeat } from 'lit/directives/repeat.js';
 import { title } from '../storage/types';
 import { isoDay } from '../tasks/parse';
@@ -214,14 +215,14 @@ export class SportView extends LitElement {
     `;
   }
 
-  static styles = css`
+  static styles = [base, css`
     .head { display: flex; align-items: baseline; justify-content: space-between; }
-    h1 { font-size: 1.8rem; margin: .5rem 0 1rem; }
+    h1 { font-size: 1.75rem; font-weight: 700; letter-spacing: -.02em; margin: 2rem 0 1.25rem; }
     article { border: 1px solid var(--line); border-radius: 10px; padding: .9rem 1rem; margin-bottom: 1rem; display: flex; flex-direction: column; gap: .6rem; }
     header { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; flex-wrap: wrap; }
     .name { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; font-size: 1.1rem; color: inherit; cursor: pointer; }
     .today { color: var(--muted); font-size: .9rem; }
-    .today b { color: light-dark(#222, #e6e6e6); font-size: 1.1rem; }
+    .today b { color: var(--text); font-size: 1.1rem; }
     .progress { height: 6px; background: var(--hover); border-radius: 3px; overflow: hidden; }
     .progress div { height: 100%; background: var(--accent); border-radius: 3px; }
     .chart svg { width: 100%; height: 80px; display: block; }
@@ -230,9 +231,9 @@ export class SportView extends LitElement {
     .hit { fill: transparent; cursor: default; }
     .goal { stroke: var(--muted); stroke-dasharray: 4 4; stroke-width: 1; vector-effect: non-scaling-stroke; }
     .axis { display: flex; justify-content: space-between; font-size: .75rem; color: var(--muted); margin-top: .2rem; }
-    .axis b { color: light-dark(#222, #e6e6e6); font-weight: 500; }
+    .axis b { color: var(--text); font-weight: 500; }
     .stats { margin: 0; font-size: .85rem; color: var(--muted); }
-    .stats b { color: light-dark(#222, #e6e6e6); font-weight: 500; }
+    .stats b { color: var(--text); font-weight: 500; }
     form { display: flex; flex-wrap: wrap; gap: .4rem; }
     input { padding: .4rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; font: inherit; min-width: 0; }
     input[name='value'], input[name='goal'] { width: 6rem; }
@@ -249,7 +250,6 @@ export class SportView extends LitElement {
     form button:disabled { opacity: .5; cursor: default; }
     .error { color: var(--danger); }
     .link { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; }
-    .muted { color: var(--muted); }
-  `;
+  `];
 }
 customElements.define('sport-view', SportView);

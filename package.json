@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
     "@garmin/fitsdk": "^21.223.0",
     "@tiptap/core": "^3.35.3",
     "@tiptap/extension-list": "^3.35.3",
@@ -19,7 +20,8 @@
     "@tiptap/pm": "^3.35.3",
     "@tiptap/starter-kit": "^3.35.3",
     "@tiptap/suggestion": "^3.35.3",
-    "lit": "^3.3.3"
+    "lit": "^3.3.3",
+    "lucide": "^1.94.0"
   },
   "devDependencies": {
     "typescript": "^7.1.2",

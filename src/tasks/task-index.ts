@@ -7,6 +7,7 @@ import { linkKey, parseLinks, type WikiLink } from '../notes/links';
 import { countTags, parseTags, type TagCount } from '../notes/tags';
 import { searchNotes, searchText, type SearchHit } from '../notes/search';
 import { title } from '../storage/types';
+import { isVeille, parseVeille, type Bookmark } from '../veille/veille';
 import { parseEvent, type CulturalEvent } from '../events/events';
 
 /** A note that links to another one, with the lines the links sit on. */
@@ -18,7 +19,7 @@ export interface Backlink {
 
 /** Tasks, sport trackers, templates, wiki links, tags, searchable text and previews of every note, re-reading only notes whose modified date changed. */
 export class TaskIndex {
-  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; event?: CulturalEvent; template?: string; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
+  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; event?: CulturalEvent; veille?: Bookmark[]; template?: string; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
 
   get all(): Task[] {
     return [...this.byNote.values()].flatMap((n) => n.tasks);
@@ -38,9 +39,32 @@ export class TaskIndex {
     return !!this.byNote.get(noteId)?.tracker;
   }
 
-  /** Every note but trackers. */
+  /** The reading list's note (`veille::`), the first by name if there are several. */
+  get veilleId(): string | undefined {
+    const docs = [...this.byNote].filter(([, n]) => n.veille).sort(([, a], [, b]) => a.name.localeCompare(b.name));
+    return docs[0]?.[0];
+  }
+
+  /** Saved links of the reading list, newest first as written. */
+  get bookmarks(): Bookmark[] {
+    const id = this.veilleId;
+    return id ? this.byNote.get(id)!.veille! : [];
+  }
+
+  /** Whether the note is the reading list. */
+  isVeille(noteId: string): boolean {
+    return !!this.byNote.get(noteId)?.veille;
+  }
+
+  /** Sport trackers and the reading list are data, shown on their own pages, not among the notes. */
+  isData(noteId: string): boolean {
+    const n = this.byNote.get(noteId);
+    return !!(n?.tracker || n?.veille);
+  }
+
+  /** Every note but trackers and the reading list. */
   private get prose() {
-    return [...this.byNote].filter(([, n]) => !n.tracker);
+    return [...this.byNote].filter(([, n]) => !n.tracker && !n.veille);
   }
 
   /** Id of the template the note was made from, if any. */
@@ -53,7 +77,7 @@ export class TaskIndex {
     return this.byNote.get(noteId)?.excerpt ?? '';
   }
 
-  /** Words written across every note (trackers aside). */
+  /** Words written across every note (trackers and the reading list aside). */
   get words(): number {
     let n = 0;
     for (const [, v] of this.prose) n += v.words;
@@ -70,7 +94,7 @@ export class TaskIndex {
     return countTags(this.prose.map(([, n]) => n.tags));
   }
 
-  /** Full-text search over every note but trackers (see notes/search.ts). */
+  /** Full-text search over every note but data notes (see notes/search.ts). */
   search(query: string, limit?: number): SearchHit[] {
     const docs = this.prose.map(([id, n]) => ({ id, title: title(n.name), text: n.text, tags: n.tags }));
     return searchNotes(docs, query, limit);
@@ -94,6 +118,7 @@ export class TaskIndex {
       modified: note.modified,
       tasks: parseTasks(note.id, note.name, markdown),
       tracker: parseTracker(note.id, note.name, markdown),
+      veille: isVeille(markdown) ? parseVeille(markdown) : undefined,
       event: parseEvent(note.id, note.name, markdown),
       template: getTemplateId(markdown),
       excerpt: excerpt(markdown),

@@ -5,6 +5,9 @@ import { icon } from '../ui/icon';
 import { title, type NoteMeta } from '../storage/types';
 import { isoDay, type Task } from '../tasks/parse';
 import type { Tracker } from '../sport/tracker';
+import type { Bookmark } from '../veille/veille';
+import { findUrl, hostname } from '../veille/veille';
+import { linkTitle, pasteField, pasteStyles, savedLabel, thumb, thumbStyles } from './link-card';
 import { bikeTrackers, distanceSummary, heatmap, homeDistance, relativeTime, stepsSummary, totalsByDay } from '../home/stats';
 
 /** Distance goals in km; stored in the notes folder's settings file, so every device shares them. */
@@ -18,6 +21,7 @@ const WEEKS = 12;
 const HEAT_WEEKS = { wide: 52, narrow: 22 };
 const RECENT = 6;
 const TASKS = 6;
+const LINKS = 4;
 
 const fmt = (n: number, digits = 1) => n.toLocaleString('fr-FR', { maximumFractionDigits: digits });
 const longDay = (d: Date) => d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -39,8 +43,9 @@ function weekNumber(day: string): number {
  *  - `open-note` noteId
  *  - `toggle` { task, done }
  *  - `new-note`
- *  - `show-view` view name ('today', 'sport')
+ *  - `show-view` view name ('today', 'sport', 'veille')
  *  - `set-goals` Goals
+ *  - `add-link` { url } (reading list)
  */
 export class HomeView extends LitElement {
   static properties = {
@@ -55,7 +60,13 @@ export class HomeView extends LitElement {
     goals: { attribute: false },
     editGoal: { state: true },
     period: { state: true },
+    bookmarks: { attribute: false },
+    loadingLinks: { attribute: false },
   };
+  /** The reading list, newest first. */
+  declare bookmarks: Bookmark[];
+  /** Links whose preview is being fetched. */
+  declare loadingLinks: Set<string>;
   declare goals: Goals;
   /** Whether the goal bar shows its input. */
   declare editGoal: boolean;
@@ -80,6 +91,8 @@ export class HomeView extends LitElement {
     this.noteIcon = () => icon('file');
     this.excerpt = () => '';
     this.goals = {};
+    this.bookmarks = [];
+    this.loadingLinks = new Set();
     this.editGoal = false;
     this.period = localStorage.getItem('nt.goalPeriod') === 'year' ? 'year' : 'month';
   }
@@ -311,6 +324,33 @@ export class HomeView extends LitElement {
       </article>`;
   }
 
+  private addLink = (text: string): boolean => {
+    const url = findUrl(text);
+    if (url) this.emit('add-link', { url });
+    return !!url;
+  };
+
+  /** The reading list: the latest unread links, and a field to paste a new one. */
+  private renderVeille(today: string) {
+    const unread = this.bookmarks.filter((b) => !b.read);
+    return html`
+      <article class="card veille">
+        <p class="label">${icon('bookmark')}Veille
+          ${unread.length ? html`<span class="v-count">${plural(unread.length, 'lien')} à lire</span>` : nothing}
+          <button class="link more" @click=${() => this.emit('show-view', 'veille')}>Tout voir</button></p>
+        ${pasteField(this.addLink, 'Colle un lien pour le mettre de côté')}
+        ${unread.length
+          ? html`<ul class="v-links">${unread.slice(0, LINKS).map((b) => html`<li>
+              <a href=${b.url} target="_blank" rel="noopener noreferrer">
+                ${thumb(b, this.loadingLinks.has(b.url))}
+                <span class="v-title">${linkTitle(b)}</span>
+                <span class="v-meta">${hostname(b.url)} · ${savedLabel(b.added, today)}</span>
+              </a>
+            </li>`)}</ul>`
+          : html`<p class="hint v-empty">${this.bookmarks.length ? 'Tout est lu.' : 'Articles, vidéos, podcasts : colle un lien, il t’attendra ici avec son aperçu.'}</p>`}
+      </article>`;
+  }
+
   /** One square per day over six months, darker with more kilometers. */
   private renderHeatmap(trackers: Tracker[], today: string, km: ReturnType<typeof distanceSummary>) {
     const totals = totalsByDay(trackers);
@@ -361,11 +401,12 @@ export class HomeView extends LitElement {
         ${this.renderNoteStats()}
         ${this.renderRecent()}
         ${this.renderTasks(today)}
+        ${this.renderVeille(today)}
         ${km ? this.renderHeatmap(trackers, today, km) : nothing}
       </div>`;
   }
 
-  static styles = [base, css`
+  static styles = [base, thumbStyles, pasteStyles, css`
     :host { display: block; container-type: inline-size; font-variant-numeric: tabular-nums; }
 
     /* Header: an editorial masthead. */
@@ -492,6 +533,17 @@ export class HomeView extends LitElement {
     .calm .icon { width: 28px; height: 28px; padding: 6px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); flex: none; }
     .calm p { margin: 0; font-size: .88rem; line-height: 1.5; }
 
+    /* Reading list */
+    .veille { grid-column: span 6; }
+    .v-count { font-weight: 500; letter-spacing: 0; color: var(--accent); }
+    .v-links { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .v-links a { display: flex; flex-direction: column; gap: .3rem; color: inherit; text-decoration: none; border-radius: var(--radius); }
+    .v-links .thumb { margin-bottom: .25rem; }
+    .v-title { font-size: .88rem; font-weight: 550; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+    .v-links a:hover .v-title { color: var(--accent); }
+    .v-meta { font-size: .72rem; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .v-empty { margin-top: .75rem; }
+
     /* Heatmap */
     .heat svg { display: block; width: 100%; height: auto; }
     .dow, .month { fill: var(--muted); font-size: 9px; font-family: var(--font); }
@@ -514,6 +566,7 @@ export class HomeView extends LitElement {
       .heat svg.wide { display: none; }
       .heat svg.narrow { display: block; }
       .label .h-sum { display: none; }
+      .v-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
   `];
 }

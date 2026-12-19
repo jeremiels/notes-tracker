@@ -1,6 +1,7 @@
 import { Extension, type Editor, type Range } from '@tiptap/core';
 import Suggestion from '@tiptap/suggestion';
 import { isoDay } from '../tasks/parse';
+import { SuggestPopup } from '../editor/suggest-popup';
 
 /**
  * Notion-style "/" menu: type / at the start of a word, filter by name,
@@ -62,74 +63,6 @@ export function filterItems(query: string): Item[] {
   return q ? ITEMS.filter((i) => norm(`${i.label} ${i.keywords}`).includes(q)) : ITEMS;
 }
 
-/** Popup rendered next to the editor (inside the same shadow root, so app styles apply). */
-class Popup {
-  private el = document.createElement('div');
-  private items: Item[] = [];
-  private active = 0;
-  private pick?: (item: Item) => void;
-
-  constructor(host: Element) {
-    this.el.className = 'slash-menu';
-    this.el.setAttribute('role', 'listbox');
-    host.append(this.el);
-  }
-
-  update(items: Item[], rect: DOMRect | null | undefined, pick: (item: Item) => void) {
-    this.items = items;
-    this.pick = pick;
-    this.active = Math.min(this.active, Math.max(items.length - 1, 0));
-    this.render();
-    if (rect) {
-      const below = rect.bottom + 6;
-      const tooLow = below + 320 > innerHeight;
-      this.el.style.left = `${Math.min(rect.left, innerWidth - 270)}px`;
-      this.el.style.top = tooLow ? '' : `${below}px`;
-      this.el.style.bottom = tooLow ? `${innerHeight - rect.top + 6}px` : '';
-    }
-  }
-
-  private render() {
-    this.el.replaceChildren(
-      ...(this.items.length
-        ? this.items.map((item, i) => {
-            const b = document.createElement('button');
-            b.type = 'button';
-            b.setAttribute('role', 'option');
-            b.className = i === this.active ? 'active' : '';
-            const label = document.createElement('span');
-            label.textContent = item.label;
-            const hint = document.createElement('small');
-            hint.textContent = item.hint;
-            b.append(label, hint);
-            b.addEventListener('mousedown', (ev) => {
-              ev.preventDefault();
-              this.pick?.(item);
-            });
-            return b;
-          })
-        : [Object.assign(document.createElement('p'), { textContent: 'Aucun résultat' })]),
-    );
-    this.el.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
-  }
-
-  key(event: KeyboardEvent): boolean {
-    if (!this.items.length) return event.key === 'Enter';
-    if (event.key === 'ArrowDown') this.active = (this.active + 1) % this.items.length;
-    else if (event.key === 'ArrowUp') this.active = (this.active - 1 + this.items.length) % this.items.length;
-    else if (event.key === 'Enter' || event.key === 'Tab') {
-      this.pick?.(this.items[this.active]);
-      return true;
-    } else return false;
-    this.render();
-    return true;
-  }
-
-  destroy() {
-    this.el.remove();
-  }
-}
-
 export const SlashMenu = Extension.create({
   name: 'slashMenu',
   addProseMirrorPlugins() {
@@ -140,10 +73,10 @@ export const SlashMenu = Extension.create({
         items: ({ query }) => filterItems(query),
         command: ({ editor, range, props }) => props.run(editor, range),
         render: () => {
-          let popup: Popup | undefined;
+          let popup: SuggestPopup<Item> | undefined;
           return {
             onStart: (p) => {
-              popup = new Popup(p.editor.view.dom.parentElement!);
+              popup = new SuggestPopup<Item>(p.editor.view.dom.parentElement!);
               popup.update(p.items, p.clientRect?.(), p.command);
             },
             onUpdate: (p) => popup?.update(p.items, p.clientRect?.(), p.command),

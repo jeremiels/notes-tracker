@@ -4,7 +4,7 @@ import {
   Activity, CalendarDays, Check, ChevronRight, CircleAlert, Cloud, CloudOff, Ellipsis, FileText, Inbox, LoaderCircle,
   PanelLeft, Plus, RefreshCw, Search, Settings, Smile, SquarePen, Sun, Trash2, X,
   BookOpen, CalendarRange, CircleDashed, MapPin, NotebookPen, Rocket, Tag, Target, User, Users,
-  House, ArrowUpRight, Flame, TrendingUp, TrendingDown, Upload,
+  House, ArrowUpRight, Flame, TrendingUp, TrendingDown, Upload, Link,
   type IconNode,
 } from 'lucide';
 
@@ -47,6 +47,7 @@ const ICONS = {
   'trend-up': TrendingUp,
   'trend-down': TrendingDown,
   upload: Upload,
+  link: Link,
 } satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof ICONS;

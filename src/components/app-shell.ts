@@ -17,10 +17,11 @@ import type { SportView } from './sport-view';
 import { takeSharedFiles } from '../sport/shared-files';
 import type { TaskView } from './task-list';
 import { addEntry, newTracker, type Entry, type Tracker } from '../sport/tracker';
-import { icon, type IconName } from '../ui/icon';
+import { duotone, icon, type IconName } from '../ui/icon';
 import { base } from '../ui/base';
-import { getIcon, setIcon } from '../notes/frontmatter';
-import { TEMPLATES, uniqueName, type Template } from '../notes/templates';
+import { getIcon, getProps, setIcon, setProp, visibleProps, type PropValue } from '../notes/frontmatter';
+import { TEMPLATES, templateById, uniqueName, type Field, type Template } from '../notes/templates';
+import './note-properties';
 
 type View = TaskView | 'sport' | 'settings';
 
@@ -551,6 +552,19 @@ export class AppShell extends LitElement {
       </div>`;
   }
 
+  /** The open note's properties: its template's fields, then any other front matter key as text. */
+  private get fields(): Field[] {
+    const props = getProps(this.content);
+    const own = templateById(String(props.get('modele') ?? ''))?.fields ?? [];
+    const extra = [...visibleProps(this.content).keys()].filter((k) => !own.some((f) => f.key === k))
+      .map((k): Field => ({ key: k, label: k, type: Array.isArray(props.get(k)) ? 'list' : 'text', icon: 'tag' }));
+    return [...own, ...extra];
+  }
+
+  private onProp(e: CustomEvent<{ key: string; value: PropValue }>) {
+    this.onChange(new CustomEvent('change', { detail: setProp(this.content, e.detail.key, e.detail.value) }));
+  }
+
   /** Offered on an empty note, like Notion: one click fills it. */
   private renderTemplates() {
     return html`
@@ -558,9 +572,9 @@ export class AppShell extends LitElement {
         <p>Commencer avec un modèle</p>
         <div class="template-list">
           ${TEMPLATES.slice(1).map((t) => html`
-            <button class="template" @click=${() => this.applyTemplate(t)}>
-              <span class="t-emoji">${t.emoji}</span>
-              <span class="t-text"><span class="t-label">${t.label}</span><span class="t-hint">${t.hint}</span></span>
+            <button class="template" style="--hue: ${t.hue}" @click=${() => this.applyTemplate(t)}>
+              <span class="t-art">${duotone(t.glyph)}</span>
+              <span class="t-label">${t.label}</span><span class="t-hint">${t.hint}</span>
             </button>`)}
         </div>
       </div>`;
@@ -670,6 +684,7 @@ export class AppShell extends LitElement {
         <div class="page doc ${this.content.trim() ? '' : 'empty'}">
           ${this.renderPageHeader()}
           <input class="title" .value=${title(this.current.name)} @change=${this.rename} aria-label="Titre" placeholder="Sans titre" />
+          <note-properties .fields=${this.fields} .values=${visibleProps(this.content)} @prop-change=${this.onProp}></note-properties>
           <note-editor .markdown=${this.content} @change=${this.onChange}></note-editor>
           ${this.content.trim() ? nothing : this.renderTemplates()}
         </div>`;
@@ -781,13 +796,18 @@ export class AppShell extends LitElement {
     .doc.empty .nt-editor .ProseMirror { min-height: 0; }
     .templates { margin-top: 32px; }
     .templates p { margin: 0 0 8px; font-size: 12px; font-weight: 500; color: var(--muted); }
-    .template-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
-    .template { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; transition: background var(--fast) var(--ease), border-color var(--fast) var(--ease); }
-    .template:hover { background: var(--accent-softer); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-    .t-emoji { font-size: 20px; line-height: 1; flex: none; }
-    .t-text { display: flex; flex-direction: column; min-width: 0; }
-    .t-label { font-size: 14px; font-weight: 500; }
-    .t-hint { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .template-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+    .template { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; min-height: 112px; padding: 14px; border: 0; border-radius: var(--radius-lg); text-align: left; cursor: pointer; font: inherit; color: var(--text);
+      background: linear-gradient(135deg, var(--bg-elev), color-mix(in srgb, var(--hue) 9%, var(--bg-elev)));
+      box-shadow: inset 0 1px 0 var(--highlight), 0 0 0 1px var(--line-strong), 0 1px 2px light-dark(rgb(0 0 0 / .04), rgb(0 0 0 / .3));
+      transition: box-shadow var(--fast) var(--ease), transform var(--fast) var(--ease); }
+    .template:hover { transform: translateY(-1px); box-shadow: inset 0 1px 0 var(--highlight), 0 0 0 1px color-mix(in srgb, var(--hue) 55%, transparent), 0 8px 24px -8px color-mix(in srgb, var(--hue) 45%, transparent); }
+    .t-art { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; color: var(--hue);
+      background: color-mix(in srgb, var(--hue) 12%, transparent); transition: transform var(--fast) var(--ease); }
+    .template:hover .t-art { transform: rotate(-6deg) scale(1.06); }
+    .t-art .duotone { width: 32px; height: 32px; }
+    .t-label { font-size: 14px; font-weight: 600; padding-right: 56px; }
+    .t-hint { font-size: 12px; color: var(--muted); line-height: 1.35; }
     .page-icon { display: block; padding: 0; margin: 0 0 8px -4px; width: 78px; height: 78px; border: 0; border-radius: var(--radius-lg); background: none; font-size: 64px; line-height: 78px; cursor: pointer; transition: background var(--fast) var(--ease); }
     .page-icon:hover { background: var(--accent-softer); }
     .picker { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: 320px; padding: 8px; background: var(--bg-elev); border-radius: 8px; box-shadow: var(--shadow-pop); animation: pop var(--fast) var(--ease); }

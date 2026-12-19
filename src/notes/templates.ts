@@ -1,25 +1,49 @@
 import { isoDay } from '../tasks/parse';
-import { setIcon } from './frontmatter';
+import { frontmatter, type PropValue } from './frontmatter';
+import type { IconName } from '../ui/icon';
 
 /**
  * Note templates offered on an empty note and in the Ctrl+K palette.
  * A template gives the note a default title and a Markdown body; it is plain text,
  * so the note stays an ordinary Markdown file once created.
  */
+export type FieldType = 'text' | 'date' | 'select' | 'list';
+
+export interface Option {
+  value: string;
+  /** A CSS color for the option's dot. */
+  color: string;
+}
+
+/** A property a template asks for, shown as a real input above the note body. */
+export interface Field {
+  key: string;
+  label: string;
+  type: FieldType;
+  icon: IconName;
+  options?: Option[];
+  placeholder?: string;
+}
+
 export interface Template {
   id: string;
   label: string;
+  /** Page icon written to the front matter. */
   emoji: string;
+  /** Illustration on the template card. */
+  glyph: IconName;
+  /** Card color (CSS). */
+  hue: string;
   /** Short hint shown under the label. */
   hint: string;
+  fields: Field[];
   /** Default note title, before de-duplication. */
   name(now: Date): string;
   /** Full Markdown, front matter included ('' for a blank note). */
   body(now: Date): string;
 }
 
-/** `19 décembre 2026` */
-const longDay = (d: Date) => d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+
 
 /** ISO 8601 week number (weeks start on Monday, week 1 holds the first Thursday). */
 export function isoWeek(d: Date): number {
@@ -29,21 +53,41 @@ export function isoWeek(d: Date): number {
   return Math.ceil(((t.getTime() - jan1) / 86400000 + 1) / 7);
 }
 
-/** Date of the Sunday ending the week of `d`. */
-function sunday(d: Date): Date {
+/** Monday (offset 0) or Sunday (offset 6) of the week of `d`. */
+function weekDay(d: Date, offset: number): Date {
   const s = new Date(d);
-  s.setDate(d.getDate() + ((7 - d.getDay()) % 7));
+  s.setDate(d.getDate() - ((d.getDay() + 6) % 7) + offset);
   return s;
 }
 
-const withIcon = (emoji: string, lines: string[]) => setIcon(lines.join('\n') + '\n', emoji);
+const GRAY = 'var(--muted)';
+const BLUE = '#3b82f6';
+const GREEN = 'var(--success)';
+const AMBER = 'var(--warning)';
+const RED = 'var(--danger)';
+const opts = (...o: [string, string][]): Option[] => o.map(([value, color]) => ({ value, color }));
+
+const STATUS = opts(['À démarrer', GRAY], ['En cours', BLUE], ['En pause', AMBER], ['Terminé', GREEN]);
+const MOOD = opts(['Super', GREEN], ['Bien', BLUE], ['Moyen', AMBER], ['Difficile', RED]);
+const READING = opts(['À lire', GRAY], ['En cours', BLUE], ['Lu', GREEN]);
+const MEDIA = opts(['Livre', '#a855f7'], ['Article', BLUE], ['Podcast', '#ec4899'], ['Vidéo', RED]);
+
+const date = (key: string, label: string): Field => ({ key, label, type: 'date', icon: 'calendar' });
+
+/** Front matter (icon, template id, properties with defaults) followed by the body lines. */
+function note(t: { id: string; emoji: string }, props: [string, PropValue][], lines: string[]) {
+  return frontmatter([['icon', t.emoji], ['modele', t.id], ...props]) + lines.join('\n') + '\n';
+}
 
 export const TEMPLATES: Template[] = [
   {
     id: 'blank',
     label: 'Vierge',
     emoji: '📄',
+    glyph: 'file',
+    hue: GRAY,
     hint: 'Une page vide',
+    fields: [],
     name: () => 'Sans titre',
     body: () => '',
   },
@@ -51,124 +95,100 @@ export const TEMPLATES: Template[] = [
     id: 'meeting',
     label: 'Réunion',
     emoji: '👥',
+    glyph: 'users',
+    hue: BLUE,
     hint: 'Ordre du jour, décisions, actions',
+    fields: [
+      date('date', 'Date'),
+      { key: 'participants', label: 'Participants', type: 'list', icon: 'user', placeholder: 'Ajouter un participant' },
+      { key: 'lieu', label: 'Lieu', type: 'text', icon: 'pin', placeholder: 'Salle, visio…' },
+    ],
     name: (d) => `Réunion ${isoDay(d)}`,
-    body: (d) => withIcon('👥', [
-      `**Date :** ${longDay(d)}`,
-      '',
-      '**Participants :** ',
-      '',
-      '## Ordre du jour',
-      '',
-      '1. Premier sujet',
-      '',
-      '## Notes',
-      '',
-      '- Point important',
-      '',
-      '## Décisions',
-      '',
-      '- Décision prise',
-      '',
-      '## Actions',
-      '',
-      `- [ ] À faire @${isoDay(d)}`,
-    ]),
+    body(d) {
+      return note(this, [['date', isoDay(d)], ['participants', []], ['lieu', '']], [
+        '## Ordre du jour', '', '1. Premier sujet', '',
+        '## Notes', '', '- Point important', '',
+        '## Décisions', '', '- Décision prise', '',
+        '## Actions', '', `- [ ] À faire @${isoDay(d)}`,
+      ]);
+    },
   },
   {
     id: 'journal',
     label: 'Journal',
     emoji: '📔',
+    glyph: 'notebook',
+    hue: AMBER,
     hint: 'La note du jour',
+    fields: [date('date', 'Date'), { key: 'humeur', label: 'Humeur', type: 'select', icon: 'smile', options: MOOD }],
     name: (d) => isoDay(d),
-    body: (d) => withIcon('📔', [
-      `*${longDay(d)}*`,
-      '',
-      '## Priorités du jour',
-      '',
-      `- [ ] Priorité 1 @${isoDay(d)}`,
-      '',
-      '## Notes',
-      '',
-      '- Une idée, un moment',
-      '',
-      '## Bilan',
-      '',
-      '> [!tip] Ce qui s’est bien passé',
-      '> Une victoire, même petite.',
-    ]),
+    body(d) {
+      return note(this, [['date', isoDay(d)], ['humeur', '']], [
+        '## Priorités du jour', '', `- [ ] Priorité 1 @${isoDay(d)}`, '',
+        '## Notes', '', '- Une idée, un moment', '',
+        '## Bilan', '', '> [!tip] Ce qui s’est bien passé', '> Une victoire, même petite.',
+      ]);
+    },
   },
   {
     id: 'project',
     label: 'Projet',
     emoji: '🚀',
+    glyph: 'rocket',
+    hue: 'var(--accent)',
     hint: 'Objectif, tâches, ressources',
+    fields: [
+      { key: 'statut', label: 'Statut', type: 'select', icon: 'status', options: STATUS },
+      date('echeance', 'Échéance'),
+      { key: 'objectif', label: 'Objectif', type: 'text', icon: 'target', placeholder: 'Ce que le projet doit accomplir' },
+    ],
     name: () => 'Nouveau projet',
-    body: (d) => withIcon('🚀', [
-      '> [!info] Objectif',
-      '> Ce que ce projet doit accomplir, et pour quand.',
-      '',
-      '## Contexte',
-      '',
-      '- Pourquoi ce projet',
-      '',
-      '## Tâches',
-      '',
-      '- [ ] Première étape',
-      '',
-      '## Ressources',
-      '',
-      '- Liens, documents',
-      '',
-      '## Journal',
-      '',
-      `- ${isoDay(d)} Lancement`,
-    ]),
+    body(d) {
+      return note(this, [['statut', 'À démarrer'], ['echeance', ''], ['objectif', '']], [
+        '## Contexte', '', '- Pourquoi ce projet', '',
+        '## Tâches', '', '- [ ] Première étape', '',
+        '## Ressources', '', '- Liens, documents', '',
+        '## Journal', '', `- ${isoDay(d)} Lancement`,
+      ]);
+    },
   },
   {
     id: 'weekly',
     label: 'Revue de la semaine',
     emoji: '🗓️',
+    glyph: 'calendar-range',
+    hue: GREEN,
     hint: 'Bilan et objectifs de la semaine',
+    fields: [date('debut', 'Du'), date('fin', 'Au')],
     name: (d) => `Semaine ${isoWeek(d)}`,
-    body: (d) => withIcon('🗓️', [
-      `*Semaine ${isoWeek(d)}, jusqu’au ${longDay(sunday(d))}*`,
-      '',
-      '## Ce qui s’est bien passé',
-      '',
-      '- Une réussite',
-      '',
-      '## À améliorer',
-      '',
-      '- Une chose à changer',
-      '',
-      '## Objectifs de la semaine',
-      '',
-      `- [ ] Objectif 1 @${isoDay(sunday(d))}`,
-    ]),
+    body(d) {
+      return note(this, [['debut', isoDay(weekDay(d, 0))], ['fin', isoDay(weekDay(d, 6))]], [
+        '## Ce qui s’est bien passé', '', '- Une réussite', '',
+        '## À améliorer', '', '- Une chose à changer', '',
+        '## Objectifs de la semaine', '', `- [ ] Objectif 1 @${isoDay(weekDay(d, 6))}`,
+      ]);
+    },
   },
   {
     id: 'reading',
     label: 'Lecture',
     emoji: '📚',
+    glyph: 'book',
+    hue: '#ec4899',
     hint: 'Livre ou article : idées, citations',
+    fields: [
+      { key: 'auteur', label: 'Auteur', type: 'text', icon: 'user', placeholder: 'Nom de l’auteur' },
+      { key: 'type', label: 'Type', type: 'select', icon: 'tag', options: MEDIA },
+      { key: 'statut', label: 'Statut', type: 'select', icon: 'status', options: READING },
+    ],
     name: () => 'Nouvelle lecture',
-    body: () => withIcon('📚', [
-      '**Auteur :** ',
-      '',
-      '**Statut :** à lire',
-      '',
-      '## En bref',
-      '',
-      'Le livre en deux phrases.',
-      '## Idées clés',
-      '',
-      '- Idée 1',
-      '',
-      '## Citations',
-      '',
-      '> « Une phrase marquante » (p. )',
-    ]),
+    body() {
+      return note(this, [['auteur', ''], ['type', 'Livre'], ['statut', 'À lire']], [
+        '## En bref', '', 'Le livre en deux phrases.', '',
+        '## Idées clés', '', '- Idée 1', '',
+        '## Citations', '', '> « Une phrase marquante » (p. )',
+      ]);
+    },
   },
 ];
 

@@ -57,6 +57,10 @@ objectif:: 100
 
 La vue **Sport** montre pour chaque suivi le total du jour face à l'objectif, un graphique sur 30 jours, les totaux 7 et 30 jours, et un formulaire d'ajout rapide (valeur, commentaire, date). Les entrées d'un même jour s'additionnent ; la virgule décimale est acceptée (`5,2`). Le bouton « Nouveau suivi » crée la note.
 
+### Activités Suunto (fichiers FIT)
+
+Dans l'app Suunto, exporte une activité au format **.fit**, puis dans la vue Sport clique **Importer .fit** (plusieurs fichiers possibles). Le fichier est lu dans le navigateur, rien n'est envoyé ailleurs. Pour chaque activité, l'app propose un suivi et une valeur selon son unité : `km` (distance), `min` ou `h` (durée), `kcal`, `m` / `D+` (dénivelé), `séances` (1). Tu peux changer le suivi ou la valeur avant d'ajouter. Le commentaire résume l'activité (`Suunto · Course · 5,23 km · 28 min · D+ 42 m · FC 152`).
+
 ## Stockage
 
 Les notes sont des fichiers `.md` dans le dossier Drive `Notes` (modifiable via `VITE_NOTES_FOLDER`), créé au besoin. Avec Google Drive pour ordinateur sur Windows, ce dossier est un dossier local normal : Obsidian peut l'ouvrir comme coffre. Supprimer une note la met dans la corbeille Drive.

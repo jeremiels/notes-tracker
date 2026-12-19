@@ -3,6 +3,14 @@ import { repeat } from 'lit/directives/repeat.js';
 import { title } from '../storage/types';
 import { isoDay } from '../tasks/parse';
 import { daily, type Entry, type Tracker } from '../sport/tracker';
+import { describe, parseFit, sportLabel, valueFor, type Activity } from '../sport/fit';
+
+interface Pending {
+  id: string;
+  activity: Activity;
+  trackerId?: string;
+  value?: number;
+}
 
 const DAYS = 30;
 const fmt = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 2 });
@@ -15,15 +23,75 @@ const short = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR
  *  - `open-note` noteId
  */
 export class SportView extends LitElement {
-  static properties = { trackers: { attribute: false }, creating: { state: true }, hover: { state: true } };
+  static properties = { trackers: { attribute: false }, creating: { state: true }, hover: { state: true }, pending: { state: true }, importError: { state: true } };
   declare trackers: Tracker[];
   declare creating: boolean;
   declare hover?: { id: string; i: number };
+  declare pending: Pending[];
+  declare importError: string;
 
   constructor() {
     super();
     this.trackers = [];
     this.creating = false;
+    this.pending = [];
+    this.importError = '';
+  }
+
+  /** Best tracker for an activity: same name as the sport, else the first whose unit fits. */
+  private guess(a: Activity): Pick<Pending, 'trackerId' | 'value'> {
+    const label = sportLabel(a.sport).toLowerCase();
+    const fits = this.trackers.filter((t) => valueFor(a, t.unit) !== undefined);
+    const t = fits.find((t) => t.noteName.toLowerCase().startsWith(label)) ?? fits[0];
+    return t ? { trackerId: t.noteId, value: valueFor(a, t.unit) } : {};
+  }
+
+  private async importFiles(e: Event) {
+    const input = e.target as HTMLInputElement;
+    this.importError = '';
+    const added: Pending[] = [];
+    for (const file of input.files ?? []) {
+      try {
+        for (const activity of parseFit(await file.arrayBuffer())) {
+          added.push({ id: crypto.randomUUID(), activity, ...this.guess(activity) });
+        }
+      } catch (err) {
+        this.importError = `${file.name} : ${err instanceof Error ? err.message : err}`;
+      }
+    }
+    this.pending = [...this.pending, ...added];
+    input.value = '';
+  }
+
+  private setPendingTracker(p: Pending, trackerId: string) {
+    const t = this.trackers.find((t) => t.noteId === trackerId);
+    this.pending = this.pending.map((x) => (x.id === p.id ? { ...x, trackerId, value: t && valueFor(p.activity, t.unit) } : x));
+  }
+
+  private confirm(p: Pending, form: HTMLFormElement) {
+    const tracker = this.trackers.find((t) => t.noteId === p.trackerId);
+    const value = Number(String(new FormData(form).get('value')).replace(',', '.'));
+    if (!tracker || !Number.isFinite(value)) return;
+    const entry: Entry = { date: p.activity.date, value, comment: `Suunto · ${describe(p.activity)}` };
+    this.emit('add-entry', { tracker, entry });
+    this.pending = this.pending.filter((x) => x.id !== p.id);
+  }
+
+  private importCard(p: Pending) {
+    const tracker = this.trackers.find((t) => t.noteId === p.trackerId);
+    return html`
+      <form class="import" @submit=${(e: SubmitEvent) => { e.preventDefault(); this.confirm(p, e.target as HTMLFormElement); }}>
+        <div class="what"><b>${p.activity.date}</b> ${describe(p.activity)}</div>
+        <select aria-label="Suivi" @change=${(e: Event) => this.setPendingTracker(p, (e.target as HTMLSelectElement).value)}>
+          <option value="" ?selected=${!p.trackerId}>Choisir un suivi…</option>
+          ${this.trackers.map((t) => html`<option value=${t.noteId} ?selected=${t.noteId === p.trackerId}>${title(t.noteName)} (${t.unit})</option>`)}
+        </select>
+        <input name="value" inputmode="decimal" .value=${p.value === undefined ? '' : String(p.value).replace('.', ',')}
+          placeholder=${tracker?.unit ?? 'valeur'} aria-label="Valeur" required />
+        <button ?disabled=${!tracker}>Ajouter</button>
+        <button type="button" class="link" @click=${() => (this.pending = this.pending.filter((x) => x.id !== p.id))}>Ignorer</button>
+      </form>
+    `;
   }
 
   private emit(name: string, detail: unknown) {
@@ -115,8 +183,18 @@ export class SportView extends LitElement {
     return html`
       <div class="head">
         <h1>Sport</h1>
-        <button class="link" @click=${() => (this.creating = !this.creating)}>${this.creating ? 'Annuler' : '＋ Nouveau suivi'}</button>
+        <span class="actions">
+          <label class="link">Importer .fit<input type="file" accept=".fit" multiple hidden @change=${this.importFiles} /></label>
+          <button class="link" @click=${() => (this.creating = !this.creating)}>${this.creating ? 'Annuler' : '＋ Nouveau suivi'}</button>
+        </span>
       </div>
+      ${this.importError ? html`<p class="error" role="alert">${this.importError}</p>` : ''}
+      ${this.pending.length
+        ? html`<section class="imports">
+            <h2>Activités à importer</h2>
+            ${repeat(this.pending, (p) => p.id, (p) => this.importCard(p))}
+          </section>`
+        : ''}
       ${this.creating
         ? html`<form class="new" @submit=${this.submitTracker}>
             <input name="name" placeholder="Nom (ex. Pompes)" required aria-label="Nom" />
@@ -156,6 +234,15 @@ export class SportView extends LitElement {
     input[name='comment'], input[name='name'], input[name='unit'] { flex: 1; }
     form button { padding: .4rem .8rem; border: 0; border-radius: 6px; background: var(--accent); color: white; font: inherit; cursor: pointer; }
     form.new { margin-bottom: 1rem; }
+    .actions { display: flex; gap: 1rem; }
+    .imports { border: 1px dashed var(--line); border-radius: 10px; padding: .75rem 1rem; margin-bottom: 1rem; }
+    .imports h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 .5rem; }
+    form.import { align-items: center; padding: .4rem 0; border-bottom: 1px solid var(--line); }
+    form.import:last-child { border-bottom: 0; }
+    .what { flex: 1 1 100%; font-size: .9rem; }
+    select { padding: .4rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; font: inherit; }
+    form button:disabled { opacity: .5; cursor: default; }
+    .error { color: var(--danger); }
     .link { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; }
     .muted { color: var(--muted); }
   `;

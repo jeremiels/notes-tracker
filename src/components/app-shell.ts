@@ -17,6 +17,7 @@ import type { TaskView } from './task-list';
 import { addEntry, newTracker, type Entry, type Tracker } from '../sport/tracker';
 import { icon, type IconName } from '../ui/icon';
 import { base } from '../ui/base';
+import { getIcon, setIcon } from '../notes/frontmatter';
 
 type View = TaskView | 'sport' | 'settings';
 
@@ -31,6 +32,7 @@ type SaveState = 'saved' | 'pending' | 'saving' | 'error';
 const SAVE_DELAY = 800;
 const SYNC_DELAY = 5000;
 const TOAST_DELAY = 8000;
+const EMOJIS = [...'📝📌📚💡✅🎯🗓️⭐🔥🚀🏠🏃🚴🏊🧗🥗💪🧘🎵🎨📷✈️🌍🌱🐶☕🍕💼💰📈🧠🔧💻📱🎮🎁❤️😊🤔⚠️🔒🎓📖🛒🧹🌙🏆🎉'.matchAll(/\p{Extended_Pictographic}\uFE0F?/gu)].map((m) => m[0]);
 const VIEW_LABELS: Record<View, string> = { today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', sport: 'Sport', settings: 'Réglages' };
 
 export class AppShell extends LitElement {
@@ -50,7 +52,10 @@ export class AppShell extends LitElement {
     blocker: { state: true },
     notesOpen: { state: true },
     more: { state: true },
+    picker: { state: true },
   };
+  /** Whether the page icon picker is open. */
+  declare picker: boolean;
   /** Whether the sidebar's Notes section is expanded. */
   declare notesOpen: boolean;
   /** Whether the note's ⋯ menu is open. */
@@ -95,18 +100,20 @@ export class AppShell extends LitElement {
     this.menu = false;
     this.notesOpen = true;
     this.more = false;
+    this.picker = false;
   }
 
   connectedCallback() {
     super.connectedCallback();
     addEventListener('beforeunload', this.onUnload);
+    addEventListener('pointerdown', this.closePopovers);
     void this.openStore().then(() => this.importShared());
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     removeEventListener('beforeunload', this.onUnload);
-    removeEventListener('pointerdown', this.closeMore);
+    removeEventListener('pointerdown', this.closePopovers);
   }
 
   private onUnload = (e: BeforeUnloadEvent) => {
@@ -300,6 +307,7 @@ export class AppShell extends LitElement {
     await this.flush();
     const text = await this.run(() => this.store.read(note.id));
     if (text === undefined) return;
+    this.picker = false;
     this.current = note;
     this.content = text;
     this.view = 'note';
@@ -439,21 +447,42 @@ export class AppShell extends LitElement {
     }
   }
 
-  private closeMore = (e: Event) => {
-    if (e.composedPath().some((el) => el instanceof HTMLElement && el.classList.contains('more'))) return;
-    this.more = false;
-    removeEventListener('pointerdown', this.closeMore);
+  /** Closes the ⋯ menu and the icon picker on a click outside them. */
+  private closePopovers = (e: Event) => {
+    if (!this.more && !this.picker) return;
+    const inside = (cls: string) => e.composedPath().some((el) => el instanceof HTMLElement && el.classList.contains(cls));
+    if (!inside('more')) this.more = false;
+    if (!inside('page-head')) this.picker = false;
   };
 
   private toggleMore() {
     this.more = !this.more;
-    if (this.more) addEventListener('pointerdown', this.closeMore);
-    else removeEventListener('pointerdown', this.closeMore);
+  }
+
+  private setPageIcon(emoji: string | undefined) {
+    this.picker = false;
+    this.onChange(new CustomEvent('change', { detail: setIcon(this.content, emoji) }));
+  }
+
+  private renderPageHeader() {
+    const current = getIcon(this.content);
+    const picker = this.picker
+      ? html`<div class="picker" role="dialog" aria-label="Choisir une icône" @keydown=${(e: KeyboardEvent) => e.key === 'Escape' && (this.picker = false)}>
+          <div class="picker-head"><span>Icône</span>${current ? html`<button class="link" @click=${() => this.setPageIcon(undefined)}>Retirer</button>` : nothing}</div>
+          <div class="emojis">${EMOJIS.map((e) => html`<button @click=${() => this.setPageIcon(e)} aria-label=${e}>${e}</button>`)}</div>
+        </div>`
+      : nothing;
+    return html`
+      <div class="page-head">
+        ${current
+          ? html`<button class="page-icon" @click=${() => (this.picker = !this.picker)} title="Changer l'icône">${current}</button>`
+          : html`<div class="page-actions"><button class="ghost" @click=${() => (this.picker = !this.picker)}>${icon('smile')}Ajouter une icône</button></div>`}
+        ${picker}
+      </div>`;
   }
 
   private async deleteFromMenu() {
     this.more = false;
-    removeEventListener('pointerdown', this.closeMore);
     await this.removeNote();
   }
 
@@ -494,7 +523,7 @@ export class AppShell extends LitElement {
           ${this.visible.map(
             (n) => html`<li>
               <button class="item ${n.id === this.current?.id ? 'active' : ''}" @click=${() => this.open(n)}>
-                ${icon('file')}<span class="label">${title(n.name)}</span>
+                ${this.index.icon(n.id) ? html`<span class="emoji">${this.index.icon(n.id)}</span>` : icon('file')}<span class="label">${title(n.name)}</span>
               </button>
             </li>`,
           )}
@@ -528,7 +557,7 @@ export class AppShell extends LitElement {
         <div class="topbar">
           ${menuBtn}
           <nav class="crumbs" aria-label="Fil d'Ariane">
-            <span class="muted">Notes</span><span class="sep">/</span><span class="crumb">${title(this.current.name)}</span>
+            <span class="muted">Notes</span><span class="sep">/</span><span class="crumb">${getIcon(this.content) ? `${getIcon(this.content)} ` : ''}${title(this.current.name)}</span>
           </nav>
           <span class="status ${this.save}" title=${save.label}>${icon(save.name)}<span>${save.label}</span></span>
           <div class="more">
@@ -560,6 +589,7 @@ export class AppShell extends LitElement {
     if (this.current) {
       return html`
         <div class="page doc">
+          ${this.renderPageHeader()}
           <input class="title" .value=${title(this.current.name)} @change=${this.rename} aria-label="Titre" placeholder="Sans titre" />
           <note-editor .markdown=${this.content} @change=${this.onChange}></note-editor>
         </div>`;
@@ -655,6 +685,20 @@ export class AppShell extends LitElement {
     .page.wide { max-width: 880px; padding-bottom: 4rem; }
     .doc { padding-top: 6vh; }
     .title { width: 100%; font-size: 2.5rem; font-weight: 700; letter-spacing: -.025em; line-height: 1.2; border: 0; outline: 0; background: none; color: var(--text); padding: 0; margin: 0 0 .75rem; font-family: inherit; }
+    .emoji { width: 16px; text-align: center; font-size: 14px; line-height: 1; flex: none; }
+    .page-head { position: relative; min-height: 28px; margin-bottom: 4px; }
+    .page-actions { opacity: 0; transition: opacity var(--fast) var(--ease); }
+    .doc:hover .page-actions, .page-actions:focus-within { opacity: 1; }
+    @media (hover: none) { .page-actions { opacity: 1; } }
+    .ghost { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); cursor: pointer; font-size: 13px; }
+    .ghost:hover { background: var(--hover); color: var(--text-2); }
+    .page-icon { display: block; padding: 0; margin: 0 0 8px -4px; width: 78px; height: 78px; border: 0; border-radius: var(--radius-lg); background: none; font-size: 64px; line-height: 78px; cursor: pointer; transition: background var(--fast) var(--ease); }
+    .page-icon:hover { background: var(--hover); }
+    .picker { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: 320px; padding: 8px; background: var(--bg-elev); border-radius: 8px; box-shadow: var(--shadow-pop); animation: pop var(--fast) var(--ease); }
+    .picker-head { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px 8px; font-size: 12px; color: var(--muted); font-weight: 500; }
+    .emojis { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
+    .emojis button { height: 34px; border: 0; border-radius: var(--radius); background: none; font-size: 20px; cursor: pointer; }
+    .emojis button:hover { background: var(--hover); }
     .title::placeholder { color: var(--muted); opacity: .6; }
 
     /* Toast */
@@ -704,6 +748,31 @@ export class AppShell extends LitElement {
     .nt-editor code { font-family: var(--mono); font-size: .85em; background: var(--hover); color: var(--danger); padding: .15em .35em; border-radius: var(--radius-sm); }
     .nt-editor pre code { background: none; color: inherit; padding: 0; font-size: inherit; }
     .nt-editor blockquote { border-left: 3px solid var(--text); margin: 4px 0; padding: 0 0 0 14px; }
+    .nt-editor blockquote.callout { position: relative; border: 0; border-radius: var(--radius); background: var(--hover); padding: 12px 16px 12px 46px; margin: 8px 0; }
+    .nt-editor blockquote.callout::before { content: '💡'; position: absolute; left: 16px; top: 14px; font-size: 18px; line-height: 1.4; }
+    .nt-editor blockquote.callout[data-callout='info']::before { content: 'ℹ️'; }
+    .nt-editor blockquote.callout:is([data-callout='warning'], [data-callout='caution'], [data-callout='attention'])::before { content: '⚠️'; }
+    .nt-editor blockquote.callout:is([data-callout='danger'], [data-callout='error'], [data-callout='bug'])::before { content: '🚫'; }
+    .nt-editor blockquote.callout:is([data-callout='success'], [data-callout='check'], [data-callout='done'])::before { content: '✅'; }
+    .nt-editor blockquote.callout:is([data-callout='question'], [data-callout='help'], [data-callout='faq'])::before { content: '❓'; }
+    .nt-editor blockquote.callout[data-callout='todo']::before { content: '☑️'; }
+    .nt-editor blockquote.callout[data-callout='quote']::before { content: '❝'; }
+    .nt-editor blockquote.callout[data-callout='warning'] { background: color-mix(in srgb, var(--warning) 12%, transparent); }
+    .nt-editor blockquote.callout[data-callout='danger'] { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+    .nt-editor blockquote.callout[data-callout='success'] { background: color-mix(in srgb, var(--success) 12%, transparent); }
+    .nt-editor blockquote.callout[data-callout='info'] { background: var(--accent-soft); }
+    .nt-editor .ProseMirror > * { position: relative; }
+    .nt-editor .ProseMirror-selectednode { outline: 0; background: var(--accent-soft); border-radius: var(--radius-sm); }
+    .nt-editor { position: relative; }
+    .block-handle { position: absolute; left: -56px; display: flex; gap: 2px; padding-right: 8px; height: 24px; animation: fade var(--fast) var(--ease); }
+    .block-handle[hidden] { display: none; }
+    .block-handle button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); cursor: pointer; opacity: .7; }
+    .block-handle button:hover { background: var(--hover); opacity: 1; }
+    .block-handle .grip { cursor: grab; width: 18px; }
+    .block-handle .grip:active { cursor: grabbing; }
+    @keyframes fade { from { opacity: 0; } }
+    @media (hover: none), (max-width: 720px) { .block-handle { display: none !important; } }
+    .ProseMirror-dropcursor, .prosemirror-dropcursor-block { background: var(--accent) !important; }
 
     /* Slash menu */
     .slash-menu { position: fixed; z-index: 10; width: 280px; max-height: 340px; overflow: auto; padding: 4px; background: var(--bg-elev); border-radius: 8px; box-shadow: var(--shadow-pop); font-size: 14px; animation: pop var(--fast) var(--ease); }

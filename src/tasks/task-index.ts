@@ -1,10 +1,11 @@
 import type { NoteMeta, NoteStore } from '../storage/types';
 import { parseTasks, type Task } from './parse';
 import { parseTracker, type Tracker } from '../sport/tracker';
+import { getIcon } from '../notes/frontmatter';
 
-/** Tasks and sport trackers of every note, re-reading only notes whose modified date changed. */
+/** Tasks, sport trackers and page icons of every note, re-reading only notes whose modified date changed. */
 export class TaskIndex {
-  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker }>();
+  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; icon?: string }>();
 
   get all(): Task[] {
     return [...this.byNote.values()].flatMap((n) => n.tasks);
@@ -14,12 +15,18 @@ export class TaskIndex {
     return [...this.byNote.values()].flatMap((n) => (n.tracker ? [n.tracker] : []));
   }
 
+  /** The note's page icon (front matter `icon:`), if any. */
+  icon(noteId: string): string | undefined {
+    return this.byNote.get(noteId)?.icon;
+  }
+
   /** Updates the index from known content (after an edit), without a read. */
   set(note: NoteMeta, markdown: string) {
     this.byNote.set(note.id, {
       modified: note.modified,
       tasks: parseTasks(note.id, note.name, markdown),
       tracker: parseTracker(note.id, note.name, markdown),
+      icon: getIcon(markdown),
     });
   }
 

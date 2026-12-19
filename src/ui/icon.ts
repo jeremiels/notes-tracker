@@ -2,7 +2,7 @@ import { html } from 'lit';
 import { unsafeSVG } from 'lit/directives/unsafe-svg.js';
 import {
   Activity, CalendarDays, Check, ChevronRight, CircleAlert, Cloud, CloudOff, Ellipsis, FileText, Inbox, LoaderCircle,
-  PanelLeft, Plus, RefreshCw, Search, Settings, SquarePen, Sun, Trash2, X,
+  PanelLeft, Plus, RefreshCw, Search, Settings, Smile, SquarePen, Sun, Trash2, X,
   type IconNode,
 } from 'lucide';
 
@@ -24,6 +24,7 @@ const ICONS = {
   sync: RefreshCw,
   search: Search,
   settings: Settings,
+  smile: Smile,
   compose: SquarePen,
   sun: Sun,
   trash: Trash2,

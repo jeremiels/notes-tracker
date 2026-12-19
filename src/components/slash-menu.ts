@@ -45,6 +45,12 @@ export const ITEMS: Item[] = [
   },
   { label: 'Date du jour', hint: isoDay(), keywords: 'date jour aujourdhui today', run: (e, r) => chain(e, r).insertContent({ type: 'text', text: `@${isoDay()} ` }).run() },
   { label: 'Citation', hint: '>', keywords: 'citation quote blockquote', run: (e, r) => chain(e, r).toggleBlockquote().run() },
+  {
+    label: 'Encadré',
+    hint: '> [!note]',
+    keywords: 'encadre encadré callout note info astuce',
+    run: (e, r) => chain(e, r).setBlockquote().updateAttributes('blockquote', { callout: 'note' }).run(),
+  },
   { label: 'Code', hint: '```', keywords: 'code bloc block', run: (e, r) => chain(e, r).toggleCodeBlock().run() },
   { label: 'Séparateur', hint: '---', keywords: 'separateur séparateur ligne divider hr', run: (e, r) => chain(e, r).setHorizontalRule().run() },
 ];

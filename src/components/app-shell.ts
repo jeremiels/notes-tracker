@@ -11,6 +11,7 @@ import { TaskIndex } from '../tasks/task-index';
 import './note-editor';
 import './task-list';
 import './sport-view';
+import './home-view';
 import './command-palette';
 import type { CommandPalette, Command } from './command-palette';
 import type { SportView } from './sport-view';
@@ -23,7 +24,7 @@ import { getIcon, getTemplateId, setIcon, setProp, visibleProps, type PropValue 
 import { TEMPLATES, previewBlocks, templateById, uniqueName, type Field, type Template } from '../notes/templates';
 import './note-properties';
 
-type View = TaskView | 'sport' | 'settings';
+type View = 'home' | TaskView | 'sport' | 'settings';
 
 /** Shown instead of the app when storage needs a click (folder permission, Google sign-in). */
 interface Blocker {
@@ -37,7 +38,7 @@ const SAVE_DELAY = 800;
 const SYNC_DELAY = 5000;
 const TOAST_DELAY = 8000;
 const EMOJIS = [...'📝📌📚💡✅🎯🗓️⭐🔥🚀🏠🏃🚴🏊🧗🥗💪🧘🎵🎨📷✈️🌍🌱🐶☕🍕💼💰📈🧠🔧💻📱🎮🎁❤️😊🤔⚠️🔒🎓📖🛒🧹🌙🏆🎉'.matchAll(/\p{Extended_Pictographic}\uFE0F?/gu)].map((m) => m[0]);
-const VIEW_LABELS: Record<View, string> = { today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', sport: 'Sport', settings: 'Réglages' };
+const VIEW_LABELS: Record<View, string> = { home: 'Accueil', today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', sport: 'Sport', settings: 'Réglages' };
 
 export class AppShell extends LitElement {
   static properties = {
@@ -94,7 +95,7 @@ export class AppShell extends LitElement {
     this.save = 'saved';
     this.error = '';
     this.signedIn = false;
-    this.view = 'today';
+    this.view = 'home';
     this.tasks = [];
     this.trackers = [];
     this.syncState = '';
@@ -403,7 +404,7 @@ export class AppShell extends LitElement {
     await this.run(() => this.store.remove(note.id));
     this.notes = this.notes.filter((n) => n.id !== note.id);
     this.current = undefined;
-    this.view = 'today';
+    this.view = 'home';
     this.save = 'saved';
     this.index.delete(note.id);
     this.syncIndex();
@@ -480,7 +481,7 @@ export class AppShell extends LitElement {
         id: `new:${t.id}`, label: `Nouvelle note : ${t.label}`, section: 'Actions', icon: 'compose', emoji: t.emoji,
         keywords: `creer ajouter modele template ${t.hint}`, run: () => void this.create(t),
       })),
-      nav('today', 'sun'), nav('upcoming', 'calendar'), nav('inbox', 'inbox'), nav('sport', 'activity'), nav('settings', 'settings'),
+      nav('home', 'home'), nav('today', 'sun'), nav('upcoming', 'calendar'), nav('inbox', 'inbox'), nav('sport', 'activity'), nav('settings', 'settings'),
     ];
     if (this.signedIn && settings.calendar) {
       actions.push({ id: 'sync', label: 'Synchroniser l’agenda', section: 'Actions', icon: 'sync', keywords: 'google calendar', run: () => void this.syncCalendar() });
@@ -504,8 +505,8 @@ export class AppShell extends LitElement {
       html`<button class=${active ? 'active' : ''} @click=${run} aria-label=${label}>${icon(name)}<span>${label}</span></button>`;
     const onView = (v: View) => !this.menu && !this.current && this.view === v;
     return html`<nav class="tabbar" aria-label="Navigation">
+      ${tab('Accueil', 'home', onView('home'), () => void this.showView('home'))}
       ${tab("Aujourd'hui", 'sun', onView('today'), () => void this.showView('today'))}
-      ${tab('À venir', 'calendar', onView('upcoming'), () => void this.showView('upcoming'))}
       ${tab('Notes', 'file', this.menu || !!this.current, async () => { await this.flush(); this.menu = true; })}
       ${tab('Sport', 'activity', onView('sport'), () => void this.showView('sport'))}
       ${tab('Chercher', 'search', false, () => void this.palette?.show())}
@@ -626,6 +627,7 @@ export class AppShell extends LitElement {
           ${icon('search')}<span class="label">Rechercher</span><kbd>${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'} K</kbd>
         </button>
         <nav>
+          ${navItem('home', 'home')}
           ${navItem('today', 'sun')}
           ${navItem('upcoming', 'calendar')}
           ${navItem('inbox', 'inbox')}
@@ -688,7 +690,7 @@ export class AppShell extends LitElement {
           </div>
         </div>`;
     }
-    const v = this.view === 'note' ? 'today' : this.view;
+    const v = this.view === 'note' ? 'home' : this.view;
     return html`
       <div class="topbar">
         ${menuBtn}
@@ -723,9 +725,23 @@ export class AppShell extends LitElement {
         @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
       ></sport-view></div>`;
     }
+    if (this.view === 'home' || this.view === 'note') {
+      return html`<div class="page home"><home-view
+        .notes=${this.notes}
+        .tasks=${this.tasks}
+        .trackers=${this.trackers}
+        .words=${this.index.words}
+        .noteIcon=${(id: string) => this.noteIcon(this.index.icon(id), this.index.template(id))}
+        .excerpt=${(id: string) => this.index.excerpt(id)}
+        @toggle=${this.toggleTask}
+        @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
+        @new-note=${() => this.create()}
+        @show-view=${(e: CustomEvent<View>) => this.showView(e.detail)}
+      ></home-view></div>`;
+    }
     return html`<div class="page wide"><task-list
       .tasks=${this.tasks}
-      .view=${this.view === 'note' ? 'today' : this.view}
+      .view=${this.view}
       @toggle=${this.toggleTask}
       @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
     ></task-list></div>`;
@@ -809,6 +825,7 @@ export class AppShell extends LitElement {
     .scroll { flex: 1; overflow: auto; }
     .page { max-width: 720px; margin: 0 auto; padding: 0 clamp(16px, 5vw, 48px) 30vh; }
     .page.wide { max-width: 880px; padding-bottom: 4rem; }
+    .page.home { max-width: 1080px; padding-bottom: 4rem; }
     .doc { padding-top: 6vh; }
     .title { width: 100%; font-size: 2.5rem; font-weight: 700; letter-spacing: -.025em; line-height: 1.2; border: 0; outline: 0; background: none; color: var(--text); padding: 0; margin: 0 0 .75rem; font-family: inherit; }
     .emoji { width: 16px; text-align: center; font-size: 14px; line-height: 1; flex: none; }

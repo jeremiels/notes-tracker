@@ -1,14 +1,12 @@
 /**
  * Google sign-in with Google Identity Services (token model), fully client-side.
  * Access tokens last about an hour; we re-request silently when one expires.
- * Scopes: Drive (notes) and a calendar the app creates (tasks).
+ * Optional: only used when Drive storage or Calendar sync is turned on, with just those scopes.
  */
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
-export const SCOPES = [
-  'https://www.googleapis.com/auth/drive',
-  // Create one calendar and manage only the calendars this app created.
-  'https://www.googleapis.com/auth/calendar.app.created',
-].join(' ');
+export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
+/** Create one calendar and manage only the calendars this app created. */
+export const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.app.created';
 
 interface TokenResponse {
   access_token: string;
@@ -50,8 +48,22 @@ export class GoogleAuth {
   private client?: TokenClient;
   private token?: string;
   private expires = 0;
+  private scopes = '';
 
   constructor(private clientId: string) {}
+
+  /** Sets the scopes for the enabled features. A change needs a new consent. */
+  setScopes(scopes: string[]) {
+    const next = [...scopes].sort().join(' ');
+    if (next === this.scopes) return;
+    this.scopes = next;
+    this.client = undefined;
+    this.token = undefined;
+  }
+
+  get needed() {
+    return this.scopes !== '';
+  }
 
   get configured() {
     return Boolean(this.clientId);
@@ -66,7 +78,7 @@ export class GoogleAuth {
     await loadGis();
     this.client ??= window.google!.accounts.oauth2.initTokenClient({
       client_id: this.clientId,
-      scope: SCOPES,
+      scope: this.scopes,
       callback: () => {},
     });
     return new Promise((resolve, reject) => {

@@ -1,5 +1,7 @@
 import { LitElement, css, html, nothing } from 'lit';
-import { GoogleAuth } from '../auth/google';
+import { CALENDAR_SCOPE, DRIVE_SCOPE, GoogleAuth } from '../auth/google';
+import { FolderStore } from '../storage/folder-store';
+import { settings, type StorageMode } from '../settings';
 import { DriveStore } from '../storage/drive-store';
 import { LocalStore } from '../storage/local-store';
 import { title, type NoteMeta, type NoteStore } from '../storage/types';
@@ -12,7 +14,14 @@ import './sport-view';
 import type { TaskView } from './task-list';
 import { addEntry, newTracker, type Entry, type Tracker } from '../sport/tracker';
 
-type View = TaskView | 'sport';
+type View = TaskView | 'sport' | 'settings';
+
+/** Shown instead of the app when storage needs a click (folder permission, Google sign-in). */
+interface Blocker {
+  text: string;
+  action: string;
+  run: () => Promise<void>;
+}
 
 type SaveState = 'saved' | 'pending' | 'saving' | 'error';
 const SAVE_DELAY = 800;
@@ -32,7 +41,9 @@ export class AppShell extends LitElement {
     trackers: { state: true },
     syncState: { state: true },
     menu: { state: true },
+    blocker: { state: true },
   };
+  declare blocker?: Blocker;
   /** Mobile only: whether the sidebar is shown instead of the main pane. */
   declare menu: boolean;
   declare view: View | 'note';
@@ -74,8 +85,7 @@ export class AppShell extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     addEventListener('beforeunload', this.onUnload);
-    if (this.auth.configured && this.auth.remembered) void this.useDrive(false);
-    else void this.refresh();
+    void this.openStore();
   }
 
   disconnectedCallback() {
@@ -97,30 +107,78 @@ export class AppShell extends LitElement {
     }
   }
 
-  private async useDrive(interactive: boolean) {
-    await this.run(async () => {
-      if (interactive) await this.auth.signIn();
-      else await this.auth.getToken();
+  /**
+   * Opens the storage chosen in settings. Google is only contacted when Drive
+   * storage or Calendar sync is turned on. `interactive` is true from a click.
+   */
+  private async openStore(interactive = false, picked?: FolderStore) {
+    await this.flush();
+    this.current = undefined;
+    this.blocker = undefined;
+    this.index.clear();
+    this.notes = [];
+    this.syncIndex();
+    this.syncState = '';
+    // Without a Google Client ID, Drive can't work: fall back to the browser.
+    const mode = settings.storage === 'drive' && !this.auth.configured ? 'browser' : settings.storage;
+    this.auth.setScopes([...(mode === 'drive' ? [DRIVE_SCOPE] : []), ...(settings.calendar ? [CALENDAR_SCOPE] : [])]);
+    this.signedIn = false;
+    if (this.auth.configured && this.auth.needed && (interactive || this.auth.remembered)) {
+      this.signedIn = (await this.run(() => (interactive ? this.auth.signIn() : this.auth.getToken()))) !== undefined;
+    }
+    const signIn = { text: 'Connecte-toi à Google pour ouvrir tes notes Drive.', action: 'Se connecter', run: () => this.openStore(true) };
+    if (mode === 'drive') {
+      if (!this.signedIn) return void (this.blocker = signIn);
       this.store = new DriveStore(this.auth.getToken, import.meta.env.VITE_NOTES_FOLDER || 'Notes');
-      this.signedIn = true;
-      this.current = undefined;
-      this.index.clear();
-    });
+    } else if (mode === 'folder') {
+      const store = picked ?? (await this.run(() => FolderStore.restore().then((r) => r.store ?? r)));
+      if (store instanceof FolderStore) this.store = store;
+      else if (store?.grant) {
+        const grant = store.grant;
+        return void (this.blocker = {
+          text: `Autorise l'accès au dossier « ${store.name} ».`,
+          action: 'Autoriser',
+          run: async () => {
+            const s = await this.run(grant);
+            if (s) await this.openStore(false, s);
+          },
+        });
+      } else {
+        return void (this.blocker = { text: 'Choisis le dossier de tes notes.', action: 'Choisir un dossier', run: () => this.pickFolder() });
+      }
+    } else {
+      this.store = new LocalStore();
+    }
     await this.refresh();
+  }
+
+  private async pickFolder() {
+    const store = await this.run(() => FolderStore.pick());
+    if (!store) return;
+    settings.storage = 'folder';
+    await this.openStore(false, store);
+  }
+
+  private async setStorage(mode: StorageMode) {
+    if (mode === settings.storage && !this.blocker) return;
+    if (mode === 'folder') return this.pickFolder();
+    settings.storage = mode;
+    await this.openStore(mode === 'drive');
+  }
+
+  private async setCalendar(on: boolean) {
+    settings.calendar = on;
+    if (!on && settings.storage !== 'drive') this.auth.signOut();
+    await this.openStore(on);
   }
 
   private async signOut() {
-    await this.flush();
     this.auth.signOut();
-    this.store = new LocalStore();
-    this.signedIn = false;
-    this.current = undefined;
-    this.index.clear();
-    this.syncState = '';
-    await this.refresh();
+    await this.openStore();
   }
 
   private async refresh() {
+    if (this.blocker) return;
     const notes = await this.run(() => this.store.list());
     if (!notes) return;
     this.notes = notes.sort((a, b) => b.modified.localeCompare(a.modified));
@@ -163,13 +221,13 @@ export class AppShell extends LitElement {
 
   /** Pushes dated tasks to Google Calendar, debounced. Only once every note is indexed. */
   private scheduleSync(delay = SYNC_DELAY) {
-    if (!this.signedIn) return;
+    if (!this.signedIn || !settings.calendar) return;
     clearTimeout(this.syncTimer);
     this.syncTimer = window.setTimeout(() => void this.syncCalendar(), delay);
   }
 
   private async syncCalendar() {
-    if (!this.indexReady || !this.signedIn) return;
+    if (!this.indexReady || !this.signedIn || !settings.calendar) return;
     this.syncState = 'Synchronisation de l’agenda…';
     const r = await this.run(() => this.calendar.sync(this.store, this.index.all));
     this.syncState = r
@@ -301,6 +359,43 @@ export class AppShell extends LitElement {
     return 0;
   }
 
+  private renderSettings() {
+    const mode = settings.storage;
+    const google = this.auth.configured;
+    const option = (value: StorageMode, label: string, hint: string, disabled = false) => html`
+      <label class="option ${disabled ? 'disabled' : ''}">
+        <input type="radio" name="storage" .checked=${mode === value} ?disabled=${disabled} @change=${() => this.setStorage(value)} />
+        <span><b>${label}</b><small>${hint}</small></span>
+      </label>`;
+    return html`
+      <section class="settings">
+        <h1>Réglages</h1>
+        <h2>Stockage des notes</h2>
+        ${option('browser', 'Ce navigateur', 'Aucun compte, hors ligne. Les notes restent sur cet appareil.')}
+        ${option('folder', 'Un dossier sur cet ordinateur', FolderStore.supported
+          ? 'De vrais fichiers .md (un coffre Obsidian par exemple). Aucun cloud.'
+          : 'Disponible dans Chrome ou Edge sur ordinateur.', !FolderStore.supported)}
+        ${mode === 'folder' && this.store instanceof FolderStore
+          ? html`<p class="sub">${this.store.label} · <button class="link" @click=${this.pickFolder}>Changer de dossier</button></p>`
+          : nothing}
+        ${option('drive', 'Google Drive', google
+          ? 'Fichiers .md dans un dossier Drive, accessibles depuis le PC et le mobile.'
+          : 'Nécessite un Client ID Google (voir README).', !google)}
+        <p class="muted">Changer de stockage ne déplace pas les notes existantes.</p>
+        <h2>Google Agenda</h2>
+        <label class="option ${google ? '' : 'disabled'}">
+          <input type="checkbox" .checked=${settings.calendar} ?disabled=${!google} @change=${(e: Event) => this.setCalendar((e.target as HTMLInputElement).checked)} />
+          <span><b>Copier les tâches datées dans Google Agenda</b><small>Dans un agenda dédié « Tâches (Notes) ». Désactivé par défaut.</small></span>
+        </label>
+        ${this.auth.needed && google
+          ? html`<p class="sub">${this.signedIn
+              ? html`Compte Google connecté · <button class="link" @click=${this.signOut}>Se déconnecter</button>`
+              : html`Non connecté · <button class="link" @click=${() => this.openStore(true)}>Se connecter</button>`}</p>`
+          : nothing}
+      </section>
+    `;
+  }
+
   private get visible() {
     const f = this.filter.toLowerCase();
     return f ? this.notes.filter((n) => n.name.toLowerCase().includes(f)) : this.notes;
@@ -312,7 +407,7 @@ export class AppShell extends LitElement {
       <aside class=${this.menu ? '' : 'hidden-mobile'}>
         <header>
           <strong>Notes</strong>
-          <button @click=${this.create} title="Nouvelle note">＋</button>
+          <button @click=${this.create} title="Nouvelle note" ?disabled=${!!this.blocker}>＋</button>
         </header>
         <nav>
           ${(['today', 'upcoming', 'inbox', 'sport'] as const).map(
@@ -338,22 +433,22 @@ export class AppShell extends LitElement {
           )}
         </ul>
         <footer>
-          <small>${this.store.label}</small>
-          ${this.signedIn
+          <small>${this.blocker ? "Stockage non ouvert" : this.store.label}</small>
+          ${this.signedIn && settings.calendar
             ? html`<button class="link" @click=${() => this.syncCalendar()} title="Synchroniser maintenant">
                 ${this.syncState || 'Synchroniser l’agenda'}
               </button>`
             : nothing}
-          ${!this.auth.configured
-            ? html`<small class="muted">Ajoute VITE_GOOGLE_CLIENT_ID pour Google Drive</small>`
-            : this.signedIn
-              ? html`<button class="link" @click=${this.signOut}>Se déconnecter</button>`
-              : html`<button class="link" @click=${() => this.useDrive(true)}>Se connecter à Google</button>`}
+          <button class="link" @click=${() => this.showView('settings')}>Réglages</button>
         </footer>
       </aside>
       <main class=${this.menu ? 'hidden-mobile' : ''}>
         ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}
-        ${this.current
+        ${this.blocker
+          ? html`<div class="toolbar"><button class="back" @click=${() => (this.menu = true)}>‹ Menu</button></div>
+              <div class="blocker"><p>${this.blocker.text}</p><button class="primary" @click=${this.blocker.run}>${this.blocker.action}</button></div>
+              ${this.view === 'settings' ? this.renderSettings() : nothing}`
+          : this.current
           ? html`
               <div class="toolbar">
                 <button class="back" @click=${async () => { await this.flush(); this.menu = true; }}>‹ Menu</button>
@@ -365,7 +460,9 @@ export class AppShell extends LitElement {
             `
           : html`
               <div class="toolbar"><button class="back" @click=${() => (this.menu = true)}>‹ Menu</button></div>
-              ${this.view === 'sport'
+              ${this.view === 'settings'
+                ? this.renderSettings()
+                : this.view === 'sport'
                 ? html`<sport-view
                     .trackers=${this.trackers}
                     @add-entry=${this.addEntry}
@@ -416,6 +513,18 @@ export class AppShell extends LitElement {
     .nt-editor pre { background: var(--hover); padding: .75rem; border-radius: 6px; overflow: auto; }
     .nt-editor code { font-family: ui-monospace, monospace; }
     .nt-editor blockquote { border-left: 3px solid var(--line); margin-left: 0; padding-left: 1rem; color: var(--muted); }
+    .blocker { padding: 1rem; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 1rem; }
+    .blocker p { margin-top: 0; }
+    .primary { padding: .45rem .9rem; border: 0; border-radius: 6px; background: var(--accent); color: white; font: inherit; cursor: pointer; }
+    .settings h1 { font-size: 1.8rem; margin: .5rem 0 1rem; }
+    .settings h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 1.5rem 0 .5rem; }
+    .option { display: flex; gap: .6rem; align-items: flex-start; padding: .5rem 0; cursor: pointer; }
+    .option input { margin-top: .25rem; }
+    .option span { display: flex; flex-direction: column; }
+    .option small { color: var(--muted); }
+    .option.disabled { opacity: .55; cursor: default; }
+    .sub { margin: 0 0 .5rem 1.6rem; font-size: .9rem; }
+    header button:disabled { opacity: .4; cursor: default; }
     @media (max-width: 720px) {
       :host { grid-template-columns: 1fr; }
       .hidden-mobile { display: none; }

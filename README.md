@@ -12,7 +12,13 @@ cp .env.example .env.local   # puis remplir VITE_GOOGLE_CLIENT_ID
 npm run dev
 ```
 
-Sans Client ID, l'app fonctionne avec un stockage local au navigateur (IndexedDB).
+Google est **optionnel**. Par défaut, les notes restent dans le navigateur, sans compte. Dans **Réglages**, tu peux choisir :
+
+- **Ce navigateur** (par défaut) : IndexedDB, hors ligne, aucun compte.
+- **Un dossier sur cet ordinateur** (Chrome/Edge sur PC) : de vrais fichiers `.md`, par exemple ton coffre Obsidian. Les sous-dossiers sont lus, les dossiers cachés (`.obsidian`, `.trash`) ignorés, et une note supprimée part dans `.trash/`.
+- **Google Drive** : seulement si un Client ID est configuré.
+
+La copie des tâches vers **Google Agenda** est une case à cocher séparée, désactivée par défaut. L'app ne demande à Google que les autorisations des options activées.
 
 ## Configurer Google (une fois)
 
@@ -40,7 +46,7 @@ Une tâche est une case à cocher Markdown dans n'importe quelle note (compatibl
 
 ## Google Agenda
 
-Une fois connecté, les tâches datées sont copiées dans un agenda dédié **Tâches (Notes)**, créé par l'app (scope `calendar.app.created` : l'app ne voit pas tes autres agendas). Tâche avec heure : évènement de 30 min ; sans heure : journée entière ; tâche cochée : préfixe ✓. Modifier le texte d'une tâche remplace l'évènement. La synchro se fait au démarrage, quelques secondes après une modification, ou via le bouton en bas de la barre latérale. L'id de l'agenda est gardé dans `.notes-tracker.json` dans le dossier de notes, pour que PC et mobile utilisent le même.
+Si l'option est activée dans Réglages, les tâches datées sont copiées dans un agenda dédié **Tâches (Notes)**, créé par l'app (scope `calendar.app.created` : l'app ne voit pas tes autres agendas). Tâche avec heure : évènement de 30 min ; sans heure : journée entière ; tâche cochée : préfixe ✓. Modifier le texte d'une tâche remplace l'évènement. La synchro se fait au démarrage, quelques secondes après une modification, ou via le bouton en bas de la barre latérale. L'id de l'agenda est gardé dans `.notes-tracker.json` dans le dossier de notes, pour que PC et mobile utilisent le même.
 
 ## Suivi sport
 

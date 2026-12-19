@@ -669,10 +669,11 @@ export class AppShell extends LitElement {
   }
 
   static styles = [base, css`
-    :host { display: grid; grid-template-columns: 248px 1fr; height: 100dvh; }
+    :host { display: grid; grid-template-columns: 248px 1fr; height: 100dvh; background: var(--canvas); }
 
     /* Sidebar */
-    aside { display: flex; flex-direction: column; gap: 2px; padding: 8px; background: var(--sidebar); border-right: 1px solid var(--line); min-height: 0; color: var(--text-2); }
+    aside { display: flex; flex-direction: column; gap: 2px; padding: 8px; background: var(--sidebar); min-height: 0; color: var(--muted); }
+    aside .item:not(.active) .label { color: var(--text-2); opacity: .85; }
     aside header { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 2px 0 6px; margin-bottom: 4px; }
     .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text); }
     .logo { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #00d4ff)); box-shadow: var(--accent-glow); color: var(--on-accent); font-size: 11px; font-weight: 700; }
@@ -685,7 +686,7 @@ export class AppShell extends LitElement {
     .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
     .search { color: var(--muted); }
-    kbd { font: 11px var(--font); padding: 1px 5px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); color: var(--muted); }
+    kbd { font: 11px var(--font); padding: 1px 5px; border-radius: var(--radius-sm); color: var(--muted); background: var(--bg-elev); box-shadow: 0 0 0 1px var(--line-strong), 0 1px 0 var(--line-strong); }
     .tabbar { display: none; }
     command-palette { position: absolute; }
     nav { display: flex; flex-direction: column; gap: 1px; }
@@ -702,12 +703,13 @@ export class AppShell extends LitElement {
     ul { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 1px; }
     ul[hidden] { display: none; }
     .none { padding: 4px 8px; color: var(--muted); font-size: 13px; }
-    aside footer { display: flex; flex-direction: column; gap: 1px; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); }
+    aside footer { display: flex; flex-direction: column; gap: 1px; margin-top: auto; padding-top: 8px; }
     .store { padding: 4px 8px 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     /* Main */
-    main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-    .topbar { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; flex: none; }
+    /* Content sits on a raised panel, as in Linear: the sidebar recedes into the canvas. */
+    main { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 8px 8px 8px 0; background: var(--bg); border-radius: 12px; box-shadow: var(--shadow-panel); overflow: hidden; }
+    .topbar { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; flex: none; box-shadow: 0 1px 0 var(--line); position: relative; z-index: 2; }
     .crumbs { display: flex; flex-direction: row; align-items: center; gap: 6px; flex: 1; min-width: 0; font-size: 13px; }
     .crumb { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sep { color: var(--muted); opacity: .6; }
@@ -747,14 +749,15 @@ export class AppShell extends LitElement {
     /* Toast */
     .toast { position: fixed; right: 16px; bottom: 16px; z-index: 30; display: flex; align-items: center; gap: 10px; max-width: min(420px, calc(100vw - 32px)); padding: 10px 8px 10px 12px; background: var(--bg-elev); border-radius: 8px; box-shadow: var(--shadow-pop); font-size: 13px; animation: pop var(--fast) var(--ease); }
     .toast > .icon { color: var(--danger); }
+    .toast { box-shadow: var(--shadow-modal); }
     .toast span { flex: 1; }
 
     /* Blocker and settings */
-    .blocker { margin-top: 2rem; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-lg); }
+    .blocker { margin-top: 2rem; padding: 16px; border-radius: var(--radius-lg); background: var(--bg-elev); box-shadow: var(--shadow-sm); }
     .blocker p { margin-top: 0; }
-    .card { border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 4px 14px; }
+    .card { border-radius: var(--radius-lg); padding: 4px 14px; background: var(--bg-elev); box-shadow: inset 0 1px 0 var(--highlight), var(--shadow-sm); }
     .option { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; cursor: pointer; }
-    .option + .option, .sub + .option { border-top: 1px solid var(--line); }
+    .option + .option, .sub + .option { box-shadow: 0 -1px 0 var(--line); }
     .option input { margin-top: 3px; accent-color: var(--accent); }
     .option span { display: flex; flex-direction: column; gap: 2px; }
     .option b { font-weight: 500; }
@@ -778,7 +781,7 @@ export class AppShell extends LitElement {
     .nt-editor h2 { font-size: 1.5em; }
     .nt-editor h3 { font-size: 1.25em; }
     .nt-editor a { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 2px; }
-    .nt-editor hr { border: 0; border-top: 1px solid var(--line-strong); margin: 1.2em 0; }
+    .nt-editor hr { border: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--line-strong) 15%, var(--line-strong) 85%, transparent); margin: 1.4em 0; }
     .nt-editor p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--muted); float: left; height: 0; pointer-events: none; }
     .nt-editor ul, .nt-editor ol { padding-left: 1.6em; margin: 2px 0; }
     .nt-editor li p { margin: 0; }
@@ -788,11 +791,11 @@ export class AppShell extends LitElement {
     .nt-editor ul[data-type='taskList'] input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
     .nt-editor h1::selection, .nt-editor h2::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
     .nt-editor ul[data-type='taskList'] li[data-checked='true'] > div { text-decoration: line-through; color: var(--muted); }
-    .nt-editor pre { background: var(--hover); padding: 14px 16px; border-radius: var(--radius); overflow: auto; font-size: 14px; }
+    .nt-editor pre { background: var(--bg-sunken); box-shadow: inset 0 0 0 1px var(--line); padding: 14px 16px; border-radius: var(--radius-lg); overflow: auto; font-size: 14px; }
     .nt-editor code { font-family: var(--mono); font-size: .85em; background: var(--hover); color: var(--danger); padding: .15em .35em; border-radius: var(--radius-sm); }
     .nt-editor pre code { background: none; color: inherit; padding: 0; font-size: inherit; }
     .nt-editor blockquote { border-left: 3px solid var(--accent); margin: 4px 0; padding: 0 0 0 14px; }
-    .nt-editor blockquote.callout { position: relative; border: 0; border-radius: var(--radius); background: var(--hover); padding: 12px 16px 12px 46px; margin: 8px 0; }
+    .nt-editor blockquote.callout { position: relative; border: 0; border-radius: var(--radius-lg); background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); padding: 12px 16px 12px 46px; margin: 8px 0; }
     .nt-editor blockquote.callout::before { content: '💡'; position: absolute; left: 16px; top: 14px; font-size: 18px; line-height: 1.4; }
     .nt-editor blockquote.callout[data-callout='info']::before { content: 'ℹ️'; }
     .nt-editor blockquote.callout:is([data-callout='warning'], [data-callout='caution'], [data-callout='attention'])::before { content: '⚠️'; }
@@ -828,8 +831,9 @@ export class AppShell extends LitElement {
     .slash-menu p { margin: 6px 8px; color: var(--muted); }
 
     @media (max-width: 720px) {
+      main { margin: 0; border-radius: 0; box-shadow: none; }
       :host { grid-template-columns: 1fr; padding-bottom: calc(56px + env(safe-area-inset-bottom)); box-sizing: border-box; }
-      .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: flex; flex-direction: row; height: calc(56px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: color-mix(in srgb, var(--sidebar) 92%, transparent); backdrop-filter: blur(12px); border-top: 1px solid var(--line); box-sizing: border-box; }
+      .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: flex; flex-direction: row; height: calc(56px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: color-mix(in srgb, var(--bg-elev) 88%, transparent); backdrop-filter: blur(16px) saturate(1.4); box-shadow: 0 -1px 0 var(--line), 0 -8px 24px -12px rgb(0 0 0 / .15); box-sizing: border-box; }
       .tabbar button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0; background: none; color: var(--muted); font-size: 11px; cursor: pointer; }
       .tabbar button .icon { width: 20px; height: 20px; }
       .tabbar button.active { color: var(--accent); }

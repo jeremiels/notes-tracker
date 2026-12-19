@@ -139,12 +139,12 @@ export class CommandPalette extends LitElement {
   }
 
   static styles = [base, css`
-    .backdrop { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: center; align-items: flex-start; padding-top: 14vh; background: rgb(0 0 0 / .32); animation: fade var(--fast) var(--ease); }
-    .panel { width: min(640px, calc(100vw - 24px)); max-height: 60vh; display: flex; flex-direction: column; background: var(--bg-elev); border-radius: 12px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent), 0 12px 48px color-mix(in srgb, var(--accent) 22%, rgb(0 0 0 / .3)); overflow: hidden; animation: pop var(--fast) var(--ease); }
+    .backdrop { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: center; align-items: flex-start; padding-top: 14vh; background: light-dark(rgb(0 0 0 / .18), rgb(0 0 0 / .45)); backdrop-filter: blur(2px); animation: fade var(--fast) var(--ease); }
+    .panel { width: min(640px, calc(100vw - 24px)); max-height: 60vh; display: flex; flex-direction: column; background: var(--bg-elev); border-radius: 12px; box-shadow: inset 0 1px 0 var(--highlight), 0 0 0 1px color-mix(in srgb, var(--accent) 30%, var(--line-strong)), 0 4px 8px rgb(0 0 0 / .08), 0 24px 64px -8px color-mix(in srgb, var(--accent) 25%, rgb(0 0 0 / .45)); overflow: hidden; animation: pop var(--fast) var(--ease); }
     .search { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px; border-bottom: 1px solid var(--line); color: var(--accent); }
     .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 15px; color: var(--text); }
     .search input::placeholder { color: var(--muted); }
-    kbd { font: 11px var(--font); padding: 2px 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); color: var(--muted); }
+    kbd { font: 11px var(--font); padding: 2px 6px; box-shadow: 0 0 0 1px var(--line-strong), 0 1px 0 var(--line-strong); border-radius: var(--radius-sm); color: var(--muted); }
     ul { list-style: none; margin: 0; padding: 6px; overflow: auto; }
     li { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: var(--radius); cursor: pointer; color: var(--text-2); }
     li .icon { color: var(--muted); }

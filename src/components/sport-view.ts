@@ -218,7 +218,7 @@ export class SportView extends LitElement {
   static styles = [base, css`
     .head { display: flex; align-items: baseline; justify-content: space-between; }
     h1 { font-size: 1.75rem; font-weight: 700; letter-spacing: -.02em; margin: 2rem 0 1.25rem; }
-    article { border: 1px solid var(--line); border-radius: 10px; padding: .9rem 1rem; margin-bottom: 1rem; display: flex; flex-direction: column; gap: .6rem; }
+    article { border-radius: var(--radius-lg); background: var(--bg-elev); box-shadow: inset 0 1px 0 var(--highlight), var(--shadow-sm); padding: .9rem 1rem; margin-bottom: 1rem; display: flex; flex-direction: column; gap: .6rem; }
     header { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; flex-wrap: wrap; }
     .name { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; font-size: 1.1rem; color: inherit; cursor: pointer; }
     .today { color: var(--muted); font-size: .9rem; }
@@ -235,18 +235,18 @@ export class SportView extends LitElement {
     .stats { margin: 0; font-size: .85rem; color: var(--muted); }
     .stats b { color: var(--text); font-weight: 500; }
     form { display: flex; flex-wrap: wrap; gap: .4rem; }
-    input { padding: .4rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; font: inherit; min-width: 0; }
+    input { padding: .4rem .5rem; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--bg-sunken); color: inherit; font: inherit; min-width: 0; }
     input[name='value'], input[name='goal'] { width: 6rem; }
     input[name='comment'], input[name='name'], input[name='unit'] { flex: 1; }
-    form button { padding: .4rem .8rem; border: 0; border-radius: 6px; background: var(--accent); color: white; font: inherit; cursor: pointer; }
+    form button { padding: .4rem .8rem; border: 0; border-radius: var(--radius); background: var(--accent); color: white; box-shadow: inset 0 1px 0 rgb(255 255 255 / .18), var(--accent-glow); font-weight: 500; font: inherit; cursor: pointer; }
     form.new { margin-bottom: 1rem; }
     .actions { display: flex; gap: 1rem; }
     .imports { border: 1px dashed var(--line); border-radius: 10px; padding: .75rem 1rem; margin-bottom: 1rem; }
     .imports h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 .5rem; }
-    form.import { align-items: center; padding: .4rem 0; border-bottom: 1px solid var(--line); }
-    form.import:last-child { border-bottom: 0; }
+    form.import { align-items: center; padding: .4rem 0; }
+    form.import + form.import { box-shadow: 0 -1px 0 var(--line); }
     .what { flex: 1 1 100%; font-size: .9rem; }
-    select { padding: .4rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; font: inherit; }
+    select { padding: .4rem .5rem; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--bg-sunken); color: inherit; font: inherit; }
     form button:disabled { opacity: .5; cursor: default; }
     .error { color: var(--danger); }
     .link { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; }

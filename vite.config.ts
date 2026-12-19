@@ -3,7 +3,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 import type { Connect } from 'vite';
 import { previewResponse } from './src/veille/server';
 
-/** `/api/preview` in `npm run dev` and `npm run preview`, like the Cloudflare Pages Function once deployed. */
+/** `/api/preview` in `npm run dev` and `npm run preview`, like the Cloudflare Worker (worker/index.ts) once deployed. */
 const linkPreview: Connect.NextHandleFunction = (req, res, next) => {
   if (!req.url?.startsWith('/api/preview')) return next();
   void previewResponse(`http://localhost${req.url}`).then(async (r) => {

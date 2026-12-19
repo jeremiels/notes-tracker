@@ -4,8 +4,8 @@ import { cleanUrl, type Preview } from './veille';
 /**
  * Server side of link previews, at `/api/preview?url=…` on the app's own origin:
  * browsers can't read another site's HTML (CORS), a server can. Used by the
- * Vite dev/preview server (vite.config.ts) and by the Cloudflare Pages Function
- * (functions/api/preview.ts). It only returns the title, image and description,
+ * Vite dev/preview server (vite.config.ts) and by the Cloudflare Worker
+ * (worker/index.ts). It only returns the title, image and description,
  * never the page itself, and it sends no CORS header: only the app may call it.
  */
 const MAX_BYTES = 600_000;

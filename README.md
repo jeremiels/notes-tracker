@@ -20,29 +20,23 @@ Google est **optionnel**. Par défaut, les notes restent dans le navigateur, san
 
 La copie des tâches vers **Google Agenda** est une case à cocher séparée, désactivée par défaut. L'app ne demande à Google que les autorisations des options activées.
 
-## Déployer sur Cloudflare Pages
+## Déployer sur Cloudflare
 
-L'app est un site statique (`dist/`) plus une seule Pages Function, `functions/api/preview.ts` (aperçu des liens de la Veille). Cloudflare Pages sert les deux, gratuitement, en HTTPS, ce qu'exige une PWA installable. Aucun compte Google n'est nécessaire : sans Client ID, l'app garde les notes dans le navigateur.
+L'app est déployée comme **Worker Cloudflare** (`wrangler.jsonc`) : les fichiers de `dist/` sont servis comme fichiers statiques, et le petit script `worker/index.ts` répond à `/api/preview` (aperçu des liens de la Veille). C'est gratuit et en HTTPS, ce qu'exige une PWA installable. Aucun compte Google n'est nécessaire : sans Client ID, l'app garde les notes dans le navigateur.
 
-1. Dans le tableau de bord Cloudflare, **Workers & Pages → Create application**, puis en bas de la page le lien vers **Pages**, et **Import an existing Git repository**.
-2. Choisis **GitHub**, autorise Cloudflare sur le dépôt `notes-tracker` seulement, puis **Begin setup**.
-3. Réglages de build :
-   - **Project name** : `notes-tracker` (donne l'adresse `https://notes-tracker.pages.dev`, ou une variante si le nom est pris) ;
-   - **Production branch** : `main` ;
-   - **Framework preset** : *None* ;
-   - **Build command** : `npm run build` ;
-   - **Build output directory** : `dist`.
-4. **Save and Deploy**. Le dossier `functions/` est détecté tout seul. Ensuite, chaque merge sur `main` redéploie, et chaque PR reçoit une URL d'aperçu.
+En ligne : https://notes-tracker.jeremie-ls.workers.dev
+
+Mise en place (déjà faite, pour mémoire) : tableau de bord Cloudflare → **Workers & Pages → Create application → Import a repository**, dépôt `notes-tracker`, commande de build `npm run build`, commande de déploiement `npx wrangler deploy`. Le nom du Worker doit rester `notes-tracker`, celui de `wrangler.jsonc`. Ensuite, chaque merge sur `main` redéploie.
 
 Le dépôt fournit le reste : `.node-version` (Node 22 pour le build) et `public/_headers` (cache long pour `/assets/*`, service worker et manifeste toujours revérifiés pour que les mises à jour arrivent, en-têtes de sécurité).
 
 **Installer sur Android** : ouvre l'URL dans Chrome, menu ⋮ → **Installer l'application**. L'app apparaît alors dans la feuille de partage (fichiers `.fit`, liens).
 
-**Google (optionnel)** : ajoute `https://<projet>.pages.dev` aux origines JavaScript autorisées du Client ID, puis dans Cloudflare, **Settings → Variables and Secrets**, ajoute `VITE_GOOGLE_CLIENT_ID` (et `VITE_NOTES_FOLDER` si besoin) pour l'environnement *Production*, et relance un déploiement. Ces variables sont lues au build, pas au runtime.
+**Google (optionnel)** : ajoute l'URL du site aux origines JavaScript autorisées du Client ID, puis dans Cloudflare, Worker `notes-tracker` → **Settings → Build → Variables and secrets**, ajoute `VITE_GOOGLE_CLIENT_ID` (et `VITE_NOTES_FOLDER` si besoin), et relance un build. Ces variables sont lues au build : les « Variables and secrets » du runtime ne servent pas ici.
 
-À savoir : les données en mode « Ce navigateur » sont propres à chaque adresse. Une URL d'aperçu de PR ne voit donc pas les notes de l'URL de production.
+À savoir : les données en mode « Ce navigateur » sont propres à chaque adresse. Une URL d'aperçu ne voit donc pas les notes de l'URL de production.
 
-Tester en local avec le vrai runtime Cloudflare : `npm run pages:dev` (build puis `wrangler pages dev`, sur `http://localhost:8788`).
+Tester en local avec le vrai runtime Cloudflare : `npm run cf:dev` (build puis `wrangler dev`, sur `http://localhost:8787`). `npm run deploy` déploie depuis ton poste, si tu es connecté avec `npx wrangler login`.
 
 ## Configurer Google (une fois)
 
@@ -164,7 +158,7 @@ veille::
 
 **Aperçus et CORS.** Un navigateur ne peut pas lire le HTML d'un autre site, donc l'aperçu passe par un serveur. Réglages › *Veille : aperçus des liens* :
 
-- **Par le serveur de l'app** (par défaut) : `/api/preview?url=…`, servi par Vite en `npm run dev` / `npm run preview`, et par la Cloudflare Pages Function `functions/api/preview.ts` une fois déployé sur Cloudflare Pages. Aucun service tiers ; seul le titre, l'image et la description sont renvoyés. Sur un hébergement statique sans ce serveur, les liens sont gardés sans aperçu.
+- **Par le serveur de l'app** (par défaut) : `/api/preview?url=…`, servi par Vite en `npm run dev` / `npm run preview`, et par le Worker Cloudflare `worker/index.ts` une fois déployé. Aucun service tiers ; seul le titre, l'image et la description sont renvoyés. Sur un hébergement statique sans ce serveur, les liens sont gardés sans aperçu.
 - **Par Microlink** : service externe (microlink.io) qui répond aux navigateurs, gratuit pour ~50 liens par jour. Il reçoit l'adresse des liens.
 - **Désactivés** : aucune requête.
 

@@ -1488,11 +1488,11 @@ export class AppShell extends LitElement {
     .nt-editor .ProseMirror > * { position: relative; }
     .nt-editor .ProseMirror-selectednode { outline: 0; background: var(--accent-soft); border-radius: var(--radius-sm); }
     .nt-editor { position: relative; }
-    .block-handle { position: absolute; left: -56px; display: flex; gap: 2px; padding-right: 8px; height: 24px; animation: fade var(--fast) var(--ease); }
+    .block-handle { position: absolute; display: flex; align-items: center; gap: 1px; padding: 0 6px 0 4px; height: 28px; animation: fade var(--fast) var(--ease); }
     .block-handle[hidden] { display: none; }
-    .block-handle button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); cursor: pointer; opacity: .7; }
+    .block-handle button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); cursor: pointer; opacity: .75; }
     .block-handle button:hover { background: var(--accent-soft); color: var(--accent); opacity: 1; }
-    .block-handle .grip { cursor: grab; width: 18px; }
+    .block-handle .grip { cursor: grab; width: 22px; }
     .block-handle .grip:active { cursor: grabbing; }
     @keyframes fade { from { opacity: 0; } }
     @media (hover: none), (max-width: 720px) { .block-handle { display: none !important; } }

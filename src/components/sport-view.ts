@@ -224,7 +224,7 @@ export class SportView extends LitElement {
     .today { color: var(--muted); font-size: .9rem; }
     .today b { color: var(--text); font-size: 1.1rem; }
     .progress { height: 6px; background: var(--hover); border-radius: 3px; overflow: hidden; }
-    .progress div { height: 100%; background: var(--accent); border-radius: 3px; }
+    .progress div { height: 100%; background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #00d4ff)); border-radius: 3px; box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 50%, transparent); }
     .chart svg { width: 100%; height: 80px; display: block; }
     .bar { fill: var(--accent); opacity: .85; }
     .bar.on { opacity: 1; }

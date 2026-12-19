@@ -109,7 +109,7 @@ export class TaskList extends LitElement {
         ${t.date && this.view !== 'upcoming' && t.date !== today
           ? html`<span class="chip ${late ? 'late' : ''}">${icon('calendar')}${shortDay(t.date)}</span>`
           : ''}
-        ${t.time ? html`<span class="chip">${t.time}</span>` : ''}
+        ${t.time ? html`<span class="chip time">${t.time}</span>` : ''}
         <span class="chip note" title=${title(t.noteName)}>${icon('file')}<span>${title(t.noteName)}</span></span>
       </span>
     </li>`;
@@ -132,7 +132,7 @@ export class TaskList extends LitElement {
         ([label, ts]) => html`
           <section>
             ${label
-              ? html`<h2 class=${label === 'En retard' ? 'late' : ''}>${cap(label)}<span>${ts.length}</span></h2>`
+              ? html`<h2 class=${label === 'En retard' ? 'late' : label === "Aujourd'hui" ? 'now' : ''}>${cap(label)}<span>${ts.length}</span></h2>`
               : ''}
             <ul>
               ${repeat(ts, (t) => t.key, (t) => {
@@ -148,20 +148,22 @@ export class TaskList extends LitElement {
   }
 
   static styles = [base, css`
-    .total { margin-left: .6rem; font-size: 1rem; font-weight: 500; color: var(--muted); letter-spacing: 0; vertical-align: middle; }
+    .total { margin-left: .6rem; font-size: 1rem; font-weight: 600; color: var(--accent); letter-spacing: 0; vertical-align: middle; }
     section { margin-bottom: 1.25rem; }
     h2 { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; height: 32px; margin: 0; padding: 0 8px; background: var(--hover); border-radius: var(--radius); font-size: 13px; font-weight: 500; color: var(--text); backdrop-filter: blur(8px); }
     h2 span { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
-    h2.late { color: var(--danger); }
+    h2.late { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, transparent); }
+    h2.now { color: var(--accent); background: var(--accent-soft); }
+    h2.now span, h2.late span { color: inherit; opacity: .7; }
     ul { list-style: none; padding: 0; margin: 2px 0 0; }
     .row { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 8px; border-radius: var(--radius); cursor: pointer; transition: background var(--fast) var(--ease); }
     .row + .row { box-shadow: 0 -1px 0 var(--line); }
     .row:hover { background: var(--hover); }
     .row:focus-visible { outline: 0; background: var(--active); box-shadow: inset 2px 0 0 var(--accent); }
     .check { display: grid; place-items: center; flex: none; width: 16px; height: 16px; padding: 0; border: 1.5px solid var(--muted); border-radius: 50%; background: none; color: var(--on-accent); cursor: pointer; transition: border-color var(--fast) var(--ease), background var(--fast) var(--ease); }
-    .check:hover { border-color: var(--accent); }
+    .check:hover { border-color: var(--accent); background: var(--accent-soft); }
     .check .icon { width: 10px; height: 10px; stroke-width: 3; }
-    .done .check { background: var(--accent); border-color: var(--accent); }
+    .done .check { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
     .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .done .text { color: var(--muted); text-decoration: line-through; }
     .meta { display: flex; align-items: center; gap: 6px; flex: none; max-width: 55%; overflow: hidden; }
@@ -169,6 +171,9 @@ export class TaskList extends LitElement {
     .chip .icon { width: 12px; height: 12px; color: var(--muted); }
     .chip.late { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
     .chip.late .icon { color: var(--danger); }
+    .chip.time { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: var(--accent-softer); font-weight: 500; }
+    .row:hover .chip.note { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+    .row:hover .chip.note .icon { color: var(--accent); }
     .chip.note { max-width: 160px; }
     .chip.note span { overflow: hidden; text-overflow: ellipsis; }
     .tag i { width: 7px; height: 7px; border-radius: 50%; background: hsl(var(--h) 65% 55%); }

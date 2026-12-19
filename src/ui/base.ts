@@ -12,11 +12,11 @@ export const base = css`
   .section-label { font-size: .75rem; font-weight: 500; color: var(--muted); margin: 1.5rem 0 .4rem; }
   .btn { display: inline-flex; align-items: center; gap: .4rem; height: 30px; padding: 0 .75rem; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--bg); cursor: pointer; font-weight: 500; transition: background var(--fast) var(--ease); }
   .btn:hover { background: var(--hover); }
-  .btn.primary { background: var(--accent); border-color: transparent; color: var(--on-accent); }
+  .btn.primary { background: var(--accent); border-color: transparent; color: var(--on-accent); box-shadow: var(--accent-glow); }
   .btn.primary:hover { background: color-mix(in srgb, var(--accent) 88%, black); }
   .btn:disabled { opacity: .5; cursor: default; }
   .icon-btn { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius); background: none; color: var(--text-2); cursor: pointer; transition: background var(--fast) var(--ease), color var(--fast) var(--ease); }
-  .icon-btn:hover { background: var(--hover); color: var(--text); }
+  .icon-btn:hover { background: var(--accent-softer); color: var(--accent); }
   .icon-btn:disabled { opacity: .4; cursor: default; }
   .link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; }
   .link:hover { text-decoration: underline; }

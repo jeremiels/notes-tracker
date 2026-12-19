@@ -4,7 +4,7 @@ import type { Preview } from './veille';
  * Reads a page's preview from its HTML: Open Graph (`og:title`, `og:image`,
  * `og:description`), then Twitter cards, then `<title>` and `<meta name=description>`.
  * Plain string parsing, so it runs the same in the browser, in Node (the dev
- * server) and in a Cloudflare Pages Function.
+ * server) and in the Cloudflare Worker.
  */
 export function readMeta(html: string, pageUrl: string): Preview {
   const head = html.slice(0, 300_000);

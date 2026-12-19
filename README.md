@@ -139,6 +139,27 @@ Les fichiers .fit d'activité ne contiennent pas le total de pas de la journée.
 - **Saisie rapide** : un suivi `suivi:: pas` (Nouveau suivi › « Suivi des pas », objectif 10 000/j), avec le formulaire d'ajout de la vue Sport.
 - **Import Health Connect** (Android) : si l'app Suunto écrit tes pas dans Health Connect, exporte-les depuis Paramètres › Health Connect › Gérer les données › Sauvegarde et restauration › Exporter (ou programme un export quotidien), puis dans la vue Sport clique **Pas Health Connect** et choisis le fichier `Health Connect.zip`. Le fichier est lu dans le navigateur (SQLite en WebAssembly, chargé seulement à ce moment-là), rien n'est envoyé. Comme plusieurs apps peuvent compter la même marche, tu choisis la source (Suunto par défaut). Une ligne par jour est écrite, avec le commentaire `Health Connect · Suunto` ; réimporter remplace ces lignes sans doublon et garde tes saisies manuelles.
 
+## Inbox (capture rapide)
+
+Pour noter une idée en deux secondes, sans choisir de note ni de dossier :
+
+- **Ordinateur** : `Alt N` (`⌥ N` sur Mac) partout dans l'app ouvre la capture rapide. `Entrée` enregistre, `Maj Entrée` passe à la ligne, `Échap` ferme. Aussi via l'éclair en haut de la barre latérale et Ctrl K › « Capture rapide ». Sous Windows, clic droit sur l'icône de l'app installée dans la barre des tâches › « Capture rapide vers l'Inbox ».
+- **Android** (PWA installée) : appui long sur l'icône de l'app › « Capturer » (glisse-le sur l'écran d'accueil pour en faire une icône à part), bouton éclair en bas à droite dans l'app, ou partage d'un texte vers « Notes » depuis n'importe quelle app (un texte avec un lien va toujours dans la Veille).
+- Une URL `/?capture` ouvre la capture rapide, `/?capture&text=…` la préremplit (pratique pour une automatisation).
+
+La vue **Inbox** liste les idées, la plus récente en haut. Chacune peut devenir une **note** (première ligne = titre, ouverte tout de suite) ou une **tâche** (rangée dans « Sans date »), ou être supprimée (avec Annuler). Ce qui est tapé dans la capture rapide est gardé tant que ce n'est pas enregistré.
+
+Les idées sont dans une note Markdown `Inbox` (`Inbox pro` dans l'espace pro), lisible dans Obsidian :
+
+```markdown
+inbox::
+
+- 2026-12-19 19:02 Appeler le garage pour les pneus
+- 2026-12-19 08:15 Idée d'article : les carnets de terrain
+  photos, croquis, une page par sortie
+- [ ] Réserver le train
+```
+
 ## Veille
 
 La vue **Veille** garde les liens à lire ou regarder plus tard : colle un lien d'article, de vidéo ou de podcast dans le champ (ou n'importe où sur la page avec Ctrl V, ou dans la carte Veille de l'accueil), il est enregistré tout de suite. Sur Android, avec la PWA installée, partage un lien vers « Notes » depuis n'importe quelle app.

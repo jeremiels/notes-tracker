@@ -83,9 +83,9 @@ objectif:: 100
 
 La vue **Sport** montre pour chaque suivi le total du jour face à l'objectif, un graphique sur 30 jours, les totaux 7 et 30 jours, et un formulaire d'ajout rapide (valeur, commentaire, date). Les entrées d'un même jour s'additionnent ; la virgule décimale est acceptée (`5,2`). Le bouton « Nouveau suivi » crée la note.
 
-### Objectifs de distance
+### Accueil : vélo, pas et objectif
 
-Sur l'accueil, la carte **Objectifs** fixe des kilomètres par mois et par an (tous les suivis en `km` comptent, imports .fit compris). Chaque jauge montre la part faite, un repère indique où un rythme régulier te placerait aujourd'hui, avec l'avance ou le retard et les km par jour qu'il reste à faire. Les objectifs sont gardés dans `.notes-tracker.json` du dossier de notes (ou dans le navigateur), donc partagés entre appareils quand le dossier l'est.
+Le grand bloc de l'accueil montre les km de la semaine (les suivis en `km` dont le nom évoque le vélo : Vélo, VTT, Gravel, Cyclisme… ; à défaut, tous les suivis en km), une fine barre vers l'objectif du **mois** ou de l'**année** (bascule Mois/Année, un clic sur les chiffres change l'objectif), puis les pas du jour avec les 7 derniers jours. Les objectifs sont gardés dans `.notes-tracker.json` du dossier de notes (ou dans le navigateur).
 
 ### Activités Suunto (fichiers FIT)
 

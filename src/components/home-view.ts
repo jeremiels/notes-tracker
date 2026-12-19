@@ -5,7 +5,7 @@ import { icon } from '../ui/icon';
 import { title, type NoteMeta } from '../storage/types';
 import { isoDay, type Task } from '../tasks/parse';
 import type { Tracker } from '../sport/tracker';
-import { distanceSummary, distanceTrackers, goalProgress, heatmap, periods, relativeTime, totalsByDay, type GoalProgress } from '../home/stats';
+import { bikeTrackers, distanceSummary, heatmap, homeDistance, relativeTime, stepsSummary, totalsByDay } from '../home/stats';
 
 /** Distance goals in km; stored in the notes folder's settings file, so every device shares them. */
 export interface Goals {
@@ -53,11 +53,14 @@ export class HomeView extends LitElement {
     hoverWeek: { state: true },
     hoverDay: { state: true },
     goals: { attribute: false },
-    editGoals: { state: true },
+    editGoal: { state: true },
+    period: { state: true },
   };
   declare goals: Goals;
-  /** Whether the goals card shows its form. */
-  declare editGoals: boolean;
+  /** Whether the goal bar shows its input. */
+  declare editGoal: boolean;
+  /** Which goal the distance block shows. */
+  declare period: 'month' | 'year';
   declare notes: NoteMeta[];
   declare tasks: Task[];
   declare trackers: Tracker[];
@@ -77,7 +80,8 @@ export class HomeView extends LitElement {
     this.noteIcon = () => icon('file');
     this.excerpt = () => '';
     this.goals = {};
-    this.editGoals = false;
+    this.editGoal = false;
+    this.period = localStorage.getItem('nt.goalPeriod') === 'year' ? 'year' : 'month';
   }
 
   private emit(name: string, detail?: unknown) {
@@ -147,14 +151,77 @@ export class HomeView extends LitElement {
       </div>`;
   }
 
-  private renderDistance(km: ReturnType<typeof distanceSummary> | undefined) {
+  private setPeriod(period: 'month' | 'year') {
+    this.period = period;
+    this.editGoal = false;
+    localStorage.setItem('nt.goalPeriod', period);
+  }
+
+  private saveGoal(e: Event) {
+    e.preventDefault();
+    const raw = String(new FormData(e.target as HTMLFormElement).get('goal') ?? '').replace(',', '.');
+    const n = Number(raw);
+    this.editGoal = false;
+    this.emit('set-goals', { ...this.goals, [this.period]: n > 0 ? n : undefined } satisfies Goals);
+  }
+
+  /** A thin bar toward the month's or the year's goal, switchable; click the figures to change the goal. */
+  private renderGoal(km: ReturnType<typeof distanceSummary>) {
+    const goal = this.goals[this.period];
+    const done = this.period === 'month' ? km.month : km.year;
+    const tab = (p: 'month' | 'year', label: string) =>
+      html`<button class=${this.period === p ? 'on' : ''} aria-pressed=${this.period === p} @click=${() => this.setPeriod(p)}>${label}</button>`;
+    return html`<div class="goal">
+      <div class="g-head">
+        <span class="seg" role="group" aria-label="Période de l'objectif">${tab('month', 'Mois')}${tab('year', 'Année')}</span>
+        ${this.editGoal
+          ? html`<form class="g-edit" @submit=${this.saveGoal}>
+              <input name="goal" inputmode="decimal" aria-label="Objectif en km" placeholder="km" .value=${goal ? String(goal) : ''} autofocus />
+              <button class="link">OK</button>
+            </form>`
+          : html`<button class="g-km" @click=${() => (this.editGoal = true)} title="Changer l'objectif">
+              <b>${fmt(done, 0)}</b>${goal ? ` / ${fmt(goal, 0)} km` : ' km · fixer un objectif'}
+            </button>`}
+      </div>
+      ${goal ? html`<div class="g-bar" role="progressbar" aria-valuenow=${Math.round((done / goal) * 100)} aria-valuemin="0" aria-valuemax="100">
+          <span style="width: ${Math.min(100, (done / goal) * 100)}%"></span></div>` : nothing}
+    </div>`;
+  }
+
+  /** Today's steps against the tracker's daily goal, with the last 7 days. */
+  private renderSteps(today: string) {
+    const st = stepsSummary(this.trackers, today);
+    if (!st) {
+      return html`<div class="steps none">
+        <p class="label">${icon('footprints')}Pas</p>
+        <p class="hint">Crée un suivi des pas dans <button class="link" @click=${() => this.emit('show-view', 'sport')}>Sport</button>, ou importe-les depuis Health Connect.</p>
+      </div>`;
+    }
+    const top = Math.max(st.goal ?? 0, ...st.days.map((d) => d.total), 1);
+    return html`<div class="steps">
+      <button class="st-main" @click=${() => this.emit('open-note', st.noteId)}>
+        <span class="label">${icon('footprints')}Pas · aujourd’hui</span>
+        <span class="st-big">${fmt(st.today, 0)}${st.goal ? html`<small> / ${fmt(st.goal, 0)}</small>` : nothing}</span>
+      </button>
+      ${st.goal ? html`<div class="g-bar st-bar"><span style="width: ${Math.min(100, (st.today / st.goal) * 100)}%"></span></div>` : nothing}
+      <div class="st-week" aria-label="7 derniers jours">
+        ${st.days.map((d) => html`<span class="st-day ${d.date === today ? 'now' : ''} ${st.goal && d.total >= st.goal ? 'hit' : ''}" title=${`${shortDay(d.date)} : ${fmt(d.total, 0)} pas`}>
+          <i style="height: ${Math.max(4, (d.total / top) * 100)}%"></i><small>${new Date(`${d.date}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'narrow' })}</small></span>`)}
+      </div>
+      <span class="st-avg">${fmt(st.average, 0)} pas/j en moyenne sur 7 jours</span>
+    </div>`;
+  }
+
+  private renderDistance(km: ReturnType<typeof distanceSummary> | undefined, today: string) {
+    const bike = bikeTrackers(this.trackers).length > 0;
     if (!km) {
       return html`
         <article class="card distance empty">
-          <p class="label">${icon('activity')}Distance</p>
+          <p class="label">${icon('activity')}Vélo</p>
           <p class="big muted">— <small>km</small></p>
-          <p class="hint">Branche ta montre : exporte un fichier .fit depuis Suunto (ou une autre app), ou crée un suivi en km. Tes kilomètres apparaîtront ici.</p>
+          <p class="hint">Exporte une sortie en .fit depuis Suunto, ou crée un suivi en km. Tes kilomètres apparaîtront ici.</p>
           <div><button class="btn primary" @click=${() => this.emit('show-view', 'sport')}>${icon('upload')}Importer une activité</button></div>
+          ${this.renderSteps(today)}
         </article>`;
     }
     const diff = km.week - km.lastWeekSoFar;
@@ -163,15 +230,15 @@ export class HomeView extends LitElement {
     return html`
       <article class="card distance">
         <div class="d-main">
-          <p class="label">${icon('activity')}Distance · cette semaine</p>
+          <p class="label">${icon('activity')}${bike ? 'Vélo' : 'Distance'} · cette semaine</p>
           <p class="big">${fmt(km.week)}<small>km</small></p>
           <p class="delta">
             ${km.week || km.lastWeekSoFar
               ? html`<span class="chip ${diff >= 0 ? 'up' : 'down'}">${icon(diff >= 0 ? 'trend-up' : 'trend-down')}${pct === undefined ? `+${fmt(diff)} km` : `${pct > 0 ? '+' : ''}${pct} %`}</span>
-                  <span class="muted">vs ${fmt(km.lastWeekSoFar)} km à ce stade la semaine dernière</span>`
+                  <span class="muted">vs ${fmt(km.lastWeekSoFar)} km la semaine dernière à ce stade</span>`
               : html`<span class="muted">Pas encore de sortie cette semaine.</span>`}
           </p>
-          ${km.bySport.length
+          ${km.bySport.length > 1
             ? html`<ul class="sports">${km.bySport.map((s, i) => html`
                 <li><button @click=${() => this.emit('open-note', s.noteId)}>
                   <span class="s-name"><i style="--o: ${100 - i * 22}%"></i>${title(s.name)}</span>
@@ -179,84 +246,11 @@ export class HomeView extends LitElement {
                   <b>${fmt(s.total)} km</b>
                 </button></li>`)}</ul>`
             : nothing}
+          ${this.renderGoal(km)}
         </div>
-        <div class="d-side">
-          ${this.renderWeeks(km.weeks)}
-          <dl class="totals">
-            <div><dt>Ce mois</dt><dd>${fmt(km.month, 0)}<small> km</small></dd></div>
-            <div><dt>${new Date().getFullYear()}</dt><dd>${fmt(km.year, 0)}<small> km</small></dd></div>
-            <div><dt>Série</dt><dd>${km.streak}<small> j</small></dd></div>
-          </dl>
-        </div>
+        <div class="d-side">${this.renderWeeks(km.weeks)}</div>
+        ${this.renderSteps(today)}
       </article>`;
-  }
-
-  /** Half-ring gauge: the arc fills to the goal share, a tick marks where a steady pace would be today. */
-  private gauge(p: GoalProgress) {
-    const fill = Math.min(p.ratio, 1) * 100;
-    const a = Math.PI * (1 - p.elapsed);
-    const [x1, y1, x2, y2] = [60 + 41 * Math.cos(a), 58 - 41 * Math.sin(a), 60 + 55 * Math.cos(a), 58 - 55 * Math.sin(a)];
-    const arc = 'M 12 58 A 48 48 0 0 1 108 58';
-    return html`<svg class="gauge" viewBox="0 0 120 66" aria-hidden="true">
-      ${svg`<path class="g-track" d=${arc} pathLength="100" />
-        <path class="g-fill ${p.ratio >= 1 ? 'reached' : ''}" d=${arc} pathLength="100" stroke-dasharray="${fill} 100" />
-        ${p.ratio < 1 ? svg`<line class="g-pace" x1=${x1} y1=${y1} x2=${x2} y2=${y2} />` : nothing}
-        <text class="g-pct" x="60" y="54">${fmt(Math.floor(p.ratio * 100), 0)}<tspan dx="1">%</tspan></text>`}
-    </svg>`;
-  }
-
-  private goalRow(name: string, p: GoalProgress) {
-    const status = p.ratio >= 1
-      ? html`<span class="chip up">${icon('check')}Atteint</span><span class="muted">+${fmt(p.done - p.goal)} km au-delà</span>`
-      : html`<span class="chip ${p.ahead >= 0 ? 'up' : 'down'}">${p.ahead >= 0 ? `${fmt(p.ahead)} km d’avance` : `${fmt(-p.ahead)} km de retard`}</span>
-          <span class="muted">${fmt(p.perDay)} km/j pour finir</span>`;
-    return html`<div class="goal" title=${`Au rythme actuel : ${fmt(p.projection, 0)} km`}>
-      ${this.gauge(p)}
-      <div class="g-text">
-        <span class="g-name">${name}</span>
-        <span class="g-km"><b>${fmt(p.done, p.done >= 100 ? 0 : 1)}</b> / ${fmt(p.goal, 0)} km</span>
-        <span class="g-status">${status}</span>
-      </div>
-    </div>`;
-  }
-
-  private saveGoals(e: Event) {
-    e.preventDefault();
-    const form = new FormData(e.target as HTMLFormElement);
-    const read = (k: string) => {
-      const n = Number(String(form.get(k) ?? '').replace(',', '.'));
-      return n > 0 ? n : undefined;
-    };
-    this.editGoals = false;
-    this.emit('set-goals', { month: read('month'), year: read('year') } satisfies Goals);
-  }
-
-  /** Monthly and yearly distance goals as gauges, with pace. */
-  private renderGoals(today: string) {
-    const { month, year } = this.goals;
-    const label = html`<p class="label">${icon('target')}Objectifs
-      ${month || year ? html`<button class="more link" @click=${() => (this.editGoals = !this.editGoals)}>${this.editGoals ? 'Annuler' : 'Modifier'}</button>` : nothing}</p>`;
-    if (this.editGoals || (!month && !year)) {
-      return html`<article class="card goals">
-        ${label}
-        <form class="g-form" @submit=${this.saveGoals}>
-          ${!month && !year ? html`<p class="hint">Fixe-toi des kilomètres à parcourir : une jauge suivra ton avance.</p>` : nothing}
-          <label><span>Par mois</span><input name="month" inputmode="decimal" placeholder="ex. 150" .value=${month ? String(month) : ''} /><small>km</small></label>
-          <label><span>Par an</span><input name="year" inputmode="decimal" placeholder="ex. 1500" .value=${year ? String(year) : ''} /><small>km</small></label>
-          <button class="btn primary" type="submit">Enregistrer</button>
-        </form>
-      </article>`;
-    }
-    const totals = totalsByDay(distanceTrackers(this.trackers));
-    const p = periods(today);
-    const monthName = cap(new Date(`${today}T12:00:00`).toLocaleDateString('fr-FR', { month: 'long' }));
-    return html`<article class="card goals">
-      ${label}
-      <div class="g-list">
-        ${month ? this.goalRow(monthName, goalProgress(totals, month, p.month.from, p.month.to, today)) : nothing}
-        ${year ? this.goalRow(today.slice(0, 4), goalProgress(totals, year, p.year.from, p.year.to, today)) : nothing}
-      </div>
-    </article>`;
   }
 
   private renderNoteStats() {
@@ -358,16 +352,15 @@ export class HomeView extends LitElement {
 
   render() {
     const today = isoDay();
-    const trackers = distanceTrackers(this.trackers);
+    const trackers = homeDistance(this.trackers);
     const km = trackers.length ? distanceSummary(trackers, today, WEEKS) : undefined;
     return html`
       ${this.renderHead(today, km)}
       <div class="grid">
-        ${this.renderDistance(km)}
-        ${this.renderGoals(today)}
+        ${this.renderDistance(km, today)}
+        ${this.renderNoteStats()}
         ${this.renderRecent()}
         ${this.renderTasks(today)}
-        ${this.renderNoteStats()}
         ${km ? this.renderHeatmap(trackers, today, km) : nothing}
       </div>`;
   }
@@ -389,8 +382,7 @@ export class HomeView extends LitElement {
     .stats { grid-column: span 2; }
     .recent { grid-column: span 4; }
     .tasks { grid-column: span 2; }
-    .heat { grid-column: span 4; }
-    .goals { grid-column: span 2; display: flex; flex-direction: column; }
+    .heat { grid-column: span 6; }
     .label { display: flex; align-items: center; gap: .45rem; margin: 0 0 .9rem; font-size: .75rem; font-weight: 600; letter-spacing: .02em; color: var(--muted); }
     .label .icon { width: 14px; height: 14px; }
     .label .more, .label .h-sum { margin-left: auto; font-weight: 500; letter-spacing: 0; }
@@ -426,37 +418,40 @@ export class HomeView extends LitElement {
     .hit { fill: transparent; }
     .axis, .legend { display: flex; justify-content: space-between; gap: .5rem; margin-top: .45rem; font-size: .72rem; color: var(--muted); }
     .read b { color: var(--text); font-weight: 600; }
-    .totals { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0; border-top: 1px solid var(--line); padding-top: .8rem; }
-    .totals div + div { padding-left: .9rem; border-left: 1px solid var(--line); }
-    .totals dt { font-size: .72rem; color: var(--muted); }
-    .totals dd { white-space: nowrap; margin: .15rem 0 0; font-size: 1.35rem; font-weight: 650; letter-spacing: -.02em; }
-    .totals small, .stat small { font-size: .75rem; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+    /* Goal bar (month / year) */
+    .goal { margin-top: 1.1rem; }
+    .g-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .45rem; }
+    .seg { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--hover); }
+    .seg button { height: 22px; padding: 0 .6rem; border: 0; border-radius: 5px; background: none; color: var(--muted); font: inherit; font-size: .75rem; font-weight: 550; cursor: pointer; }
+    .seg button.on { background: var(--bg-elev); color: var(--text); box-shadow: var(--shadow-sm); }
+    .g-km { border: 0; padding: 0; background: none; font: inherit; font-size: .8rem; color: var(--muted); cursor: pointer; white-space: nowrap; }
+    .g-km b { color: var(--text); font-weight: 650; }
+    .g-km:hover { color: var(--accent); }
+    .g-edit { display: flex; align-items: center; gap: .4rem; }
+    .g-edit input { width: 5.5rem; height: 24px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-strong); font-size: .8rem; }
+    .link { border: 0; padding: 0; background: none; font: inherit; color: var(--accent); cursor: pointer; }
+    .g-bar { height: 6px; border-radius: 3px; background: var(--hover); overflow: hidden; }
+    .g-bar span { display: block; height: 100%; border-radius: 3px; background: var(--accent); transition: width 300ms var(--ease); }
 
-    /* Goals */
-    .label .link { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
-    .g-list { flex: 1; display: flex; flex-direction: column; justify-content: space-around; gap: 1rem; }
-    .goal { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: .9rem; }
-    .goal + .goal { padding-top: 1rem; border-top: 1px solid var(--line); }
-    .gauge { display: block; width: 100%; overflow: visible; }
-    .g-track, .g-fill { fill: none; stroke-width: 10; stroke-linecap: round; }
-    .g-track { stroke: var(--hover); }
-    .g-fill { stroke: var(--accent); transition: stroke-dasharray 400ms var(--ease); }
-    .g-fill.reached { stroke: var(--success); }
-    .g-pace { stroke: var(--text); stroke-width: 1.6; stroke-linecap: round; opacity: .55; }
-    .g-pct { text-anchor: middle; font: 700 21px var(--font); letter-spacing: -.04em; fill: var(--text); }
-    .g-pct tspan { font-size: 11px; font-weight: 600; fill: var(--muted); }
-    .g-text { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
-    .g-name { font-size: .72rem; font-weight: 600; color: var(--muted); }
-    .g-km { font-size: .85rem; color: var(--text-2); white-space: nowrap; }
-    .g-km b { font-size: 1.35rem; font-weight: 650; letter-spacing: -.02em; color: var(--text); }
-    .g-status { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .45rem; margin-top: .25rem; font-size: .75rem; }
-    .g-status .muted { color: var(--muted); }
-    .g-form { display: flex; flex-direction: column; gap: .6rem; }
-    .g-form label { display: grid; grid-template-columns: 5rem minmax(0, 1fr) auto; align-items: center; gap: .5rem; font-size: .85rem; color: var(--text-2); }
-    .g-form input { min-width: 0; height: 32px; padding: 0 10px; border: 0; border-radius: var(--radius); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-strong); }
-    .g-form input:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 0; }
-    .g-form small { color: var(--muted); }
-    .g-form .btn { align-self: flex-start; margin-top: .2rem; }
+    /* Steps, at the bottom of the same block */
+    .steps { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-areas: 'main week' 'bar week' 'avg week'; align-items: center; gap: .35rem 2rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+    .steps.none { display: block; }
+    .steps.none .label { margin-bottom: .4rem; }
+    .st-main { grid-area: main; display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+    .st-main .label { margin: 0 0 .2rem; }
+    .st-big { font-size: 1.9rem; font-weight: 700; letter-spacing: -.035em; line-height: 1; }
+    .st-big small { font-size: .9rem; font-weight: 550; letter-spacing: 0; color: var(--muted); }
+    .st-bar { grid-area: bar; margin-top: .3rem; }
+    .st-avg { grid-area: avg; font-size: .75rem; color: var(--muted); }
+    .st-week { grid-area: week; display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; height: 72px; }
+    .st-day { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; min-width: 0; }
+    .st-day i { display: block; width: 100%; max-width: 22px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 28%, transparent); }
+    .st-day.hit i { background: color-mix(in srgb, var(--accent) 55%, transparent); }
+    .st-day.now i { background: var(--accent); }
+    .st-day small { font-size: .65rem; color: var(--muted); text-transform: uppercase; }
+    .distance.empty .steps { margin-top: .5rem; }
+
+    .stat small { font-size: .75rem; font-weight: 500; color: var(--muted); letter-spacing: 0; }
 
     /* Note stats */
     .stats { display: flex; flex-direction: column; }
@@ -514,6 +509,8 @@ export class HomeView extends LitElement {
       .grid { grid-template-columns: minmax(0, 1fr); }
       .card { grid-column: auto; }
       .distance { grid-template-columns: minmax(0, 1fr); }
+      .steps { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'main' 'bar' 'week' 'avg'; }
+      .st-week { margin-top: .5rem; }
       .heat svg.wide { display: none; }
       .heat svg.narrow { display: block; }
       .label .h-sum { display: none; }

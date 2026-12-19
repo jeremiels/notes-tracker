@@ -48,9 +48,15 @@ export class SportView extends LitElement {
 
   private async importFiles(e: Event) {
     const input = e.target as HTMLInputElement;
+    await this.importFileList([...(input.files ?? [])]);
+    input.value = '';
+  }
+
+  /** Adds activities from FIT files to the import list (file picker or share target). */
+  async importFileList(files: File[]) {
     this.importError = '';
     const added: Pending[] = [];
-    for (const file of input.files ?? []) {
+    for (const file of files) {
       try {
         for (const activity of parseFit(await file.arrayBuffer())) {
           added.push({ id: crypto.randomUUID(), activity, ...this.guess(activity) });
@@ -60,7 +66,6 @@ export class SportView extends LitElement {
       }
     }
     this.pending = [...this.pending, ...added];
-    input.value = '';
   }
 
   private setPendingTracker(p: Pending, trackerId: string) {

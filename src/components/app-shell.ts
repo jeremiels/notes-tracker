@@ -11,6 +11,8 @@ import { TaskIndex } from '../tasks/task-index';
 import './note-editor';
 import './task-list';
 import './sport-view';
+import type { SportView } from './sport-view';
+import { takeSharedFiles } from '../sport/shared-files';
 import type { TaskView } from './task-list';
 import { addEntry, newTracker, type Entry, type Tracker } from '../sport/tracker';
 
@@ -85,7 +87,7 @@ export class AppShell extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     addEventListener('beforeunload', this.onUnload);
-    void this.openStore();
+    void this.openStore().then(() => this.importShared());
   }
 
   disconnectedCallback() {
@@ -150,6 +152,17 @@ export class AppShell extends LitElement {
       this.store = new LocalStore();
     }
     await this.refresh();
+  }
+
+  /** Opened from the Android share sheet with .fit files: show them in the Sport view. */
+  private async importShared() {
+    if (!new URLSearchParams(location.search).has('shared')) return;
+    history.replaceState(null, '', location.pathname);
+    const files = await this.run(takeSharedFiles);
+    if (!files?.length) return;
+    await this.showView('sport');
+    await this.updateComplete;
+    await this.shadowRoot!.querySelector<SportView>('sport-view')?.importFileList(files);
   }
 
   private async pickFolder() {

@@ -53,6 +53,17 @@ Une tâche est une case à cocher Markdown dans n'importe quelle note (compatibl
 - Date : `@AAAA-MM-JJ` ou `📅 AAAA-MM-JJ`, heure `HH:MM` optionnelle. Tags : `#tag`.
 - Vues **Aujourd'hui** (en retard + du jour), **À venir**, **Sans date**. Cocher dans une vue modifie le fichier `.md`.
 
+### Tâches récurrentes et rappels
+
+```md
+- [ ] Sortir les poubelles 🔁 tous les lundis @2026-12-21 ⏰ 20:00
+- [ ] Yoga 🔁 every day 📅 2026-12-19 08:00
+```
+
+- `🔁` suivi d'une règle en français ou dans l'anglais du plugin Obsidian Tasks : `tous les jours`, `tous les 3 jours`, `chaque semaine`, `tous les lundis`, `lundi et jeudi`, `en semaine`, `tous les 2 mois`, `chaque année` (ou `every day`, `every week on Monday`…). Le menu `/` propose « Tâche récurrente ».
+- Cocher une tâche récurrente (dans une vue ou dans la note) ajoute `✅ date` et crée au-dessus la prochaine occurrence. La prochaine date suit la règle à partir de la date de la tâche, sans jamais tomber dans le passé.
+- **Rappels** (Réglages, désactivés par défaut) : une notification à l'heure de la tâche, ou quelques minutes avant, ou à l'heure d'un `⏰ HH:MM` (`⏰ AAAA-MM-JJ HH:MM` pour un autre jour). Tout se passe sur l'appareil, sans serveur : l'app doit être ouverte, même en arrière-plan. Un clic sur la notification ouvre la note.
+
 ## Google Agenda
 
 Si l'option est activée dans Réglages, les tâches datées sont copiées dans un agenda dédié **Tâches (Notes)**, créé par l'app (scope `calendar.app.created` : l'app ne voit pas tes autres agendas). Tâche avec heure : évènement de 30 min ; sans heure : journée entière ; tâche cochée : préfixe ✓. Modifier le texte d'une tâche remplace l'évènement. La synchro se fait au démarrage, quelques secondes après une modification, ou via le bouton en bas de la barre latérale. L'id de l'agenda est gardé dans `.notes-tracker.json` dans le dossier de notes, pour que PC et mobile utilisent le même.

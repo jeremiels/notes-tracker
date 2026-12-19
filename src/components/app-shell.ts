@@ -6,7 +6,8 @@ import { DriveStore } from '../storage/drive-store';
 import { LocalStore } from '../storage/local-store';
 import { title, type NoteMeta, type NoteStore } from '../storage/types';
 import { CalendarSync } from '../calendar/calendar-sync';
-import { isoDay, setDone, type Task } from '../tasks/parse';
+import { completeTask, isoDay, recurAfterEdit, type Task } from '../tasks/parse';
+import { Reminders } from '../tasks/reminders';
 import { TaskIndex } from '../tasks/task-index';
 import './note-editor';
 import './task-list';
@@ -93,6 +94,8 @@ export class AppShell extends LitElement {
   private calendar = new CalendarSync(this.auth.getToken);
   private syncTimer?: number;
   private indexReady = false;
+  private reminders = new Reminders();
+  private reminderTimer?: number;
 
   constructor() {
     super();
@@ -117,7 +120,44 @@ export class AppShell extends LitElement {
     addEventListener('beforeunload', this.onUnload);
     addEventListener('pointerdown', this.closePopovers);
     addEventListener('keydown', this.onKey);
-    void this.openStore().then(() => this.importShared());
+    navigator.serviceWorker?.addEventListener('message', this.onWorkerMessage);
+    // Reminders are planned 24 h ahead: re-plan every hour.
+    this.reminderTimer = window.setInterval(() => this.scheduleReminders(), 3600e3);
+    void this.openStore().then(() => this.importShared()).then(() => this.openFromUrl());
+  }
+
+  /** A click on a reminder notification opens its note (see share-target-sw.js). */
+  private onWorkerMessage = (e: MessageEvent) => {
+    if (e.data?.type === 'open-note') void this.openById(e.data.noteId);
+  };
+
+  /** Opened from a reminder while the app was closed: `/?note=<id>`. */
+  private async openFromUrl() {
+    const id = new URLSearchParams(location.search).get('note');
+    if (!id) return;
+    history.replaceState(null, '', location.pathname);
+    await this.openById(id);
+  }
+
+  private scheduleReminders() {
+    if (settings.reminders) this.reminders.schedule(this.index.all, settings.reminderLead);
+    else this.reminders.clear();
+  }
+
+  private async setReminders(on: boolean) {
+    if (on && !(await Reminders.ask())) {
+      this.error = 'Les notifications sont bloquées pour cette app : autorise-les dans les réglages du navigateur.';
+      on = false;
+    }
+    settings.reminders = on;
+    this.scheduleReminders();
+    this.requestUpdate();
+  }
+
+  private setLead(minutes: number) {
+    settings.reminderLead = minutes;
+    this.scheduleReminders();
+    this.requestUpdate();
   }
 
   disconnectedCallback() {
@@ -125,6 +165,9 @@ export class AppShell extends LitElement {
     removeEventListener('beforeunload', this.onUnload);
     removeEventListener('pointerdown', this.closePopovers);
     removeEventListener('keydown', this.onKey);
+    navigator.serviceWorker?.removeEventListener('message', this.onWorkerMessage);
+    clearInterval(this.reminderTimer);
+    this.reminders.clear();
   }
 
   private onUnload = (e: BeforeUnloadEvent) => {
@@ -257,6 +300,7 @@ export class AppShell extends LitElement {
   private syncIndex() {
     this.tasks = this.index.all;
     this.trackers = this.index.trackers.sort((a, b) => a.noteName.localeCompare(b.noteName));
+    this.scheduleReminders();
   }
 
   private async addEntry(e: CustomEvent<{ tracker: Tracker; entry: Entry }>) {
@@ -305,13 +349,13 @@ export class AppShell extends LitElement {
     const note = this.notes.find((n) => n.id === task.noteId);
     if (!note) return;
     if (this.current?.id === note.id) {
-      this.content = setDone(this.content, task.line, done);
+      this.content = completeTask(this.content, task.line, done);
       this.draft = { id: note.id, content: this.content };
       await this.flush();
       return;
     }
     const meta = await this.run(async () => {
-      const md = setDone(await this.store.read(note.id), task.line, done);
+      const md = completeTask(await this.store.read(note.id), task.line, done);
       const meta = await this.store.write(note.id, md);
       this.index.set(meta, md);
       return meta;
@@ -399,9 +443,10 @@ export class AppShell extends LitElement {
   }
 
   private onChange(e: CustomEvent<string>) {
-    if (!this.current) return;
-    this.content = e.detail;
-    this.draft = { id: this.current.id, content: e.detail };
+    // Native `change` events (a task checkbox in the editor) bubble here too: only the editor's carry Markdown.
+    if (!this.current || typeof e.detail !== 'string') return;
+    this.content = recurAfterEdit(this.content, e.detail) ?? e.detail;
+    this.draft = { id: this.current.id, content: this.content };
     this.save = 'pending';
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => void this.flush(), SAVE_DELAY);
@@ -526,6 +571,21 @@ export class AppShell extends LitElement {
             : 'Nécessite un Client ID Google (voir README).', !google)}
         </div>
         <p class="hint">Changer de stockage ne déplace pas les notes existantes.</p>
+        <h2 class="section-label">Rappels</h2>
+        <div class="card">
+          <label class="option ${Reminders.supported ? '' : 'disabled'}">
+            <input type="checkbox" .checked=${settings.reminders && Reminders.granted} ?disabled=${!Reminders.supported}
+              @change=${(e: Event) => this.setReminders((e.target as HTMLInputElement).checked)} />
+            <span><b>Notifications pour les tâches à heure fixe</b><small>Sur cet appareil, sans compte. L'app doit être ouverte, même en arrière-plan.</small></span>
+          </label>
+          ${settings.reminders && Reminders.granted
+            ? html`<p class="sub">Rappel
+                <select @change=${(e: Event) => this.setLead(Number((e.target as HTMLSelectElement).value))}>
+                  ${[0, 5, 10, 15, 30, 60].map((m) => html`<option value=${m} ?selected=${settings.reminderLead === m}>${m ? `${m} min avant` : "à l'heure"}</option>`)}
+                </select>
+                · ou <code>⏰ 08:30</code> sur une tâche</p>`
+            : nothing}
+        </div>
         <h2 class="section-label">Google Agenda</h2>
         <div class="card">
           <label class="option ${google ? '' : 'disabled'}">

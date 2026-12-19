@@ -7,6 +7,7 @@ import {
   House, ArrowUpRight, Flame, TrendingUp, TrendingDown, Upload, Link, Repeat, Bell, Footprints, Hash, Moon, Monitor, Ticket,
   Bookmark, BookmarkCheck, ExternalLink, Play, RotateCw, Undo2, Briefcase, ChevronLeft,
   Folder, FolderOpen, FolderPlus, FolderInput, Pencil, Download, ArchiveRestore,
+  Zap, CalendarOff, FilePlus, ListTodo,
   type IconNode,
 } from 'lucide';
 
@@ -72,6 +73,10 @@ const ICONS = {
   'folder-plus': FolderPlus,
   'folder-move': FolderInput,
   pencil: Pencil,
+  zap: Zap,
+  'calendar-off': CalendarOff,
+  'file-plus': FilePlus,
+  'list-todo': ListTodo,
 } satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof ICONS;

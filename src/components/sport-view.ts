@@ -243,6 +243,7 @@ export class SportView extends LitElement {
           <input name="date" type="date" .value=${today} aria-label="Date" />
           <button>Ajouter</button>
         </form>
+        <button class="link doc" @click=${() => this.emit('open-note', t.noteId)}>Modifier le document brut</button>
       </article>
     `;
   }
@@ -314,6 +315,8 @@ export class SportView extends LitElement {
     select { padding: .4rem .5rem; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--bg-sunken); color: inherit; font: inherit; }
     form button:disabled { opacity: .5; cursor: default; }
     .error { color: var(--danger); }
+    .link.doc { align-self: flex-start; padding: 0; font-size: .82rem; color: var(--muted); }
+    .link.doc:hover { color: var(--accent); }
     .link { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; }
     form.new .link { background: none; box-shadow: none; color: var(--accent); }
     .sources { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: .4rem; }

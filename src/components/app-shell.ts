@@ -438,9 +438,9 @@ export class AppShell extends LitElement {
 
   /** What `[[` suggests: every note's title, with its folder when the storage has folders. */
   private get linkTargets(): LinkTarget[] {
-    if (this.linkCache?.notes !== this.notes) {
-      const targets = this.notes.map((n) => ({ title: title(n.name), folder: n.id.includes('/') ? n.id.slice(0, n.id.lastIndexOf('/')) : '' }));
-      this.linkCache = { notes: this.notes, targets };
+    if (this.linkCache?.notes !== this.proseNotes) {
+      const targets = this.proseNotes.map((n) => ({ title: title(n.name), folder: n.id.includes('/') ? n.id.slice(0, n.id.lastIndexOf('/')) : '' }));
+      this.linkCache = { notes: this.proseNotes, targets };
     }
     return this.linkCache.targets;
   }
@@ -668,7 +668,7 @@ export class AppShell extends LitElement {
     if (this.current) {
       actions.push({ id: 'delete', label: 'Supprimer la note', section: 'Actions', icon: 'trash', keywords: 'effacer', run: () => void this.removeNote() });
     }
-    const notes = this.notes.map((n): Command => ({
+    const notes = this.proseNotes.map((n): Command => ({
       id: `note:${n.id}`, label: title(n.name), section: 'Notes', target: n.id, ...this.noteGlyph(this.index.template(n.id)), run: () => void this.open(n),
     }));
     const tags = this.index.tagCounts.map((t): Command => ({
@@ -842,10 +842,26 @@ export class AppShell extends LitElement {
     await this.removeNote();
   }
 
+  private proseCache?: { notes: NoteMeta[]; trackers: Tracker[]; prose: NoteMeta[] };
+
+  /** Notes as lists show them: sport trackers live on the Sport page, not among the notes. */
+  private get proseNotes(): NoteMeta[] {
+    const c = this.proseCache;
+    if (c?.notes === this.notes && c.trackers === this.trackers) return c.prose;
+    const prose = this.notes.filter((n) => !this.index.isTracker(n.id));
+    this.proseCache = { notes: this.notes, trackers: this.trackers, prose };
+    return prose;
+  }
+
   /** The sidebar's notes: all of them, or those with the filtered tag. */
   private get visibleNotes(): NoteMeta[] {
     const f = this.tagFilter;
-    return f ? this.notes.filter((n) => hasTag(this.index.tags(n.id), f)) : this.notes;
+    return f ? this.proseNotes.filter((n) => hasTag(this.index.tags(n.id), f)) : this.proseNotes;
+  }
+
+  /** The open note is a sport tracker: edited as raw text, reached from the Sport page. */
+  private get editingTracker(): boolean {
+    return !!this.current && this.index.isTracker(this.current.id);
   }
 
   private renderSidebar() {
@@ -920,7 +936,9 @@ export class AppShell extends LitElement {
         <div class="topbar">
           ${menuBtn}
           <nav class="crumbs" aria-label="Fil d'Ariane">
-            <span class="muted">Notes</span><span class="sep">/</span><span class="crumb">${this.noteIcon(getTemplateId(this.content))}${title(this.current.name)}</span>
+            ${this.editingTracker
+              ? html`<button class="crumb-link" @click=${() => this.showView('sport')}>Sport</button><span class="sep">/</span><span class="crumb"><span class="glyph">${icon('activity')}</span>${title(this.current.name)}</span>`
+              : html`<span class="muted">Notes</span><span class="sep">/</span><span class="crumb">${this.noteIcon(getTemplateId(this.content))}${title(this.current.name)}</span>`}
           </nav>
           <span class="status ${this.save}" title=${save.label}>${icon(save.name)}<span>${save.label}</span></span>
           <div class="more">
@@ -949,6 +967,16 @@ export class AppShell extends LitElement {
           ${this.view === 'settings' ? this.renderSettings() : nothing}
         </div>`;
     }
+    if (this.current && this.editingTracker) {
+      return html`
+        <div class="page doc raw">
+          <input class="title" .value=${title(this.current.name)} @change=${this.rename} aria-label="Titre" placeholder="Sans titre" />
+          <p class="raw-hint">Document du suivi, en texte brut : <code>suivi::</code> (unité), <code>objectif::</code> (par jour), puis une ligne <code>- AAAA-MM-JJ valeur commentaire</code> par entrée.</p>
+          <textarea class="raw-text" spellcheck="false" aria-label="Contenu du suivi" .value=${this.content}
+            @input=${(e: InputEvent) => this.onChange(new CustomEvent('change', { detail: (e.target as HTMLTextAreaElement).value }))}></textarea>
+          <button class="btn" @click=${() => this.showView('sport')}>${icon('activity')}Retour au sport</button>
+        </div>`;
+    }
     if (this.current) {
       return html`
         <div class="page doc ${this.content.trim() ? '' : 'empty'}">
@@ -972,7 +1000,7 @@ export class AppShell extends LitElement {
     }
     if (this.view === 'home' || this.view === 'note') {
       return html`<div class="page home"><home-view
-        .notes=${this.notes}
+        .notes=${this.proseNotes}
         .tasks=${this.tasks}
         .trackers=${this.trackers}
         .words=${this.index.words}
@@ -1059,6 +1087,14 @@ export class AppShell extends LitElement {
     /* Content sits on a raised panel, as in Linear: the sidebar recedes into the canvas. */
     main { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 8px 8px 8px 0; background: var(--bg); border-radius: 12px; box-shadow: var(--shadow-panel); overflow: hidden; }
     .topbar { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; flex: none; box-shadow: 0 1px 0 var(--line); position: relative; z-index: 2; }
+    .crumb-link { border: 0; background: none; padding: 0; font: inherit; color: var(--muted); cursor: pointer; }
+    .crumb-link:hover { color: var(--text); }
+    .raw-hint { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+    .raw-hint code { font-size: 12px; }
+    .raw-text { display: block; width: 100%; box-sizing: border-box; min-height: 50vh; field-sizing: content; padding: 12px 14px; margin-bottom: 16px;
+      border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--bg-sunken); color: inherit;
+      font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; resize: vertical; tab-size: 2; }
+    .raw-text:focus { outline: none; border-color: var(--accent); }
     .crumbs { display: flex; flex-direction: row; align-items: center; gap: 6px; flex: 1; min-width: 0; font-size: 13px; }
     .crumb { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .sep { color: var(--muted); opacity: .6; }

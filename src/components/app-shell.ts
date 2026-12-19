@@ -15,6 +15,8 @@ import type { SportView } from './sport-view';
 import { takeSharedFiles } from '../sport/shared-files';
 import type { TaskView } from './task-list';
 import { addEntry, newTracker, type Entry, type Tracker } from '../sport/tracker';
+import { icon, type IconName } from '../ui/icon';
+import { base } from '../ui/base';
 
 type View = TaskView | 'sport' | 'settings';
 
@@ -28,6 +30,8 @@ interface Blocker {
 type SaveState = 'saved' | 'pending' | 'saving' | 'error';
 const SAVE_DELAY = 800;
 const SYNC_DELAY = 5000;
+const TOAST_DELAY = 8000;
+const VIEW_LABELS: Record<View, string> = { today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', sport: 'Sport', settings: 'Réglages' };
 
 export class AppShell extends LitElement {
   static properties = {
@@ -44,7 +48,14 @@ export class AppShell extends LitElement {
     syncState: { state: true },
     menu: { state: true },
     blocker: { state: true },
+    notesOpen: { state: true },
+    more: { state: true },
   };
+  /** Whether the sidebar's Notes section is expanded. */
+  declare notesOpen: boolean;
+  /** Whether the note's ⋯ menu is open. */
+  declare more: boolean;
+  private toastTimer?: number;
   declare blocker?: Blocker;
   /** Mobile only: whether the sidebar is shown instead of the main pane. */
   declare menu: boolean;
@@ -82,6 +93,8 @@ export class AppShell extends LitElement {
     this.trackers = [];
     this.syncState = '';
     this.menu = false;
+    this.notesOpen = true;
+    this.more = false;
   }
 
   connectedCallback() {
@@ -93,6 +106,7 @@ export class AppShell extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     removeEventListener('beforeunload', this.onUnload);
+    removeEventListener('pointerdown', this.closeMore);
   }
 
   private onUnload = (e: BeforeUnloadEvent) => {
@@ -382,29 +396,33 @@ export class AppShell extends LitElement {
       </label>`;
     return html`
       <section class="settings">
-        <h1>Réglages</h1>
-        <h2>Stockage des notes</h2>
-        ${option('browser', 'Ce navigateur', 'Aucun compte, hors ligne. Les notes restent sur cet appareil.')}
-        ${option('folder', 'Un dossier sur cet ordinateur', FolderStore.supported
-          ? 'De vrais fichiers .md (un coffre Obsidian par exemple). Aucun cloud.'
-          : 'Disponible dans Chrome ou Edge sur ordinateur.', !FolderStore.supported)}
-        ${mode === 'folder' && this.store instanceof FolderStore
-          ? html`<p class="sub">${this.store.label} · <button class="link" @click=${this.pickFolder}>Changer de dossier</button></p>`
-          : nothing}
-        ${option('drive', 'Google Drive', google
-          ? 'Fichiers .md dans un dossier Drive, accessibles depuis le PC et le mobile.'
-          : 'Nécessite un Client ID Google (voir README).', !google)}
-        <p class="muted">Changer de stockage ne déplace pas les notes existantes.</p>
-        <h2>Google Agenda</h2>
-        <label class="option ${google ? '' : 'disabled'}">
-          <input type="checkbox" .checked=${settings.calendar} ?disabled=${!google} @change=${(e: Event) => this.setCalendar((e.target as HTMLInputElement).checked)} />
-          <span><b>Copier les tâches datées dans Google Agenda</b><small>Dans un agenda dédié « Tâches (Notes) ». Désactivé par défaut.</small></span>
-        </label>
-        ${this.auth.needed && google
-          ? html`<p class="sub">${this.signedIn
-              ? html`Compte Google connecté · <button class="link" @click=${this.signOut}>Se déconnecter</button>`
-              : html`Non connecté · <button class="link" @click=${() => this.openStore(true)}>Se connecter</button>`}</p>`
-          : nothing}
+        <h1 class="page-title">Réglages</h1>
+        <h2 class="section-label">Stockage des notes</h2>
+        <div class="card">
+          ${option('browser', 'Ce navigateur', 'Aucun compte, hors ligne. Les notes restent sur cet appareil.')}
+          ${option('folder', 'Un dossier sur cet ordinateur', FolderStore.supported
+            ? 'De vrais fichiers .md (un coffre Obsidian par exemple). Aucun cloud.'
+            : 'Disponible dans Chrome ou Edge sur ordinateur.', !FolderStore.supported)}
+          ${mode === 'folder' && this.store instanceof FolderStore
+            ? html`<p class="sub">${this.store.label} · <button class="link" @click=${this.pickFolder}>Changer de dossier</button></p>`
+            : nothing}
+          ${option('drive', 'Google Drive', google
+            ? 'Fichiers .md dans un dossier Drive, accessibles depuis le PC et le mobile.'
+            : 'Nécessite un Client ID Google (voir README).', !google)}
+        </div>
+        <p class="hint">Changer de stockage ne déplace pas les notes existantes.</p>
+        <h2 class="section-label">Google Agenda</h2>
+        <div class="card">
+          <label class="option ${google ? '' : 'disabled'}">
+            <input type="checkbox" .checked=${settings.calendar} ?disabled=${!google} @change=${(e: Event) => this.setCalendar((e.target as HTMLInputElement).checked)} />
+            <span><b>Copier les tâches datées dans Google Agenda</b><small>Dans un agenda dédié « Tâches (Notes) ». Désactivé par défaut.</small></span>
+          </label>
+          ${this.auth.needed && google
+            ? html`<p class="sub">${this.signedIn
+                ? html`Compte Google connecté · <button class="link" @click=${this.signOut}>Se déconnecter</button>`
+                : html`Non connecté · <button class="link" @click=${() => this.openStore(true)}>Se connecter</button>`}</p>`
+            : nothing}
+        </div>
       </section>
     `;
   }
@@ -414,107 +432,250 @@ export class AppShell extends LitElement {
     return f ? this.notes.filter((n) => n.name.toLowerCase().includes(f)) : this.notes;
   }
 
-  render() {
-    const saveLabel = { saved: 'Enregistré', pending: 'Modifié…', saving: 'Enregistrement…', error: 'Non enregistré' }[this.save];
+  updated(changed: Map<string, unknown>) {
+    if (changed.has('error') && this.error) {
+      clearTimeout(this.toastTimer);
+      this.toastTimer = window.setTimeout(() => (this.error = ''), TOAST_DELAY);
+    }
+  }
+
+  private closeMore = (e: Event) => {
+    if (e.composedPath().some((el) => el instanceof HTMLElement && el.classList.contains('more'))) return;
+    this.more = false;
+    removeEventListener('pointerdown', this.closeMore);
+  };
+
+  private toggleMore() {
+    this.more = !this.more;
+    if (this.more) addEventListener('pointerdown', this.closeMore);
+    else removeEventListener('pointerdown', this.closeMore);
+  }
+
+  private async deleteFromMenu() {
+    this.more = false;
+    removeEventListener('pointerdown', this.closeMore);
+    await this.removeNote();
+  }
+
+  private renderSidebar() {
+    const navItem = (v: View, name: IconName) => html`
+      <button class="item ${this.view === v && !this.current ? 'active' : ''}" @click=${() => this.showView(v)}>
+        ${icon(name)}<span class="label">${VIEW_LABELS[v]}</span>
+        ${this.count(v) ? html`<span class="count">${this.count(v)}</span>` : nothing}
+      </button>`;
     return html`
       <aside class=${this.menu ? '' : 'hidden-mobile'}>
         <header>
-          <strong>Notes</strong>
-          <button @click=${this.create} title="Nouvelle note" ?disabled=${!!this.blocker}>＋</button>
+          <span class="brand"><span class="logo">N</span>Notes</span>
+          <button class="icon-btn" @click=${this.create} title="Nouvelle note" aria-label="Nouvelle note" ?disabled=${!!this.blocker}>${icon('compose')}</button>
         </header>
+        <label class="search">
+          ${icon('search')}
+          <input
+            type="search"
+            placeholder="Rechercher"
+            .value=${this.filter}
+            @input=${(e: Event) => (this.filter = (e.target as HTMLInputElement).value)}
+          />
+        </label>
         <nav>
-          ${(['today', 'upcoming', 'inbox', 'sport'] as const).map(
-            (v) => html`<button class=${this.view === v ? 'active' : ''} @click=${() => this.showView(v)}>
-              ${{ today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', sport: 'Sport' }[v]}
-              <span class="count">${this.count(v) || ''}</span>
-            </button>`,
-          )}
+          ${navItem('today', 'sun')}
+          ${navItem('upcoming', 'calendar')}
+          ${navItem('inbox', 'inbox')}
+          ${navItem('sport', 'activity')}
         </nav>
-        <input
-          type="search"
-          placeholder="Rechercher…"
-          .value=${this.filter}
-          @input=${(e: Event) => (this.filter = (e.target as HTMLInputElement).value)}
-        />
-        <ul>
+        <div class="section">
+          <button class="section-head" @click=${() => (this.notesOpen = !this.notesOpen)} aria-expanded=${this.notesOpen}>
+            <span class="chev ${this.notesOpen ? 'open' : ''}">${icon('chevron')}</span>Notes
+          </button>
+          <button class="icon-btn small" @click=${this.create} title="Nouvelle note" aria-label="Nouvelle note" ?disabled=${!!this.blocker}>${icon('plus')}</button>
+        </div>
+        <ul ?hidden=${!this.notesOpen}>
           ${this.visible.map(
             (n) => html`<li>
-              <button class=${n.id === this.current?.id ? 'active' : ''} @click=${() => this.open(n)}>
-                ${title(n.name)}
+              <button class="item ${n.id === this.current?.id ? 'active' : ''}" @click=${() => this.open(n)}>
+                ${icon('file')}<span class="label">${title(n.name)}</span>
               </button>
             </li>`,
           )}
+          ${this.filter && !this.visible.length ? html`<li class="none">Aucune note</li>` : nothing}
         </ul>
         <footer>
-          <small>${this.blocker ? "Stockage non ouvert" : this.store.label}</small>
           ${this.signedIn && settings.calendar
-            ? html`<button class="link" @click=${() => this.syncCalendar()} title="Synchroniser maintenant">
-                ${this.syncState || 'Synchroniser l’agenda'}
+            ? html`<button class="item" @click=${() => this.syncCalendar()} title="Synchroniser maintenant">
+                ${icon('sync')}<span class="label">${this.syncState || 'Synchroniser l’agenda'}</span>
               </button>`
             : nothing}
-          <button class="link" @click=${() => this.showView('settings')}>Réglages</button>
+          <button class="item ${this.view === 'settings' && !this.current ? 'active' : ''}" @click=${() => this.showView('settings')}>
+            ${icon('settings')}<span class="label">Réglages</span>
+          </button>
+          <small class="store">${this.blocker ? 'Stockage non ouvert' : this.store.label}</small>
         </footer>
       </aside>
-      <main class=${this.menu ? 'hidden-mobile' : ''}>
-        ${this.error ? html`<p class="error" role="alert">${this.error}</p>` : nothing}
-        ${this.blocker
-          ? html`<div class="toolbar"><button class="back" @click=${() => (this.menu = true)}>‹ Menu</button></div>
-              <div class="blocker"><p>${this.blocker.text}</p><button class="primary" @click=${this.blocker.run}>${this.blocker.action}</button></div>
-              ${this.view === 'settings' ? this.renderSettings() : nothing}`
-          : this.current
-          ? html`
-              <div class="toolbar">
-                <button class="back" @click=${async () => { await this.flush(); this.menu = true; }}>‹ Menu</button>
-                <span class="status ${this.save}">${saveLabel}</span>
-                <button class="link danger" @click=${this.removeNote}>Supprimer</button>
-              </div>
-              <input class="title" .value=${title(this.current.name)} @change=${this.rename} aria-label="Titre" />
-              <note-editor .markdown=${this.content} @change=${this.onChange}></note-editor>
-            `
-          : html`
-              <div class="toolbar"><button class="back" @click=${() => (this.menu = true)}>‹ Menu</button></div>
-              ${this.view === 'settings'
-                ? this.renderSettings()
-                : this.view === 'sport'
-                ? html`<sport-view
-                    .trackers=${this.trackers}
-                    @add-entry=${this.addEntry}
-                    @new-tracker=${this.newTracker}
-                    @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
-                  ></sport-view>`
-                : html`<task-list
-                    .tasks=${this.tasks}
-                    .view=${this.view === 'note' ? 'today' : this.view}
-                    @toggle=${this.toggleTask}
-                    @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
-                  ></task-list>`}
-            `}
-      </main>
     `;
   }
 
-  static styles = css`
-    :host { display: grid; grid-template-columns: 260px 1fr; height: 100dvh; }
-    aside { display: flex; flex-direction: column; gap: .5rem; padding: .75rem; background: var(--sidebar); border-right: 1px solid var(--line); min-height: 0; }
-    header, footer, .toolbar { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
-    footer { flex-direction: column; align-items: flex-start; margin-top: auto; }
-    ul { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; }
-    nav { display: flex; flex-direction: column; }
-    nav button { display: flex; justify-content: space-between; }
-    nav button, li button { width: 100%; text-align: left; padding: .4rem .5rem; border-radius: 6px; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
-    nav button:hover, nav button.active, li button:hover, li button.active { background: var(--hover); }
-    .count { color: var(--muted); font-size: .8rem; }
-    input[type='search'] { padding: .4rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; font: inherit; }
-    header button { border: 0; background: none; font-size: 1.2rem; cursor: pointer; color: inherit; }
-    main { overflow: auto; padding: 1rem clamp(1rem, 5vw, 4rem); min-width: 0; }
-    .title { width: 100%; font-size: 1.8rem; font-weight: 700; border: 0; outline: 0; background: none; color: inherit; margin: .5rem 0 1rem; }
-    .status { font-size: .8rem; color: var(--muted); }
+  private renderTopbar() {
+    const menuBtn = html`<button class="icon-btn back" @click=${async () => { await this.flush(); this.menu = true; }} aria-label="Menu">${icon('panel')}</button>`;
+    if (this.current && !this.blocker) {
+      const save = {
+        saved: { name: 'cloud', label: 'Enregistré' },
+        pending: { name: 'cloud', label: 'Modifié' },
+        saving: { name: 'loader', label: 'Enregistrement…' },
+        error: { name: 'cloud-off', label: 'Non enregistré' },
+      }[this.save] as { name: IconName; label: string };
+      return html`
+        <div class="topbar">
+          ${menuBtn}
+          <nav class="crumbs" aria-label="Fil d'Ariane">
+            <span class="muted">Notes</span><span class="sep">/</span><span class="crumb">${title(this.current.name)}</span>
+          </nav>
+          <span class="status ${this.save}" title=${save.label}>${icon(save.name)}<span>${save.label}</span></span>
+          <div class="more">
+            <button class="icon-btn" @click=${this.toggleMore} aria-label="Plus d'actions" aria-expanded=${this.more}>${icon('more')}</button>
+            ${this.more
+              ? html`<div class="menu" role="menu">
+                  <button role="menuitem" class="danger" @click=${this.deleteFromMenu}>${icon('trash')}Supprimer la note</button>
+                </div>`
+              : nothing}
+          </div>
+        </div>`;
+    }
+    const v = this.view === 'note' ? 'today' : this.view;
+    return html`
+      <div class="topbar">
+        ${menuBtn}
+        <nav class="crumbs"><span class="crumb">${VIEW_LABELS[v]}</span></nav>
+      </div>`;
+  }
+
+  private renderMain() {
+    if (this.blocker) {
+      return html`
+        <div class="page">
+          <div class="blocker"><p>${this.blocker.text}</p><button class="btn primary" @click=${this.blocker.run}>${this.blocker.action}</button></div>
+          ${this.view === 'settings' ? this.renderSettings() : nothing}
+        </div>`;
+    }
+    if (this.current) {
+      return html`
+        <div class="page doc">
+          <input class="title" .value=${title(this.current.name)} @change=${this.rename} aria-label="Titre" placeholder="Sans titre" />
+          <note-editor .markdown=${this.content} @change=${this.onChange}></note-editor>
+        </div>`;
+    }
+    if (this.view === 'settings') return html`<div class="page">${this.renderSettings()}</div>`;
+    if (this.view === 'sport') {
+      return html`<div class="page wide"><sport-view
+        .trackers=${this.trackers}
+        @add-entry=${this.addEntry}
+        @new-tracker=${this.newTracker}
+        @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
+      ></sport-view></div>`;
+    }
+    return html`<div class="page wide"><task-list
+      .tasks=${this.tasks}
+      .view=${this.view === 'note' ? 'today' : this.view}
+      @toggle=${this.toggleTask}
+      @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
+    ></task-list></div>`;
+  }
+
+  render() {
+    return html`
+      ${this.renderSidebar()}
+      <main class=${this.menu ? 'hidden-mobile' : ''}>
+        ${this.renderTopbar()}
+        <div class="scroll">${this.renderMain()}</div>
+      </main>
+      ${this.error
+        ? html`<div class="toast" role="alert">
+            ${icon('alert')}<span>${this.error}</span>
+            <button class="icon-btn small" @click=${() => (this.error = '')} aria-label="Fermer">${icon('x')}</button>
+          </div>`
+        : nothing}
+    `;
+  }
+
+  static styles = [base, css`
+    :host { display: grid; grid-template-columns: 248px 1fr; height: 100dvh; }
+
+    /* Sidebar */
+    aside { display: flex; flex-direction: column; gap: 2px; padding: 8px; background: var(--sidebar); border-right: 1px solid var(--line); min-height: 0; color: var(--text-2); }
+    aside header { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 2px 0 6px; margin-bottom: 4px; }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text); }
+    .logo { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; }
+    .item { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius); background: none; color: inherit; text-align: left; cursor: pointer; transition: background var(--fast) var(--ease); }
+    .item .icon { color: var(--muted); }
+    .item:hover { background: var(--hover); }
+    .item.active { background: var(--active); color: var(--text); font-weight: 500; }
+    .item.active .icon { color: var(--text); }
+    .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .search { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: var(--radius); color: var(--muted); cursor: text; transition: background var(--fast) var(--ease); }
+    .search:hover, .search:focus-within { background: var(--hover); }
+    .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; padding: 0; color: var(--text); }
+    .search input::placeholder { color: var(--muted); }
+    nav { display: flex; flex-direction: column; gap: 1px; }
+    .section { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; padding-right: 2px; }
+    .section-head { display: flex; align-items: center; gap: 4px; height: 26px; padding: 0 6px 0 4px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); font-size: 12px; font-weight: 500; cursor: pointer; }
+    .section-head:hover { background: var(--hover); color: var(--text-2); }
+    .section .icon-btn { opacity: 0; }
+    .section:hover .icon-btn, .section .icon-btn:focus-visible { opacity: 1; }
+    .chev { display: inline-grid; transition: transform var(--fast) var(--ease); }
+    .chev .icon { width: 12px; height: 12px; }
+    .chev.open { transform: rotate(90deg); }
+    .icon-btn.small { width: 22px; height: 22px; }
+    .icon-btn.small .icon { width: 14px; height: 14px; }
+    ul { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+    ul[hidden] { display: none; }
+    .none { padding: 4px 8px; color: var(--muted); font-size: 13px; }
+    aside footer { display: flex; flex-direction: column; gap: 1px; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); }
+    .store { padding: 4px 8px 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Main */
+    main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+    .topbar { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; flex: none; }
+    .crumbs { display: flex; flex-direction: row; align-items: center; gap: 6px; flex: 1; min-width: 0; font-size: 13px; }
+    .crumb { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sep { color: var(--muted); opacity: .6; }
+    .status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+    .status .icon { width: 14px; height: 14px; }
+    .status.saving .icon { animation: spin 1s linear infinite; }
     .status.error { color: var(--danger); }
-    .link { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; padding: 0; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .more { position: relative; }
+    .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 200px; padding: 4px; background: var(--bg-elev); border-radius: 8px; box-shadow: var(--shadow-pop); animation: pop var(--fast) var(--ease); }
+    .menu button { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; cursor: pointer; text-align: left; }
+    .menu button:hover { background: var(--hover); }
     .danger { color: var(--danger); }
-    .muted, .empty { color: var(--muted); }
-    .error { color: var(--danger); background: var(--hover); padding: .5rem; border-radius: 6px; }
-    .back { display: none; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+    @keyframes pop { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+    .scroll { flex: 1; overflow: auto; }
+    .page { max-width: 720px; margin: 0 auto; padding: 0 clamp(16px, 5vw, 48px) 30vh; }
+    .page.wide { max-width: 880px; padding-bottom: 4rem; }
+    .doc { padding-top: 6vh; }
+    .title { width: 100%; font-size: 2.5rem; font-weight: 700; letter-spacing: -.025em; line-height: 1.2; border: 0; outline: 0; background: none; color: var(--text); padding: 0; margin: 0 0 .75rem; font-family: inherit; }
+    .title::placeholder { color: var(--muted); opacity: .6; }
+
+    /* Toast */
+    .toast { position: fixed; right: 16px; bottom: 16px; z-index: 30; display: flex; align-items: center; gap: 10px; max-width: min(420px, calc(100vw - 32px)); padding: 10px 8px 10px 12px; background: var(--bg-elev); border-radius: 8px; box-shadow: var(--shadow-pop); font-size: 13px; animation: pop var(--fast) var(--ease); }
+    .toast > .icon { color: var(--danger); }
+    .toast span { flex: 1; }
+
+    /* Blocker and settings */
+    .blocker { margin-top: 2rem; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-lg); }
+    .blocker p { margin-top: 0; }
+    .card { border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 4px 14px; }
+    .option { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; cursor: pointer; }
+    .option + .option, .sub + .option { border-top: 1px solid var(--line); }
+    .option input { margin-top: 3px; accent-color: var(--accent); }
+    .option span { display: flex; flex-direction: column; gap: 2px; }
+    .option b { font-weight: 500; }
+    .option small { color: var(--muted); font-size: 13px; }
+    .option.disabled { opacity: .55; cursor: default; }
+    .sub { margin: -4px 0 10px 24px; font-size: 13px; color: var(--text-2); }
+    .hint { color: var(--muted); font-size: 13px; margin: 8px 2px; }
+
     /* Editor content (note-editor renders in this shadow root) */
     /* ProseMirror base styles: TipTap injects them in <head>, which doesn't reach this shadow root. */
     .ProseMirror { position: relative; word-wrap: break-word; white-space: pre-wrap; white-space: break-spaces; font-variant-ligatures: none; }
@@ -523,38 +684,43 @@ export class AppShell extends LitElement {
     .ProseMirror-hideselection *::selection { background: transparent; }
     .ProseMirror-gapcursor { display: none; pointer-events: none; position: absolute; }
     img.ProseMirror-separator { display: inline !important; border: none !important; margin: 0 !important; width: 0 !important; height: 0 !important; }
-    .nt-editor .ProseMirror { outline: none; min-height: 60vh; line-height: 1.6; }
+    .nt-editor .ProseMirror { outline: none; min-height: 50vh; font-size: 16px; line-height: 1.65; }
+    .nt-editor p { margin: 2px 0; padding: 3px 0; }
+    .nt-editor h1, .nt-editor h2, .nt-editor h3 { letter-spacing: -.015em; line-height: 1.3; margin: 1.4em 0 .2em; }
+    .nt-editor h1 { font-size: 1.875em; }
+    .nt-editor h2 { font-size: 1.5em; }
+    .nt-editor h3 { font-size: 1.25em; }
+    .nt-editor a { color: inherit; text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 2px; }
+    .nt-editor hr { border: 0; border-top: 1px solid var(--line-strong); margin: 1.2em 0; }
     .nt-editor p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--muted); float: left; height: 0; pointer-events: none; }
-    .nt-editor ul[data-type='taskList'] { list-style: none; padding-left: .2rem; }
-    .nt-editor ul[data-type='taskList'] li { display: flex; gap: .5rem; align-items: flex-start; }
-    .nt-editor ul[data-type='taskList'] li > label { margin-top: .3rem; }
-    .nt-editor ul[data-type='taskList'] li p { margin: 0; }
+    .nt-editor ul, .nt-editor ol { padding-left: 1.6em; margin: 2px 0; }
+    .nt-editor li p { margin: 0; }
+    .nt-editor ul[data-type='taskList'] { list-style: none; padding-left: .1em; }
+    .nt-editor ul[data-type='taskList'] li { display: flex; gap: .55em; align-items: flex-start; padding: 2px 0; }
+    .nt-editor ul[data-type='taskList'] li > label { margin-top: .32em; }
+    .nt-editor ul[data-type='taskList'] input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
     .nt-editor ul[data-type='taskList'] li[data-checked='true'] > div { text-decoration: line-through; color: var(--muted); }
-    .nt-editor pre { background: var(--hover); padding: .75rem; border-radius: 6px; overflow: auto; }
-    .nt-editor code { font-family: ui-monospace, monospace; }
-    .nt-editor blockquote { border-left: 3px solid var(--line); margin-left: 0; padding-left: 1rem; color: var(--muted); }
-    .blocker { padding: 1rem; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 1rem; }
-    .blocker p { margin-top: 0; }
-    .primary { padding: .45rem .9rem; border: 0; border-radius: 6px; background: var(--accent); color: white; font: inherit; cursor: pointer; }
-    .settings h1 { font-size: 1.8rem; margin: .5rem 0 1rem; }
-    .settings h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 1.5rem 0 .5rem; }
-    .option { display: flex; gap: .6rem; align-items: flex-start; padding: .5rem 0; cursor: pointer; }
-    .option input { margin-top: .25rem; }
-    .option span { display: flex; flex-direction: column; }
-    .option small { color: var(--muted); }
-    .option.disabled { opacity: .55; cursor: default; }
-    .sub { margin: 0 0 .5rem 1.6rem; font-size: .9rem; }
-    header button:disabled { opacity: .4; cursor: default; }
-    .slash-menu { position: fixed; z-index: 10; width: 260px; max-height: 320px; overflow: auto; padding: .3rem; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px rgb(0 0 0 / .18); }
-    .slash-menu button { display: flex; justify-content: space-between; width: 100%; padding: .4rem .55rem; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    .nt-editor pre { background: var(--hover); padding: 14px 16px; border-radius: var(--radius); overflow: auto; font-size: 14px; }
+    .nt-editor code { font-family: var(--mono); font-size: .85em; background: var(--hover); color: var(--danger); padding: .15em .35em; border-radius: var(--radius-sm); }
+    .nt-editor pre code { background: none; color: inherit; padding: 0; font-size: inherit; }
+    .nt-editor blockquote { border-left: 3px solid var(--text); margin: 4px 0; padding: 0 0 0 14px; }
+
+    /* Slash menu */
+    .slash-menu { position: fixed; z-index: 10; width: 280px; max-height: 340px; overflow: auto; padding: 4px; background: var(--bg-elev); border-radius: 8px; box-shadow: var(--shadow-pop); font-size: 14px; animation: pop var(--fast) var(--ease); }
+    .slash-menu button { display: flex; justify-content: space-between; align-items: center; width: 100%; height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
     .slash-menu button.active, .slash-menu button:hover { background: var(--hover); }
-    .slash-menu small { color: var(--muted); font-family: ui-monospace, monospace; }
-    .slash-menu p { margin: .4rem .55rem; color: var(--muted); }
+    .slash-menu small { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+    .slash-menu p { margin: 6px 8px; color: var(--muted); }
+
     @media (max-width: 720px) {
       :host { grid-template-columns: 1fr; }
       .hidden-mobile { display: none; }
-      .back { display: inline; }
+      .status span { display: none; }
+      .title { font-size: 2rem; }
     }
-  `;
+    @media (min-width: 721px) {
+      .back { display: none; }
+    }
+  `];
 }
 customElements.define('app-shell', AppShell);

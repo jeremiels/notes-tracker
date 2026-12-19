@@ -6,7 +6,11 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       // Handles POST /share-target (receiving .fit files from the Suunto app on Android).
-      workbox: { importScripts: ['share-target-sw.js'] },
+      workbox: {
+        importScripts: ['share-target-sw.js'],
+        // Inter: only the Latin subsets are cached for offline use.
+        globPatterns: ['**/*.{js,css,html,svg}', '**/inter-latin-*.woff2'],
+      },
       manifest: {
         name: 'Notes',
         short_name: 'Notes',

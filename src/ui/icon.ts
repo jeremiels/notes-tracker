@@ -1,0 +1,50 @@
+import { html } from 'lit';
+import { unsafeSVG } from 'lit/directives/unsafe-svg.js';
+import {
+  Activity, CalendarDays, Check, ChevronRight, CircleAlert, Cloud, CloudOff, Ellipsis, FileText, Inbox, LoaderCircle,
+  PanelLeft, Plus, RefreshCw, Search, Settings, SquarePen, Sun, Trash2, X,
+  type IconNode,
+} from 'lucide';
+
+/** Lucide icons used by the app. Imported one by one so the bundle only holds these. */
+const ICONS = {
+  activity: Activity,
+  calendar: CalendarDays,
+  check: Check,
+  chevron: ChevronRight,
+  alert: CircleAlert,
+  cloud: Cloud,
+  'cloud-off': CloudOff,
+  more: Ellipsis,
+  file: FileText,
+  inbox: Inbox,
+  loader: LoaderCircle,
+  panel: PanelLeft,
+  plus: Plus,
+  sync: RefreshCw,
+  search: Search,
+  settings: Settings,
+  compose: SquarePen,
+  sun: Sun,
+  trash: Trash2,
+  x: X,
+} satisfies Record<string, IconNode>;
+
+export type IconName = keyof typeof ICONS;
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+const cache = new Map<IconName, string>();
+
+function markup(name: IconName): string {
+  let s = cache.get(name);
+  if (!s) {
+    const body = ICONS[name].map(([tag, attrs]) =>
+      `<${tag} ${Object.entries(attrs).map(([k, v]) => `${k}="${esc(String(v))}"`).join(' ')}/>`).join('');
+    s = `<svg class="icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+    cache.set(name, s);
+  }
+  return s;
+}
+
+/** An inline 16 px icon (size it with `.icon` CSS). */
+export const icon = (name: IconName) => html`${unsafeSVG(markup(name))}`;

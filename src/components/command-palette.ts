@@ -12,7 +12,24 @@ export interface Command {
   color?: string;
   hint?: string;
   keywords?: string;
+  /** The note the command opens, so a note found by title is not listed again among content matches. */
+  target?: string;
+  /** A second line: a passage of the note, with matched words marked as [start, end) ranges. */
+  detail?: { text: string; marks: [number, number][] };
   run: () => void;
+}
+
+/** Splits text into plain and marked parts. Exported for tests. */
+export function markParts(text: string, marks: [number, number][]): { text: string; mark: boolean }[] {
+  const parts: { text: string; mark: boolean }[] = [];
+  let at = 0;
+  for (const [s, e] of marks) {
+    if (s > at) parts.push({ text: text.slice(at, s), mark: false });
+    if (e > s) parts.push({ text: text.slice(s, e), mark: true });
+    at = Math.max(at, e);
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), mark: false });
+  return parts;
 }
 
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -38,11 +55,14 @@ export function filterCommands(commands: Command[], query: string, limit = 50): 
 
 /**
  * Linear-style command palette (Ctrl/⌘ K). Set `commands`, call `show()`.
+ * `search`, if set, adds results computed from the query (full-text matches), after the commands.
  * Runs the picked command and closes.
  */
 export class CommandPalette extends LitElement {
-  static properties = { commands: { attribute: false }, open: { state: true }, query: { state: true }, active: { state: true } };
+  static properties = { commands: { attribute: false }, search: { attribute: false }, open: { state: true }, query: { state: true }, active: { state: true } };
   declare commands: Command[];
+  declare search?: (query: string) => Command[];
+  private cache?: { query: string; commands: Command[]; search?: unknown; results: Command[] };
   declare open: boolean;
   declare query: string;
   declare active: number;
@@ -72,7 +92,14 @@ export class CommandPalette extends LitElement {
   }
 
   private get results() {
-    return filterCommands(this.commands, this.query);
+    const c = this.cache;
+    if (c && c.query === this.query && c.commands === this.commands && c.search === this.search) return c.results;
+    const found = filterCommands(this.commands, this.query);
+    const shown = new Set(found.map((r) => r.target).filter(Boolean));
+    const extra = this.query.trim().length > 1 ? (this.search?.(this.query) ?? []).filter((r) => !r.target || !shown.has(r.target)) : [];
+    const results = [...found, ...extra];
+    this.cache = { query: this.query, commands: this.commands, search: this.search, results };
+    return results;
   }
 
   private pick(c: Command | undefined) {
@@ -105,7 +132,7 @@ export class CommandPalette extends LitElement {
           <label class="search">
             ${icon('search')}
             <input
-              placeholder="Chercher une note, une tâche ou une action…"
+              placeholder="Chercher dans les notes, un #tag, une tâche ou une action…"
               .value=${this.query}
               @input=${(e: Event) => {
                 this.query = (e.target as HTMLInputElement).value;
@@ -126,12 +153,14 @@ export class CommandPalette extends LitElement {
               return html`${head}<li
                   role="option"
                   aria-selected=${i === this.active}
-                  class=${i === this.active ? 'active' : ''}
+                  class="${i === this.active ? 'active' : ''} ${c.detail ? 'two' : ''}"
                   @pointermove=${() => (this.active = i)}
                   @click=${() => this.pick(c)}
                 >
                   <span class="ic" style=${c.color ? `--ic: ${c.color}` : ''}>${icon(c.icon ?? 'file')}</span>
-                  <span class="label">${c.label}</span>
+                  ${c.detail
+                    ? html`<span class="text"><span class="label">${c.label}</span><span class="detail">${markParts(c.detail.text, c.detail.marks).map((p) => (p.mark ? html`<mark>${p.text}</mark>` : p.text))}</span></span>`
+                    : html`<span class="label">${c.label}</span>`}
                   ${c.hint ? html`<span class="hint">${c.hint}</span>` : ''}
                 </li>`;
             })}
@@ -157,6 +186,12 @@ export class CommandPalette extends LitElement {
     li.none { color: var(--muted); cursor: default; }
     .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .hint { font-size: 12px; color: var(--muted); }
+    li.two { height: auto; min-height: 38px; padding-block: 7px; align-items: flex-start; }
+    li.two .ic { padding-top: 1px; }
+    .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .detail { font-size: 12.5px; line-height: 1.45; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    mark { background: none; color: var(--accent); font-weight: 600; }
+    li.active .detail { color: var(--text-2); }
     @keyframes fade { from { opacity: 0; } }
     @keyframes pop { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
     @media (max-width: 720px) { .backdrop { padding-top: 8px; } .panel { max-height: 70vh; } }

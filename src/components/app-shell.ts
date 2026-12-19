@@ -27,6 +27,7 @@ import { TEMPLATES, previewBlocks, templateById, uniqueName, type Field, type Te
 import './note-properties';
 import { renameLinks, resolveLink } from '../notes/links';
 import type { LinkTarget } from '../editor/wiki-link';
+import { hasTag, tagKey } from '../notes/tags';
 
 type View = 'home' | TaskView | 'sport' | 'settings';
 
@@ -62,9 +63,17 @@ export class AppShell extends LitElement {
     more: { state: true },
     picker: { state: true },
     goals: { state: true },
+    tagFilter: { state: true },
+    tagsOpen: { state: true },
+    allTags: { state: true },
   };
   /** Distance goals, from the notes folder's settings file. */
   declare goals: Goals;
+  /** Tag the sidebar's note list is filtered on (a tag key, without `#`). */
+  declare tagFilter?: string;
+  /** Whether the sidebar's Tags section is expanded, and whether it shows every tag. */
+  declare tagsOpen: boolean;
+  declare allTags: boolean;
   /** Whether the page icon picker is open. */
   declare picker: boolean;
   /** Whether the sidebar's Notes section is expanded. */
@@ -113,6 +122,8 @@ export class AppShell extends LitElement {
     this.more = false;
     this.picker = false;
     this.goals = {};
+    this.tagsOpen = true;
+    this.allTags = false;
   }
 
   connectedCallback() {
@@ -418,6 +429,11 @@ export class AppShell extends LitElement {
     if (name) await this.create(TEMPLATES[0], name);
   }
 
+  /** Tags suggested after `#` in the editor, most used first. */
+  private get tagNames(): string[] {
+    return this.index.tagCounts.map((t) => t.tag);
+  }
+
   private linkCache?: { notes: NoteMeta[]; targets: LinkTarget[] };
 
   /** What `[[` suggests: every note's title, with its folder when the storage has folders. */
@@ -653,13 +669,60 @@ export class AppShell extends LitElement {
       actions.push({ id: 'delete', label: 'Supprimer la note', section: 'Actions', icon: 'trash', keywords: 'effacer', run: () => void this.removeNote() });
     }
     const notes = this.notes.map((n): Command => ({
-      id: `note:${n.id}`, label: title(n.name), section: 'Notes', ...this.noteGlyph(this.index.template(n.id)), run: () => void this.open(n),
+      id: `note:${n.id}`, label: title(n.name), section: 'Notes', target: n.id, ...this.noteGlyph(this.index.template(n.id)), run: () => void this.open(n),
+    }));
+    const tags = this.index.tagCounts.map((t): Command => ({
+      id: `tag:${t.key}`, label: `#${t.tag}`, section: 'Tags', icon: 'hash', hint: `${t.count} note${t.count > 1 ? 's' : ''}`,
+      keywords: 'tag etiquette filtrer', run: () => this.filterTag(t.key),
     }));
     const tasks = this.tasks.filter((t) => !t.done).map((t): Command => ({
       id: `task:${t.key}`, label: t.text, section: 'Tâches', icon: 'check', hint: title(t.noteName),
       keywords: `${t.tags.join(' ')} ${t.date ?? ''}`, run: () => void this.openById(t.noteId),
     }));
-    return [...actions, ...notes, ...tasks];
+    return [...actions, ...notes, ...tags, ...tasks];
+  }
+
+  /** Full-text matches for the palette: notes whose text holds every word of the query. */
+  private searchCommands = (query: string): Command[] =>
+    this.index.search(query).flatMap((h) => {
+      const note = this.notes.find((n) => n.id === h.id);
+      if (!note) return [];
+      return [{
+        id: `text:${h.id}`, label: h.title, section: 'Dans le contenu', target: h.id, ...this.noteGlyph(this.index.template(h.id)),
+        detail: h.snippet ? { text: h.snippet, marks: h.marks } : undefined, run: () => void this.open(note),
+      }];
+    });
+
+  /** Shows only the notes with this tag in the sidebar (again: shows every note). */
+  private filterTag(key: string | undefined, toggle = false) {
+    this.tagFilter = toggle && this.tagFilter === key ? undefined : key;
+    this.notesOpen = true;
+    if (this.tagFilter) this.menu = true;
+  }
+
+  private renderTags() {
+    const counts = this.index.tagCounts;
+    if (!counts.length) return nothing;
+    const MAX = 8;
+    const shown = this.allTags ? counts : counts.slice(0, MAX);
+    return html`
+      <div class="section">
+        <button class="section-head" @click=${() => (this.tagsOpen = !this.tagsOpen)} aria-expanded=${this.tagsOpen}>
+          <span class="chev ${this.tagsOpen ? 'open' : ''}">${icon('chevron')}</span>Tags
+        </button>
+      </div>
+      <ul class="tags" ?hidden=${!this.tagsOpen}>
+        ${shown.map((t) => html`<li>
+          <button class="item ${this.tagFilter === t.key ? 'active' : ''}" @click=${() => this.filterTag(t.key, true)} aria-pressed=${this.tagFilter === t.key}>
+            ${icon('hash')}<span class="label">${t.tag}</span><span class="count">${t.count}</span>
+          </button>
+        </li>`)}
+        ${counts.length > MAX
+          ? html`<li><button class="item more-tags" @click=${() => (this.allTags = !this.allTags)}>
+              <span class="label">${this.allTags ? 'Moins de tags' : `Tous les tags (${counts.length})`}</span>
+            </button></li>`
+          : nothing}
+      </ul>`;
   }
 
   private renderTabbar() {
@@ -779,6 +842,12 @@ export class AppShell extends LitElement {
     await this.removeNote();
   }
 
+  /** The sidebar's notes: all of them, or those with the filtered tag. */
+  private get visibleNotes(): NoteMeta[] {
+    const f = this.tagFilter;
+    return f ? this.notes.filter((n) => hasTag(this.index.tags(n.id), f)) : this.notes;
+  }
+
   private renderSidebar() {
     const navItem = (v: View, name: IconName) => html`
       <button class="item ${this.view === v && !this.current ? 'active' : ''}" @click=${() => this.showView(v)}>
@@ -801,21 +870,27 @@ export class AppShell extends LitElement {
           ${navItem('inbox', 'inbox')}
           ${navItem('sport', 'activity')}
         </nav>
+        ${this.renderTags()}
         <div class="section">
           <button class="section-head" @click=${() => (this.notesOpen = !this.notesOpen)} aria-expanded=${this.notesOpen}>
             <span class="chev ${this.notesOpen ? 'open' : ''}">${icon('chevron')}</span>Notes
           </button>
+          ${this.tagFilter
+            ? html`<button class="filter-chip" @click=${() => this.filterTag(undefined)} title="Retirer le filtre" aria-label=${`Retirer le filtre #${this.tagFilter}`}>
+                #${this.tagFilter}${icon('x')}
+              </button>`
+            : nothing}
           <button class="icon-btn small" @click=${() => this.create()} title="Nouvelle note" aria-label="Nouvelle note" ?disabled=${!!this.blocker}>${icon('plus')}</button>
         </div>
         <ul ?hidden=${!this.notesOpen}>
-          ${this.notes.map(
+          ${this.visibleNotes.map(
             (n) => html`<li>
               <button class="item ${n.id === this.current?.id ? 'active' : ''}" @click=${() => this.open(n)}>
                 ${this.noteIcon(this.index.template(n.id))}<span class="label">${title(n.name)}</span>
               </button>
             </li>`,
           )}
-          ${this.notes.length || this.blocker ? nothing : html`<li class="none">Aucune note</li>`}
+          ${this.visibleNotes.length || this.blocker ? nothing : html`<li class="none">${this.tagFilter ? 'Aucune note avec ce tag' : 'Aucune note'}</li>`}
         </ul>
         <footer>
           ${this.signedIn && settings.calendar
@@ -880,7 +955,7 @@ export class AppShell extends LitElement {
           ${this.renderPageHeader()}
           <input class="title" .value=${title(this.current.name)} @change=${this.rename} aria-label="Titre" placeholder="Sans titre" />
           <note-properties .fields=${this.fields} .values=${visibleProps(this.content)} @prop-change=${this.onProp}></note-properties>
-          <note-editor .markdown=${this.content} .links=${this.linkTargets} @change=${this.onChange} @open-link=${this.openLink}></note-editor>
+          <note-editor .markdown=${this.content} .links=${this.linkTargets} .tags=${this.tagNames} @change=${this.onChange} @open-link=${this.openLink} @open-tag=${(e: CustomEvent<string>) => this.filterTag(tagKey(e.detail))}></note-editor>
           ${this.content.trim() ? nothing : this.renderTemplates()}
           ${this.renderBacklinks()}
         </div>`;
@@ -933,7 +1008,7 @@ export class AppShell extends LitElement {
           </div>`
         : nothing}
       ${this.renderTabbar()}
-      <command-palette .commands=${this.commands}></command-palette>
+      <command-palette .commands=${this.commands} .search=${this.searchCommands}></command-palette>
     `;
   }
 
@@ -972,6 +1047,11 @@ export class AppShell extends LitElement {
     aside ul { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 1px; }
     aside ul[hidden] { display: none; }
     .none { padding: 4px 8px; color: var(--muted); font-size: 13px; }
+    aside ul.tags { flex: none; max-height: 40vh; }
+    .more-tags { color: var(--muted); font-size: 12.5px; padding-left: 32px; }
+    .filter-chip { display: inline-flex; align-items: center; gap: 3px; height: 22px; margin-left: 4px; margin-right: auto; padding: 0 5px 0 8px; border: 0; border-radius: 11px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 500; cursor: pointer; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .filter-chip .icon { width: 12px; height: 12px; flex: none; }
+    .filter-chip:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
     aside footer { display: flex; flex-direction: column; gap: 1px; margin-top: auto; padding-top: 8px; }
     .store { padding: 4px 8px 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -1056,6 +1136,8 @@ export class AppShell extends LitElement {
     .nt-editor .wikilink { color: var(--accent); font-weight: 500; border-radius: 3px; cursor: pointer; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 35%, transparent); text-underline-offset: 3px; }
     .nt-editor .wikilink:hover { background: var(--accent-softer); text-decoration-color: var(--accent); }
     .nt-editor .wikilink.missing { color: var(--muted); text-decoration-style: dashed; text-decoration-color: currentColor; }
+    .nt-editor .nt-tag { color: var(--accent); background: var(--accent-softer); border-radius: 4px; padding: 0 2px; cursor: pointer; }
+    .nt-editor .nt-tag:hover { background: var(--accent-soft); }
     .nt-editor .wikilink.ProseMirror-selectednode { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); }
 
     /* Toast */

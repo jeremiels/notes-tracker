@@ -5,6 +5,10 @@ import { title } from '../storage/types';
 import { isoDay } from '../tasks/parse';
 import { daily, type Entry, type Tracker } from '../sport/tracker';
 import { describe, parseFit, sportLabel, valueFor, type Activity } from '../sport/fit';
+import { preferredSource, readHealthConnect, stepSources, type StepSource } from '../sport/health-connect';
+
+/** A steps tracker: unit `pas` or `steps`. */
+export const isSteps = (t: Tracker) => /^\s*(pas|steps?)\s*$/i.test(t.unit);
 
 interface Pending {
   id: string;
@@ -22,9 +26,13 @@ const short = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR
  *  - `add-entry` { tracker, entry }
  *  - `new-tracker` { name, unit, goal? }
  *  - `open-note` noteId
+ *  - `import-steps` { trackerId?, entries } (no trackerId: create a « Pas » tracker)
  */
 export class SportView extends LitElement {
-  static properties = { trackers: { attribute: false }, creating: { state: true }, hover: { state: true }, pending: { state: true }, importError: { state: true } };
+  static properties = { trackers: { attribute: false }, creating: { state: true }, hover: { state: true }, pending: { state: true }, importError: { state: true }, steps: { state: true }, reading: { state: true } };
+  /** A Health Connect export being imported: its step sources and the user's picks. */
+  declare steps?: { sources: StepSource[]; pkg: string; trackerId: string };
+  declare reading: boolean;
   declare trackers: Tracker[];
   declare creating: boolean;
   declare hover?: { id: string; i: number };
@@ -37,6 +45,60 @@ export class SportView extends LitElement {
     this.creating = false;
     this.pending = [];
     this.importError = '';
+    this.reading = false;
+  }
+
+  private async importHealthConnect(e: Event) {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    this.importError = '';
+    this.reading = true;
+    try {
+      const sources = stepSources(await readHealthConnect(file));
+      const first = preferredSource(sources);
+      if (!first) throw new Error('Aucun pas dans cet export.');
+      this.steps = { sources, pkg: first.pkg, trackerId: this.trackers.find(isSteps)?.noteId ?? '' };
+    } catch (err) {
+      this.importError = `${file.name} : ${err instanceof Error ? err.message : err}`;
+    } finally {
+      this.reading = false;
+    }
+  }
+
+  private confirmSteps() {
+    const s = this.steps;
+    const source = s?.sources.find((x) => x.pkg === s.pkg);
+    if (!s || !source) return;
+    const entries: Entry[] = [...source.days].map(([date, value]) => ({ date, value, comment: `Health Connect · ${source.label}` }));
+    this.emit('import-steps', { trackerId: s.trackerId || undefined, entries });
+    this.steps = undefined;
+  }
+
+  /** The Health Connect import: which app's steps to keep (several apps can count the same walk) and where. */
+  private stepsCard() {
+    const s = this.steps!;
+    const source = s.sources.find((x) => x.pkg === s.pkg)!;
+    const days = [...source.days.keys()].sort();
+    const steppers = this.trackers.filter(isSteps);
+    return html`
+      <form class="import steps" @submit=${(e: SubmitEvent) => { e.preventDefault(); this.confirmSteps(); }}>
+        <div class="what"><b>Pas Health Connect</b> · choisis l'app qui compte tes pas</div>
+        <div class="sources" role="radiogroup" aria-label="Source des pas">
+          ${s.sources.map((x) => html`<label class="source ${x.pkg === s.pkg ? 'on' : ''}">
+            <input type="radio" name="source" .checked=${x.pkg === s.pkg} @change=${() => (this.steps = { ...s, pkg: x.pkg })} />
+            <b>${x.label}</b><small>${fmt(Math.round(x.total / Math.max(x.days.size, 1)))} pas/j en moyenne · ${x.days.size} j</small>
+          </label>`)}
+        </div>
+        <span class="range">${days.length ? `Du ${short(days[0])} au ${short(days[days.length - 1])}` : ''}</span>
+        <select aria-label="Suivi" @change=${(e: Event) => (this.steps = { ...s, trackerId: (e.target as HTMLSelectElement).value })}>
+          ${steppers.map((t) => html`<option value=${t.noteId} ?selected=${t.noteId === s.trackerId}>${title(t.noteName)}</option>`)}
+          <option value="" ?selected=${!s.trackerId}>Nouveau suivi « Pas »</option>
+        </select>
+        <button>Importer ${days.length} jours</button>
+        <button type="button" class="link" @click=${() => (this.steps = undefined)}>Annuler</button>
+      </form>`;
   }
 
   /** Best tracker for an activity: same name as the sport, else the first whose unit fits. */
@@ -191,13 +253,15 @@ export class SportView extends LitElement {
         <h1>Sport</h1>
         <span class="actions">
           <label class="link">Importer .fit<input type="file" accept=".fit" multiple hidden @change=${this.importFiles} /></label>
+          <label class="link" title="Export de Health Connect (Paramètres › Health Connect › Gérer les données › Sauvegarde et restauration)">${this.reading ? 'Lecture…' : 'Pas Health Connect'}<input type="file" accept=".zip,.db" hidden ?disabled=${this.reading} @change=${this.importHealthConnect} /></label>
           <button class="link" @click=${() => (this.creating = !this.creating)}>${this.creating ? 'Annuler' : '＋ Nouveau suivi'}</button>
         </span>
       </div>
       ${this.importError ? html`<p class="error" role="alert">${this.importError}</p>` : ''}
-      ${this.pending.length
+      ${this.pending.length || this.steps
         ? html`<section class="imports">
-            <h2>Activités à importer</h2>
+            <h2>À importer</h2>
+            ${this.steps ? this.stepsCard() : ''}
             ${repeat(this.pending, (p) => p.id, (p) => this.importCard(p))}
           </section>`
         : ''}
@@ -207,6 +271,7 @@ export class SportView extends LitElement {
             <input name="unit" placeholder="Unité (ex. reps, km, min)" required aria-label="Unité" />
             <input name="goal" inputmode="decimal" placeholder="Objectif par jour (optionnel)" aria-label="Objectif" />
             <button>Créer</button>
+            ${this.trackers.some(isSteps) ? '' : html`<button type="button" class="link" @click=${() => { this.emit('new-tracker', { name: 'Pas', unit: 'pas', goal: 10000 }); this.creating = false; }}>Suivi des pas (10 000/j)</button>`}
           </form>`
         : ''}
       ${this.trackers.length
@@ -250,6 +315,14 @@ export class SportView extends LitElement {
     form button:disabled { opacity: .5; cursor: default; }
     .error { color: var(--danger); }
     .link { border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; }
+    form.new .link { background: none; box-shadow: none; color: var(--accent); }
+    .sources { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: .4rem; }
+    .source { display: flex; align-items: baseline; gap: .45rem; padding: .4rem .7rem; border-radius: var(--radius); box-shadow: inset 0 0 0 1px var(--line-strong); cursor: pointer; font-size: .88rem; }
+    .source.on { box-shadow: inset 0 0 0 1.5px var(--accent); background: var(--accent-softer); }
+    .source input { margin: 0; accent-color: var(--accent); align-self: center; }
+    .source small { color: var(--muted); }
+    .range { flex: 1; font-size: .85rem; color: var(--muted); }
+    form.import .link { background: none; box-shadow: none; color: var(--accent); }
   `];
 }
 customElements.define('sport-view', SportView);

@@ -8,8 +8,8 @@ export default defineConfig({
       // Handles POST /share-target (receiving .fit files from the Suunto app on Android).
       workbox: {
         importScripts: ['share-target-sw.js'],
-        // Inter: only the Latin subsets are cached for offline use.
-        globPatterns: ['**/*.{js,css,html,svg}', '**/inter-latin-*.woff2'],
+        // Inter: only the Latin subsets are cached for offline use. The SQLite wasm (Health Connect import) too.
+        globPatterns: ['**/*.{js,css,html,svg,wasm}', '**/inter-latin-*.woff2'],
       },
       manifest: {
         name: 'Notes',

@@ -133,6 +133,28 @@ veille::
 - **Désactivés** : aucune requête.
 
 Les miniatures YouTube ne demandent aucune requête (leur adresse est connue), quel que soit le réglage. Les images sont affichées depuis leur site d'origine, donc pas hors ligne.
+## Événements (concerts, festivals…)
+
+La page **Événements** rassemble les concerts, festivals, spectacles, expos et séances de cinéma auxquels tu veux aller. **Ajouter** ouvre un petit formulaire : nom, type, date (et « jusqu’au » pour un festival), lieu, statut, lien vers la billetterie.
+
+Chaque événement est une note normale, créée avec le modèle **Événement** (aussi proposé dans Ctrl K et sur une note vide). Ses infos sont dans le front matter, lisible par Obsidian, et le corps de la note sert aux infos pratiques et aux souvenirs :
+
+```md
+---
+modele: evenement
+type: Festival
+date: 2027-08-27
+fin: 2027-08-30
+lieu: Domaine de Saint-Cloud
+statut: Billet pris
+lien: https://…
+---
+```
+
+- Statuts : **Envie**, **Billet pris**, **J'y étais**, **Raté**. Un clic sur le statut le change.
+- La page montre les événements **à venir** (par mois, avec « dans 9 jours ») puis les **passés**. Un festival en cours reste dans « à venir ».
+- Un événement passé encore en Envie ou Billet pris demande « Tu y étais ? » : Oui le passe en J'y étais, Non en Raté.
+- Filtre par type, et un résumé : à venir, billets pris, vus cette année.
 
 ## Stockage
 

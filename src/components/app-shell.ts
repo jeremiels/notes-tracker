@@ -14,6 +14,7 @@ import './note-editor';
 import './task-list';
 import './sport-view';
 import './home-view';
+import './events-view';
 import './command-palette';
 import type { CommandPalette, Command } from './command-palette';
 import type { SportView } from './sport-view';
@@ -32,8 +33,9 @@ import './note-properties';
 import { renameLinks, resolveLink } from '../notes/links';
 import type { LinkTarget } from '../editor/wiki-link';
 import { hasTag, tagKey } from '../notes/tags';
+import { EVENT_TEMPLATE, eventNote, type CulturalEvent, type EventFields } from '../events/events';
 
-type View = 'home' | TaskView | 'sport' | 'veille' | 'settings';
+type View = 'home' | TaskView | 'sport' | 'events' | 'veille' | 'settings';
 
 /** Shown instead of the app when storage needs a click (folder permission, Google sign-in). */
 interface Blocker {
@@ -47,7 +49,7 @@ const SAVE_DELAY = 800;
 const SYNC_DELAY = 5000;
 const TOAST_DELAY = 8000;
 const EMOJIS = [...'📝📌📚💡✅🎯🗓️⭐🔥🚀🏠🏃🚴🏊🧗🥗💪🧘🎵🎨📷✈️🌍🌱🐶☕🍕💼💰📈🧠🔧💻📱🎮🎁❤️😊🤔⚠️🔒🎓📖🛒🧹🌙🏆🎉'.matchAll(/\p{Extended_Pictographic}\uFE0F?/gu)].map((m) => m[0]);
-const VIEW_LABELS: Record<View, string> = { home: 'Accueil', today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', sport: 'Sport', veille: 'Veille', settings: 'Réglages' };
+const VIEW_LABELS: Record<View, string> = { home: 'Accueil', today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', sport: 'Sport', events: 'Événements', veille: 'Veille', settings: 'Réglages' };
 
 export class AppShell extends LitElement {
   static properties = {
@@ -60,6 +62,7 @@ export class AppShell extends LitElement {
     view: { state: true },
     tasks: { state: true },
     trackers: { state: true },
+    events: { state: true },
     syncState: { state: true },
     menu: { state: true },
     theme: { state: true },
@@ -102,6 +105,8 @@ export class AppShell extends LitElement {
   declare view: View | 'note';
   declare tasks: Task[];
   declare trackers: Tracker[];
+  /** Concerts, festivals…: notes from the « Événement » template. */
+  declare events: CulturalEvent[];
   declare syncState: string;
   declare notes: NoteMeta[];
   declare current?: NoteMeta;
@@ -134,6 +139,7 @@ export class AppShell extends LitElement {
     this.trackers = [];
     this.bookmarks = [];
     this.previewing = new Set();
+    this.events = [];
     this.syncState = '';
     this.menu = false;
     this.notesOpen = true;
@@ -337,6 +343,7 @@ export class AppShell extends LitElement {
     this.tasks = this.index.all;
     this.trackers = this.index.trackers.sort((a, b) => a.noteName.localeCompare(b.noteName));
     this.bookmarks = this.index.bookmarks;
+    this.events = this.index.events;
     this.scheduleReminders();
   }
 
@@ -434,6 +441,30 @@ export class AppShell extends LitElement {
   private setPreviews(mode: PreviewMode) {
     settings.previews = mode;
     this.requestUpdate();
+  }
+
+  /** Adds an event from the Événements page; the note is created but not opened. */
+  private async newEvent(e: CustomEvent<{ name: string; fields: EventFields }>) {
+    const md = eventNote(e.detail.fields);
+    const meta = await this.run(() => this.store.create(uniqueName(e.detail.name, this.takenNames()), md));
+    if (!meta) return;
+    this.index.set(meta, md);
+    this.notes = [meta, ...this.notes];
+    this.syncIndex();
+  }
+
+  /** Changes a property of an event note (its status) from the Événements page. */
+  private async setEventProp(e: CustomEvent<{ noteId: string; key: string; value: string }>) {
+    const { noteId, key, value } = e.detail;
+    const meta = await this.run(async () => {
+      const md = setProp(await this.store.read(noteId), key, value);
+      const meta = await this.store.write(noteId, md);
+      this.index.set(meta, md);
+      return meta;
+    });
+    if (!meta) return;
+    this.notes = [meta, ...this.notes.filter((n) => n.id !== meta.id)];
+    this.syncIndex();
   }
 
   /** Pushes dated tasks to Google Calendar, debounced. Only once every note is indexed. */
@@ -759,7 +790,7 @@ export class AppShell extends LitElement {
         id: `new:${t.id}`, label: `Nouvelle note : ${t.label}`, section: 'Actions', icon: t.glyph, color: t.hue,
         keywords: `creer ajouter modele template ${t.hint}`, run: () => void this.create(t),
       })),
-      nav('home', 'home'), nav('today', 'sun'), nav('upcoming', 'calendar'), nav('inbox', 'inbox'), nav('sport', 'activity'), nav('veille', 'bookmark'), nav('settings', 'settings'),
+      nav('home', 'home'), nav('today', 'sun'), nav('upcoming', 'calendar'), nav('inbox', 'inbox'), nav('sport', 'activity'), nav('events', 'ticket'), nav('veille', 'bookmark'), nav('settings', 'settings'),
     ];
     if (this.signedIn && settings.calendar) {
       actions.push({ id: 'sync', label: 'Synchroniser l’agenda', section: 'Actions', icon: 'sync', keywords: 'google calendar', run: () => void this.syncCalendar() });
@@ -986,6 +1017,7 @@ export class AppShell extends LitElement {
           ${navItem('upcoming', 'calendar')}
           ${navItem('inbox', 'inbox')}
           ${navItem('sport', 'activity')}
+          ${navItem('events', 'ticket')}
           ${navItem('veille', 'bookmark')}
         </nav>
         ${this.renderTags()}
@@ -1043,6 +1075,8 @@ export class AppShell extends LitElement {
           <nav class="crumbs" aria-label="Fil d'Ariane">
             ${this.editingData
               ? html`<button class="crumb-link" @click=${() => this.showView(this.editingData!)}>${VIEW_LABELS[this.editingData]}</button><span class="sep">/</span><span class="crumb"><span class="glyph">${icon(this.editingData === 'sport' ? 'activity' : 'bookmark')}</span>${title(this.current.name)}</span>`
+              : getTemplateId(this.content) === EVENT_TEMPLATE
+              ? html`<button class="crumb-link" @click=${() => this.showView('events')}>Événements</button><span class="sep">/</span><span class="crumb">${this.noteIcon(EVENT_TEMPLATE)}${title(this.current.name)}</span>`
               : html`<span class="muted">Notes</span><span class="sep">/</span><span class="crumb">${this.noteIcon(getTemplateId(this.content))}${title(this.current.name)}</span>`}
           </nav>
           <span class="status ${this.save}" title=${save.label}>${icon(save.name)}<span>${save.label}</span></span>
@@ -1118,6 +1152,14 @@ export class AppShell extends LitElement {
         @refresh-preview=${(e: CustomEvent<string>) => this.loadPreview(e.detail)}
         @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
       ></veille-view></div>`;
+    }
+    if (this.view === 'events') {
+      return html`<div class="page wide"><events-view
+        .events=${this.events}
+        @new-event=${this.newEvent}
+        @set-event=${this.setEventProp}
+        @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
+      ></events-view></div>`;
     }
     if (this.view === 'home' || this.view === 'note') {
       return html`<div class="page home"><home-view

@@ -63,6 +63,10 @@ objectif:: 100
 
 La vue **Sport** montre pour chaque suivi le total du jour face à l'objectif, un graphique sur 30 jours, les totaux 7 et 30 jours, et un formulaire d'ajout rapide (valeur, commentaire, date). Les entrées d'un même jour s'additionnent ; la virgule décimale est acceptée (`5,2`). Le bouton « Nouveau suivi » crée la note.
 
+### Objectifs de distance
+
+Sur l'accueil, la carte **Objectifs** fixe des kilomètres par mois et par an (tous les suivis en `km` comptent, imports .fit compris). Chaque jauge montre la part faite, un repère indique où un rythme régulier te placerait aujourd'hui, avec l'avance ou le retard et les km par jour qu'il reste à faire. Les objectifs sont gardés dans `.notes-tracker.json` du dossier de notes (ou dans le navigateur), donc partagés entre appareils quand le dossier l'est.
+
 ### Activités Suunto (fichiers FIT)
 
 Dans l'app Suunto, exporte une activité au format **.fit**, puis dans la vue Sport clique **Importer .fit** (plusieurs fichiers possibles). Le fichier est lu dans le navigateur, rien n'est envoyé ailleurs. Pour chaque activité, l'app propose un suivi et une valeur selon son unité : `km` (distance), `min` ou `h` (durée), `kcal`, `m` / `D+` (dénivelé), `séances` (1). Tu peux changer le suivi ou la valeur avant d'ajouter. Le commentaire résume l'activité (`Suunto · Course · 5,23 km · 28 min · D+ 42 m · FC 152`).

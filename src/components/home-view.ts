@@ -5,7 +5,13 @@ import { icon } from '../ui/icon';
 import { title, type NoteMeta } from '../storage/types';
 import { isoDay, type Task } from '../tasks/parse';
 import type { Tracker } from '../sport/tracker';
-import { distanceSummary, distanceTrackers, heatmap, relativeTime, totalsByDay } from '../home/stats';
+import { distanceSummary, distanceTrackers, goalProgress, heatmap, periods, relativeTime, totalsByDay, type GoalProgress } from '../home/stats';
+
+/** Distance goals in km; stored in the notes folder's settings file, so every device shares them. */
+export interface Goals {
+  month?: number;
+  year?: number;
+}
 
 const WEEKS = 12;
 /** A year on wide screens, five months on phones. */
@@ -34,6 +40,7 @@ function weekNumber(day: string): number {
  *  - `toggle` { task, done }
  *  - `new-note`
  *  - `show-view` view name ('today', 'sport')
+ *  - `set-goals` Goals
  */
 export class HomeView extends LitElement {
   static properties = {
@@ -45,7 +52,12 @@ export class HomeView extends LitElement {
     excerpt: { attribute: false },
     hoverWeek: { state: true },
     hoverDay: { state: true },
+    goals: { attribute: false },
+    editGoals: { state: true },
   };
+  declare goals: Goals;
+  /** Whether the goals card shows its form. */
+  declare editGoals: boolean;
   declare notes: NoteMeta[];
   declare tasks: Task[];
   declare trackers: Tracker[];
@@ -64,6 +76,8 @@ export class HomeView extends LitElement {
     this.words = 0;
     this.noteIcon = () => icon('file');
     this.excerpt = () => '';
+    this.goals = {};
+    this.editGoals = false;
   }
 
   private emit(name: string, detail?: unknown) {
@@ -177,6 +191,74 @@ export class HomeView extends LitElement {
       </article>`;
   }
 
+  /** Half-ring gauge: the arc fills to the goal share, a tick marks where a steady pace would be today. */
+  private gauge(p: GoalProgress) {
+    const fill = Math.min(p.ratio, 1) * 100;
+    const a = Math.PI * (1 - p.elapsed);
+    const [x1, y1, x2, y2] = [60 + 41 * Math.cos(a), 58 - 41 * Math.sin(a), 60 + 55 * Math.cos(a), 58 - 55 * Math.sin(a)];
+    const arc = 'M 12 58 A 48 48 0 0 1 108 58';
+    return html`<svg class="gauge" viewBox="0 0 120 66" aria-hidden="true">
+      ${svg`<path class="g-track" d=${arc} pathLength="100" />
+        <path class="g-fill ${p.ratio >= 1 ? 'reached' : ''}" d=${arc} pathLength="100" stroke-dasharray="${fill} 100" />
+        ${p.ratio < 1 ? svg`<line class="g-pace" x1=${x1} y1=${y1} x2=${x2} y2=${y2} />` : nothing}
+        <text class="g-pct" x="60" y="54">${fmt(Math.floor(p.ratio * 100), 0)}<tspan dx="1">%</tspan></text>`}
+    </svg>`;
+  }
+
+  private goalRow(name: string, p: GoalProgress) {
+    const status = p.ratio >= 1
+      ? html`<span class="chip up">${icon('check')}Atteint</span><span class="muted">+${fmt(p.done - p.goal)} km au-delà</span>`
+      : html`<span class="chip ${p.ahead >= 0 ? 'up' : 'down'}">${p.ahead >= 0 ? `${fmt(p.ahead)} km d’avance` : `${fmt(-p.ahead)} km de retard`}</span>
+          <span class="muted">${fmt(p.perDay)} km/j pour finir</span>`;
+    return html`<div class="goal" title=${`Au rythme actuel : ${fmt(p.projection, 0)} km`}>
+      ${this.gauge(p)}
+      <div class="g-text">
+        <span class="g-name">${name}</span>
+        <span class="g-km"><b>${fmt(p.done, p.done >= 100 ? 0 : 1)}</b> / ${fmt(p.goal, 0)} km</span>
+        <span class="g-status">${status}</span>
+      </div>
+    </div>`;
+  }
+
+  private saveGoals(e: Event) {
+    e.preventDefault();
+    const form = new FormData(e.target as HTMLFormElement);
+    const read = (k: string) => {
+      const n = Number(String(form.get(k) ?? '').replace(',', '.'));
+      return n > 0 ? n : undefined;
+    };
+    this.editGoals = false;
+    this.emit('set-goals', { month: read('month'), year: read('year') } satisfies Goals);
+  }
+
+  /** Monthly and yearly distance goals as gauges, with pace. */
+  private renderGoals(today: string) {
+    const { month, year } = this.goals;
+    const label = html`<p class="label">${icon('target')}Objectifs
+      ${month || year ? html`<button class="more link" @click=${() => (this.editGoals = !this.editGoals)}>${this.editGoals ? 'Annuler' : 'Modifier'}</button>` : nothing}</p>`;
+    if (this.editGoals || (!month && !year)) {
+      return html`<article class="card goals">
+        ${label}
+        <form class="g-form" @submit=${this.saveGoals}>
+          ${!month && !year ? html`<p class="hint">Fixe-toi des kilomètres à parcourir : une jauge suivra ton avance.</p>` : nothing}
+          <label><span>Par mois</span><input name="month" inputmode="decimal" placeholder="ex. 150" .value=${month ? String(month) : ''} /><small>km</small></label>
+          <label><span>Par an</span><input name="year" inputmode="decimal" placeholder="ex. 1500" .value=${year ? String(year) : ''} /><small>km</small></label>
+          <button class="btn primary" type="submit">Enregistrer</button>
+        </form>
+      </article>`;
+    }
+    const totals = totalsByDay(distanceTrackers(this.trackers));
+    const p = periods(today);
+    const monthName = cap(new Date(`${today}T12:00:00`).toLocaleDateString('fr-FR', { month: 'long' }));
+    return html`<article class="card goals">
+      ${label}
+      <div class="g-list">
+        ${month ? this.goalRow(monthName, goalProgress(totals, month, p.month.from, p.month.to, today)) : nothing}
+        ${year ? this.goalRow(today.slice(0, 4), goalProgress(totals, year, p.year.from, p.year.to, today)) : nothing}
+      </div>
+    </article>`;
+  }
+
   private renderNoteStats() {
     const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
     const edited = this.notes.filter((n) => n.modified >= weekAgo).length;
@@ -282,9 +364,10 @@ export class HomeView extends LitElement {
       ${this.renderHead(today, km)}
       <div class="grid">
         ${this.renderDistance(km)}
-        ${this.renderNoteStats()}
+        ${this.renderGoals(today)}
         ${this.renderRecent()}
         ${this.renderTasks(today)}
+        ${this.renderNoteStats()}
         ${km ? this.renderHeatmap(trackers, today, km) : nothing}
       </div>`;
   }
@@ -306,7 +389,8 @@ export class HomeView extends LitElement {
     .stats { grid-column: span 2; }
     .recent { grid-column: span 4; }
     .tasks { grid-column: span 2; }
-    .heat { grid-column: span 6; }
+    .heat { grid-column: span 4; }
+    .goals { grid-column: span 2; display: flex; flex-direction: column; }
     .label { display: flex; align-items: center; gap: .45rem; margin: 0 0 .9rem; font-size: .75rem; font-weight: 600; letter-spacing: .02em; color: var(--muted); }
     .label .icon { width: 14px; height: 14px; }
     .label .more, .label .h-sum { margin-left: auto; font-weight: 500; letter-spacing: 0; }
@@ -347,6 +431,32 @@ export class HomeView extends LitElement {
     .totals dt { font-size: .72rem; color: var(--muted); }
     .totals dd { white-space: nowrap; margin: .15rem 0 0; font-size: 1.35rem; font-weight: 650; letter-spacing: -.02em; }
     .totals small, .stat small { font-size: .75rem; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+
+    /* Goals */
+    .label .link { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
+    .g-list { flex: 1; display: flex; flex-direction: column; justify-content: space-around; gap: 1rem; }
+    .goal { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: .9rem; }
+    .goal + .goal { padding-top: 1rem; border-top: 1px solid var(--line); }
+    .gauge { display: block; width: 100%; overflow: visible; }
+    .g-track, .g-fill { fill: none; stroke-width: 10; stroke-linecap: round; }
+    .g-track { stroke: var(--hover); }
+    .g-fill { stroke: var(--accent); transition: stroke-dasharray 400ms var(--ease); }
+    .g-fill.reached { stroke: var(--success); }
+    .g-pace { stroke: var(--text); stroke-width: 1.6; stroke-linecap: round; opacity: .55; }
+    .g-pct { text-anchor: middle; font: 700 21px var(--font); letter-spacing: -.04em; fill: var(--text); }
+    .g-pct tspan { font-size: 11px; font-weight: 600; fill: var(--muted); }
+    .g-text { display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+    .g-name { font-size: .72rem; font-weight: 600; color: var(--muted); }
+    .g-km { font-size: .85rem; color: var(--text-2); white-space: nowrap; }
+    .g-km b { font-size: 1.35rem; font-weight: 650; letter-spacing: -.02em; color: var(--text); }
+    .g-status { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .45rem; margin-top: .25rem; font-size: .75rem; }
+    .g-status .muted { color: var(--muted); }
+    .g-form { display: flex; flex-direction: column; gap: .6rem; }
+    .g-form label { display: grid; grid-template-columns: 5rem minmax(0, 1fr) auto; align-items: center; gap: .5rem; font-size: .85rem; color: var(--text-2); }
+    .g-form input { min-width: 0; height: 32px; padding: 0 10px; border: 0; border-radius: var(--radius); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-strong); }
+    .g-form input:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 0; }
+    .g-form small { color: var(--muted); }
+    .g-form .btn { align-self: flex-start; margin-top: .2rem; }
 
     /* Note stats */
     .stats { display: flex; flex-direction: column; }

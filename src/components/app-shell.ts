@@ -17,6 +17,7 @@ import type { CommandPalette, Command } from './command-palette';
 import type { SportView } from './sport-view';
 import { takeSharedFiles } from '../sport/shared-files';
 import type { TaskView } from './task-list';
+import type { Goals } from './home-view';
 import { addEntry, newTracker, type Entry, type Tracker } from '../sport/tracker';
 import { icon, type IconName } from '../ui/icon';
 import { base } from '../ui/base';
@@ -57,7 +58,10 @@ export class AppShell extends LitElement {
     notesOpen: { state: true },
     more: { state: true },
     picker: { state: true },
+    goals: { state: true },
   };
+  /** Distance goals, from the notes folder's settings file. */
+  declare goals: Goals;
   /** Whether the page icon picker is open. */
   declare picker: boolean;
   /** Whether the sidebar's Notes section is expanded. */
@@ -103,6 +107,7 @@ export class AppShell extends LitElement {
     this.notesOpen = true;
     this.more = false;
     this.picker = false;
+    this.goals = {};
   }
 
   connectedCallback() {
@@ -144,6 +149,7 @@ export class AppShell extends LitElement {
     this.blocker = undefined;
     this.index.clear();
     this.notes = [];
+    this.goals = {};
     this.syncIndex();
     this.syncState = '';
     // Without a Google Client ID, Drive can't work: fall back to the browser.
@@ -220,11 +226,30 @@ export class AppShell extends LitElement {
     const notes = await this.run(() => this.store.list());
     if (!notes) return;
     this.notes = notes.sort((a, b) => b.modified.localeCompare(a.modified));
+    void this.loadGoals();
     this.indexReady = false;
     if ((await this.run(() => this.index.refresh(this.store, this.notes))) === undefined && this.error) return;
     this.indexReady = true;
     this.syncIndex();
     this.scheduleSync(0);
+  }
+
+  private async loadGoals() {
+    const c = (await this.run(() => this.store.getConfig())) ?? {};
+    const n = (v?: string) => (Number(v) > 0 ? Number(v) : undefined);
+    this.goals = { month: n(c.goalKmMonth), year: n(c.goalKmYear) };
+  }
+
+  private async setGoals(e: CustomEvent<Goals>) {
+    this.goals = e.detail;
+    await this.run(async () => {
+      const { goalKmMonth: _m, goalKmYear: _y, ...rest } = await this.store.getConfig();
+      await this.store.setConfig({
+        ...rest,
+        ...(e.detail.month ? { goalKmMonth: String(e.detail.month) } : {}),
+        ...(e.detail.year ? { goalKmYear: String(e.detail.year) } : {}),
+      });
+    });
   }
 
   private syncIndex() {
@@ -736,6 +761,8 @@ export class AppShell extends LitElement {
         .tasks=${this.tasks}
         .trackers=${this.trackers}
         .words=${this.index.words}
+        .goals=${this.goals}
+        @set-goals=${this.setGoals}
         .noteIcon=${(id: string) => this.noteIcon(this.index.template(id))}
         .excerpt=${(id: string) => this.index.excerpt(id)}
         @toggle=${this.toggleTask}

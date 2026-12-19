@@ -23,14 +23,16 @@ export interface Field {
   icon: IconName;
   options?: Option[];
   placeholder?: string;
+  /** Takes the full width of the property block. */
+  wide?: boolean;
 }
 
 export interface Template {
   id: string;
   label: string;
-  /** Page icon written to the front matter. */
+  /** Shown in the Ctrl+K palette. */
   emoji: string;
-  /** Illustration on the template card. */
+  /** Illustration of the template: on its card, and on notes made from it. */
   glyph: IconName;
   /** Card color (CSS). */
   hue: string;
@@ -74,9 +76,9 @@ const MEDIA = opts(['Livre', '#a855f7'], ['Article', BLUE], ['Podcast', '#ec4899
 
 const date = (key: string, label: string): Field => ({ key, label, type: 'date', icon: 'calendar' });
 
-/** Front matter (icon, template id, properties with defaults) followed by the body lines. */
-function note(t: { id: string; emoji: string }, props: [string, PropValue][], lines: string[]) {
-  return frontmatter([['icon', t.emoji], ['modele', t.id], ...props]) + lines.join('\n') + '\n';
+/** Front matter (template id, properties with defaults) followed by the body lines. */
+function note(t: { id: string }, props: [string, PropValue][], lines: string[]) {
+  return frontmatter([['modele', t.id], ...props]) + lines.join('\n') + '\n';
 }
 
 export const TEMPLATES: Template[] = [
@@ -100,12 +102,12 @@ export const TEMPLATES: Template[] = [
     hint: 'Ordre du jour, décisions, actions',
     fields: [
       date('date', 'Date'),
-      { key: 'participants', label: 'Participants', type: 'list', icon: 'user', placeholder: 'Ajouter un participant' },
       { key: 'lieu', label: 'Lieu', type: 'text', icon: 'pin', placeholder: 'Salle, visio…' },
+      { key: 'participants', label: 'Participants', type: 'list', icon: 'user', placeholder: 'Ajouter un participant', wide: true },
     ],
     name: (d) => `Réunion ${isoDay(d)}`,
     body(d) {
-      return note(this, [['date', isoDay(d)], ['participants', []], ['lieu', '']], [
+      return note(this, [['date', isoDay(d)], ['lieu', ''], ['participants', []]], [
         '## Ordre du jour', '', '1. Premier sujet', '',
         '## Notes', '', '- Point important', '',
         '## Décisions', '', '- Décision prise', '',
@@ -140,7 +142,7 @@ export const TEMPLATES: Template[] = [
     fields: [
       { key: 'statut', label: 'Statut', type: 'select', icon: 'status', options: STATUS },
       date('echeance', 'Échéance'),
-      { key: 'objectif', label: 'Objectif', type: 'text', icon: 'target', placeholder: 'Ce que le projet doit accomplir' },
+      { key: 'objectif', label: 'Objectif', type: 'text', icon: 'target', placeholder: 'Ce que le projet doit accomplir', wide: true },
     ],
     name: () => 'Nouveau projet',
     body(d) {

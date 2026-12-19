@@ -1,5 +1,5 @@
 import { LitElement, css, html, nothing } from 'lit';
-import { icon } from '../ui/icon';
+import { duotone, icon, type IconName } from '../ui/icon';
 import { base } from '../ui/base';
 import type { PropValue } from '../notes/frontmatter';
 import type { Field, Option } from '../notes/templates';
@@ -24,8 +24,13 @@ export class NoteProperties extends LitElement {
   static properties = {
     fields: { attribute: false },
     values: { attribute: false },
+    glyph: { attribute: false },
+    hue: { attribute: false },
     open: { state: true },
   };
+  /** The template's illustration, drawn large in the block's corner. */
+  declare glyph?: IconName;
+  declare hue?: string;
   declare fields: Field[];
   declare values: Map<string, PropValue>;
   /** Key of the select whose menu is open. */
@@ -68,7 +73,7 @@ export class NoteProperties extends LitElement {
       try { input.showPicker(); } catch { input.focus(); }
     };
     return html`<label class="value date" @click=${pick}>
-      ${icon('calendar')}<span class=${formatDay(v) ? '' : 'empty'}>${formatDay(v) || 'Choisir une date'}</span>
+      <span class=${formatDay(v) ? '' : 'empty'}>${formatDay(v) || 'Choisir une date'}</span>
       <input type="date" .value=${v} aria-label=${f.label} @change=${(e: Event) => this.emit(f.key, (e.target as HTMLInputElement).value)} />
     </label>`;
   }
@@ -119,27 +124,36 @@ export class NoteProperties extends LitElement {
 
   render() {
     if (!this.fields.length) return nothing;
-    return html`<div class="props" role="group" aria-label="Propriétés">
-      ${this.fields.map((f) => html`<div class="row">
-        <span class="label">${icon(f.icon)}${f.label}</span>
-        ${f.type === 'date' ? this.renderDate(f) : f.type === 'select' ? this.renderSelect(f) : f.type === 'list' ? this.renderList(f) : this.renderText(f)}
-      </div>`)}
+    return html`<div class="props" role="group" aria-label="Propriétés" style="--hue: ${this.hue ?? 'var(--muted)'}">
+      ${this.glyph ? html`<span class="art">${duotone(this.glyph)}</span>` : nothing}
+      <div class="grid">
+        ${this.fields.map((f) => html`<div class="cell ${f.wide || f.type === 'list' ? 'wide' : ''}">
+          <span class="label">${icon(f.icon)}${f.label}</span>
+          ${f.type === 'date' ? this.renderDate(f) : f.type === 'select' ? this.renderSelect(f) : f.type === 'list' ? this.renderList(f) : this.renderText(f)}
+        </div>`)}
+      </div>
     </div>`;
   }
 
   static styles = [base, css`
     :host { display: block; }
-    .props { display: flex; flex-direction: column; gap: 2px; padding: 0 0 14px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
-    .row { display: grid; grid-template-columns: 150px 1fr; align-items: center; min-height: 34px; }
-    .label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
-    .value { min-height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: var(--radius); font-size: 14px; min-width: 0; transition: background var(--fast) var(--ease); }
+    .props { position: relative; overflow: hidden; margin: 4px 0 28px; padding: 16px 18px; border-radius: var(--radius-lg);
+      background: linear-gradient(135deg, color-mix(in srgb, var(--hue) 3%, var(--bg-sunken)) 35%, color-mix(in srgb, var(--hue) 9%, var(--bg-sunken)));
+      box-shadow: inset 0 1px 0 var(--highlight), 0 0 0 1px color-mix(in srgb, var(--hue) 14%, var(--line-strong)); }
+    .art { position: absolute; top: -34px; right: -30px; color: var(--hue); opacity: .26; pointer-events: none; transform: rotate(-8deg); }
+    .art .duotone { display: block; width: 168px; height: 168px; }
+    .grid { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 28px; max-width: calc(100% - 96px); }
+    .cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+    .cell.wide { grid-column: 1 / -1; }
+    .label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 500; letter-spacing: .01em; }
+    .label .icon { width: 13px; height: 13px; }
+    .value { margin-left: -8px; min-height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: var(--radius); font-size: 14px; min-width: 0; transition: background var(--fast) var(--ease); }
     .value:hover { background: var(--hover); }
     .input { border: 0; outline: 0; background: none; padding: 0; min-width: 0; flex: 1; height: 30px; font-size: 14px; }
-    input.value { width: 100%; box-sizing: border-box; }
+    input.value { width: calc(100% + 8px); box-sizing: border-box; padding: 0 8px; }
     input.value:focus, .list:focus-within { background: var(--bg-elev); box-shadow: 0 0 0 1px var(--line-strong), 0 0 0 3px var(--accent-soft); }
     .input::placeholder, .empty { color: var(--muted); opacity: .8; }
     .date { position: relative; cursor: pointer; width: fit-content; }
-    .date .icon { color: var(--muted); }
     .date span::first-letter { text-transform: uppercase; }
     .date input { position: absolute; inset: 0; opacity: 0; pointer-events: none; width: 100%; }
     .select { position: relative; padding: 0; width: fit-content; }
@@ -159,7 +173,7 @@ export class NoteProperties extends LitElement {
     .chip button:hover { background: var(--hover); color: var(--text); }
     .chip .icon { width: 12px; height: 12px; }
     .list .input { min-width: 120px; height: 24px; }
-    @media (max-width: 720px) { .row { grid-template-columns: 116px 1fr; } }
+    @media (max-width: 720px) { .grid { grid-template-columns: 1fr; max-width: calc(100% - 56px); } .art .duotone { width: 120px; height: 120px; } }
   `];
 }
 customElements.define('note-properties', NoteProperties);

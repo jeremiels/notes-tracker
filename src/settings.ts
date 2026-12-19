@@ -3,6 +3,8 @@ export type StorageMode = 'browser' | 'folder' | 'drive';
 
 const STORAGE = 'nt.storage';
 const CALENDAR = 'nt.calendar';
+const REMINDERS = 'nt.reminders';
+const LEAD = 'nt.reminderLead';
 
 export const settings = {
   get storage(): StorageMode {
@@ -17,5 +19,19 @@ export const settings = {
   },
   set calendar(v: boolean) {
     localStorage.setItem(CALENDAR, v ? '1' : '0');
+  },
+  /** Task reminders as notifications on this device. */
+  get reminders(): boolean {
+    return localStorage.getItem(REMINDERS) === '1';
+  },
+  set reminders(v: boolean) {
+    localStorage.setItem(REMINDERS, v ? '1' : '0');
+  },
+  /** Minutes before a task's time that its reminder rings (when it has no ⏰ of its own). */
+  get reminderLead(): number {
+    return Number(localStorage.getItem(LEAD) ?? 10) || 0;
+  },
+  set reminderLead(v: number) {
+    localStorage.setItem(LEAD, String(v));
   },
 };

@@ -63,7 +63,9 @@ function weekDay(d: Date, offset: number): Date {
 }
 
 const GRAY = 'var(--muted)';
-const BLUE = '#3b82f6';
+const BLUE = 'var(--accent)';
+const PLUM = 'var(--plum)';
+const WINE = 'var(--wine)';
 const GREEN = 'var(--success)';
 const AMBER = 'var(--warning)';
 const RED = 'var(--danger)';
@@ -72,7 +74,7 @@ const opts = (...o: [string, string][]): Option[] => o.map(([value, color]) => (
 const STATUS = opts(['À démarrer', GRAY], ['En cours', BLUE], ['En pause', AMBER], ['Terminé', GREEN]);
 const MOOD = opts(['Super', GREEN], ['Bien', BLUE], ['Moyen', AMBER], ['Difficile', RED]);
 const READING = opts(['À lire', GRAY], ['En cours', BLUE], ['Lu', GREEN]);
-const MEDIA = opts(['Livre', '#a855f7'], ['Article', BLUE], ['Podcast', '#ec4899'], ['Vidéo', RED]);
+const MEDIA = opts(['Livre', WINE], ['Article', BLUE], ['Podcast', PLUM], ['Vidéo', AMBER]);
 
 const date = (key: string, label: string): Field => ({ key, label, type: 'date', icon: 'calendar' });
 
@@ -137,7 +139,7 @@ export const TEMPLATES: Template[] = [
     label: 'Projet',
     emoji: '🚀',
     glyph: 'rocket',
-    hue: 'var(--accent)',
+    hue: PLUM,
     hint: 'Objectif, tâches, ressources',
     fields: [
       { key: 'statut', label: 'Statut', type: 'select', icon: 'status', options: STATUS },
@@ -176,7 +178,7 @@ export const TEMPLATES: Template[] = [
     label: 'Lecture',
     emoji: '📚',
     glyph: 'book',
-    hue: '#ec4899',
+    hue: WINE,
     hint: 'Livre ou article : idées, citations',
     fields: [
       { key: 'auteur', label: 'Auteur', type: 'text', icon: 'user', placeholder: 'Nom de l’auteur' },
@@ -201,4 +203,25 @@ export function uniqueName(base: string, taken: Set<string>): string {
   let name = base;
   for (let i = 2; taken.has(name); i++) name = `${base} ${i}`;
   return name;
+}
+
+export type PreviewKind = 'heading' | 'task' | 'bullet' | 'number' | 'quote' | 'text';
+
+/** The first blocks of a template's body, for the miniature on its card. `width` is in %. */
+export function previewBlocks(md: string, max = 7): { kind: PreviewKind; width: number }[] {
+  const body = md.replace(/^---\n[\s\S]*?\n---\n/, '');
+  const blocks: { kind: PreviewKind; width: number }[] = [];
+  for (const raw of body.split('\n')) {
+    const line = raw.trim();
+    if (!line || (line.startsWith('>') && blocks.at(-1)?.kind === 'quote')) continue;
+    const kind: PreviewKind = line.startsWith('#') ? 'heading'
+      : /^- \[[ x]\]/.test(line) ? 'task'
+      : line.startsWith('- ') ? 'bullet'
+      : /^\d+\. /.test(line) ? 'number'
+      : line.startsWith('>') ? 'quote' : 'text';
+    const text = line.replace(/^(#+|- \[[ x]\]|-|\d+\.|>)\s*/, '').replace(/\[!\w+\]\s*/, '');
+    blocks.push({ kind, width: Math.max(18, Math.min(kind === 'heading' ? 55 : 85, text.length * 3)) });
+    if (blocks.length >= max) break;
+  }
+  return blocks;
 }

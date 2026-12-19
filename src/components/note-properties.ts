@@ -1,5 +1,5 @@
 import { LitElement, css, html, nothing } from 'lit';
-import { duotone, icon, type IconName } from '../ui/icon';
+import { icon } from '../ui/icon';
 import { base } from '../ui/base';
 import type { PropValue } from '../notes/frontmatter';
 import type { Field, Option } from '../notes/templates';
@@ -24,13 +24,9 @@ export class NoteProperties extends LitElement {
   static properties = {
     fields: { attribute: false },
     values: { attribute: false },
-    glyph: { attribute: false },
-    hue: { attribute: false },
     open: { state: true },
   };
-  /** The template's illustration, drawn large in the block's corner. */
-  declare glyph?: IconName;
-  declare hue?: string;
+
   declare fields: Field[];
   declare values: Map<string, PropValue>;
   /** Key of the select whose menu is open. */
@@ -124,29 +120,21 @@ export class NoteProperties extends LitElement {
 
   render() {
     if (!this.fields.length) return nothing;
-    return html`<div class="props" role="group" aria-label="Propriétés" style="--hue: ${this.hue ?? 'var(--muted)'}">
-      ${this.glyph ? html`<span class="art">${duotone(this.glyph)}</span>` : nothing}
-      <div class="grid">
-        ${this.fields.map((f) => html`<div class="cell ${f.wide || f.type === 'list' ? 'wide' : ''}">
-          <span class="label">${icon(f.icon)}${f.label}</span>
-          ${f.type === 'date' ? this.renderDate(f) : f.type === 'select' ? this.renderSelect(f) : f.type === 'list' ? this.renderList(f) : this.renderText(f)}
-        </div>`)}
-      </div>
+    return html`<div class="props" role="group" aria-label="Propriétés">
+      ${this.fields.map((f) => html`<div class="row">
+        <span class="label">${icon(f.icon)}<span>${f.label}</span></span>
+        ${f.type === 'date' ? this.renderDate(f) : f.type === 'select' ? this.renderSelect(f) : f.type === 'list' ? this.renderList(f) : this.renderText(f)}
+      </div>`)}
     </div>`;
   }
 
   static styles = [base, css`
     :host { display: block; }
-    .props { position: relative; overflow: hidden; margin: 4px 0 28px; padding: 16px 18px; border-radius: var(--radius-lg);
-      background: linear-gradient(135deg, color-mix(in srgb, var(--hue) 3%, var(--bg-sunken)) 35%, color-mix(in srgb, var(--hue) 9%, var(--bg-sunken)));
-      box-shadow: inset 0 1px 0 var(--highlight), 0 0 0 1px color-mix(in srgb, var(--hue) 14%, var(--line-strong)); }
-    .art { position: absolute; top: -34px; right: -30px; color: var(--hue); opacity: .26; pointer-events: none; transform: rotate(-8deg); }
-    .art .duotone { display: block; width: 168px; height: 168px; }
-    .grid { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 28px; max-width: calc(100% - 96px); }
-    .cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-    .cell.wide { grid-column: 1 / -1; }
-    .label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 500; letter-spacing: .01em; }
-    .label .icon { width: 13px; height: 13px; }
+    .props { margin: 6px 0 30px; border-top: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong); }
+    .row { display: grid; grid-template-columns: 168px 1fr; align-items: center; min-height: 42px; padding: 4px 0; }
+    .row + .row { border-top: 1px solid var(--line); }
+    .label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; }
+    .label .icon { width: 14px; height: 14px; opacity: .8; }
     .value { margin-left: -8px; min-height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: var(--radius); font-size: 14px; min-width: 0; transition: background var(--fast) var(--ease); }
     .value:hover { background: var(--hover); }
     .input { border: 0; outline: 0; background: none; padding: 0; min-width: 0; flex: 1; height: 30px; font-size: 14px; }
@@ -173,7 +161,7 @@ export class NoteProperties extends LitElement {
     .chip button:hover { background: var(--hover); color: var(--text); }
     .chip .icon { width: 12px; height: 12px; }
     .list .input { min-width: 120px; height: 24px; }
-    @media (max-width: 720px) { .grid { grid-template-columns: 1fr; max-width: calc(100% - 56px); } .art .duotone { width: 120px; height: 120px; } }
+    @media (max-width: 720px) { .row { grid-template-columns: 120px 1fr; } .label { letter-spacing: .08em; } }
   `];
 }
 customElements.define('note-properties', NoteProperties);

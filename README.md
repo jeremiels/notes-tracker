@@ -20,6 +20,30 @@ Google est **optionnel**. Par défaut, les notes restent dans le navigateur, san
 
 La copie des tâches vers **Google Agenda** est une case à cocher séparée, désactivée par défaut. L'app ne demande à Google que les autorisations des options activées.
 
+## Déployer sur Cloudflare Pages
+
+L'app est un site statique (`dist/`) plus une seule Pages Function, `functions/api/preview.ts` (aperçu des liens de la Veille). Cloudflare Pages sert les deux, gratuitement, en HTTPS, ce qu'exige une PWA installable. Aucun compte Google n'est nécessaire : sans Client ID, l'app garde les notes dans le navigateur.
+
+1. Dans le tableau de bord Cloudflare, **Workers & Pages → Create application**, puis en bas de la page le lien vers **Pages**, et **Import an existing Git repository**.
+2. Choisis **GitHub**, autorise Cloudflare sur le dépôt `notes-tracker` seulement, puis **Begin setup**.
+3. Réglages de build :
+   - **Project name** : `notes-tracker` (donne l'adresse `https://notes-tracker.pages.dev`, ou une variante si le nom est pris) ;
+   - **Production branch** : `main` ;
+   - **Framework preset** : *None* ;
+   - **Build command** : `npm run build` ;
+   - **Build output directory** : `dist`.
+4. **Save and Deploy**. Le dossier `functions/` est détecté tout seul. Ensuite, chaque merge sur `main` redéploie, et chaque PR reçoit une URL d'aperçu.
+
+Le dépôt fournit le reste : `.node-version` (Node 22 pour le build) et `public/_headers` (cache long pour `/assets/*`, service worker et manifeste toujours revérifiés pour que les mises à jour arrivent, en-têtes de sécurité).
+
+**Installer sur Android** : ouvre l'URL dans Chrome, menu ⋮ → **Installer l'application**. L'app apparaît alors dans la feuille de partage (fichiers `.fit`, liens).
+
+**Google (optionnel)** : ajoute `https://<projet>.pages.dev` aux origines JavaScript autorisées du Client ID, puis dans Cloudflare, **Settings → Variables and Secrets**, ajoute `VITE_GOOGLE_CLIENT_ID` (et `VITE_NOTES_FOLDER` si besoin) pour l'environnement *Production*, et relance un déploiement. Ces variables sont lues au build, pas au runtime.
+
+À savoir : les données en mode « Ce navigateur » sont propres à chaque adresse. Une URL d'aperçu de PR ne voit donc pas les notes de l'URL de production.
+
+Tester en local avec le vrai runtime Cloudflare : `npm run pages:dev` (build puis `wrangler pages dev`, sur `http://localhost:8788`).
+
 ## Configurer Google (une fois)
 
 1. Dans [Google Cloud Console](https://console.cloud.google.com/), crée un projet.

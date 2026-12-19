@@ -1,0 +1,17 @@
+# Cloudflare Pages : en-têtes de réponse (https://developers.cloudflare.com/pages/configuration/headers/)
+# Les fichiers du build ont un hash dans leur nom et ne changent jamais : cache d'un an.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Le service worker et le manifeste sont toujours revérifiés, pour que les mises à jour arrivent sur l'app installée.
+/sw.js
+  Cache-Control: no-cache
+/share-target-sw.js
+  Cache-Control: no-cache
+/manifest.webmanifest
+  Cache-Control: no-cache
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY

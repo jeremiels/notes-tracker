@@ -27,6 +27,16 @@ export class TaskIndex {
     return [...this.byNote.values()].flatMap((n) => (n.tracker ? [n.tracker] : []));
   }
 
+  /** Whether the note is a sport tracker (`suivi::`): it lives on the Sport page, not among the notes. */
+  isTracker(noteId: string): boolean {
+    return !!this.byNote.get(noteId)?.tracker;
+  }
+
+  /** Every note but trackers. */
+  private get prose() {
+    return [...this.byNote].filter(([, n]) => !n.tracker);
+  }
+
   /** Id of the template the note was made from, if any. */
   template(noteId: string): string | undefined {
     return this.byNote.get(noteId)?.template;
@@ -37,10 +47,10 @@ export class TaskIndex {
     return this.byNote.get(noteId)?.excerpt ?? '';
   }
 
-  /** Words written across every note. */
+  /** Words written across every note (trackers aside). */
   get words(): number {
     let n = 0;
-    for (const v of this.byNote.values()) n += v.words;
+    for (const [, v] of this.prose) n += v.words;
     return n;
   }
 
@@ -51,12 +61,12 @@ export class TaskIndex {
 
   /** Every tag in use, with how many notes carry it. */
   get tagCounts(): TagCount[] {
-    return countTags([...this.byNote.values()].map((n) => n.tags));
+    return countTags(this.prose.map(([, n]) => n.tags));
   }
 
-  /** Full-text search over every note (see notes/search.ts). */
+  /** Full-text search over every note but trackers (see notes/search.ts). */
   search(query: string, limit?: number): SearchHit[] {
-    const docs = [...this.byNote].map(([id, n]) => ({ id, title: title(n.name), text: n.text, tags: n.tags }));
+    const docs = this.prose.map(([id, n]) => ({ id, title: title(n.name), text: n.text, tags: n.tags }));
     return searchNotes(docs, query, limit);
   }
 

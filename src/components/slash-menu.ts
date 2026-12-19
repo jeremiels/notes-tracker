@@ -43,6 +43,12 @@ export const ITEMS: Item[] = [
     keywords: 'tache tâche demain tomorrow date',
     run: (e, r) => datedTask(e, r, tomorrow()),
   },
+  {
+    label: 'Tâche récurrente',
+    hint: '🔁',
+    keywords: 'tache tâche recurrente récurrente repeter répéter chaque tous les routine',
+    run: (e, r) => chain(e, r).toggleTaskList().insertContent({ type: 'text', text: `@${isoDay()} 🔁 chaque semaine ` }).run(),
+  },
   { label: 'Date du jour', hint: isoDay(), keywords: 'date jour aujourdhui today', run: (e, r) => chain(e, r).insertContent({ type: 'text', text: `@${isoDay()} ` }).run() },
   { label: 'Citation', hint: '>', keywords: 'citation quote blockquote', run: (e, r) => chain(e, r).toggleBlockquote().run() },
   {

@@ -1,13 +1,32 @@
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import type { Connect } from 'vite';
+import { previewResponse } from './src/veille/server';
+
+/** `/api/preview` in `npm run dev` and `npm run preview`, like the Cloudflare Pages Function once deployed. */
+const linkPreview: Connect.NextHandleFunction = (req, res, next) => {
+  if (!req.url?.startsWith('/api/preview')) return next();
+  void previewResponse(`http://localhost${req.url}`).then(async (r) => {
+    res.statusCode = r.status;
+    r.headers.forEach((v, k) => res.setHeader(k, v));
+    res.end(await r.text());
+  });
+};
 
 export default defineConfig({
   plugins: [
+    {
+      name: 'link-preview',
+      configureServer: (server) => void server.middlewares.use(linkPreview),
+      configurePreviewServer: (server) => void server.middlewares.use(linkPreview),
+    },
     VitePWA({
       registerType: 'autoUpdate',
-      // Handles POST /share-target (receiving .fit files from the Suunto app on Android).
+      // Handles POST /share-target: .fit files from the Suunto app, links from any app (Android).
       workbox: {
         importScripts: ['share-target-sw.js'],
+        // The link preview endpoint is never answered from the cache or by index.html.
+        navigateFallbackDenylist: [/^\/api\//],
         // Inter: only the Latin subsets are cached for offline use. The SQLite wasm (Health Connect import) too.
         globPatterns: ['**/*.{js,css,html,svg,wasm}', '**/inter-latin-*.woff2'],
       },
@@ -24,7 +43,7 @@ export default defineConfig({
           action: '/share-target',
           method: 'POST',
           enctype: 'multipart/form-data',
-          params: { files: [{ name: 'file', accept: ['.fit', 'application/vnd.ant.fit', 'application/fit', 'application/octet-stream'] }] },
+          params: { title: 'title', text: 'text', url: 'url', files: [{ name: 'file', accept: ['.fit', 'application/vnd.ant.fit', 'application/fit', 'application/octet-stream'] }] },
         },
         icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
       },

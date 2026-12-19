@@ -1,20 +1,36 @@
 // Loaded by the generated service worker (workbox importScripts): share target and reminder clicks.
-// Receives .fit files shared from another app (Android share sheet), keeps them
-// in IndexedDB, then opens the app, which imports them in the Sport view.
+// Receives what another app shares (Android share sheet): .fit files for the Sport
+// view, or a link for the reading list. Keeps them in IndexedDB (see src/share/shared.ts),
+// then opens the app, which takes them.
 const DB = 'notes-tracker-share';
 
-function saveFiles(files) {
+function save(storeName, items) {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore('files', { autoIncrement: true });
+    const req = indexedDB.open(DB, 2);
+    req.onupgradeneeded = () => {
+      for (const s of ['files', 'links']) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { autoIncrement: true });
+    };
     req.onerror = () => reject(req.error);
     req.onsuccess = () => {
-      const tx = req.result.transaction('files', 'readwrite');
-      for (const f of files) tx.objectStore('files').add(f);
-      tx.oncomplete = () => resolve();
+      const tx = req.result.transaction(storeName, 'readwrite');
+      for (const item of items) tx.objectStore(storeName).add(item);
+      tx.oncomplete = () => {
+        req.result.close();
+        resolve();
+      };
       tx.onerror = () => reject(tx.error);
     };
   });
+}
+
+// Apps put the link in `url`, or often inside `text` ("Look at this https://…").
+function sharedLink(form) {
+  const url = String(form.get('url') || '');
+  const text = String(form.get('text') || '');
+  const match = /https?:\/\/[^\s<>"]+/i.exec(url) || /https?:\/\/[^\s<>"]+/i.exec(text);
+  if (!match) return undefined;
+  const title = String(form.get('title') || '').trim() || text.replace(match[0], '').trim();
+  return { url: match[0], title: title || undefined };
 }
 
 self.addEventListener('fetch', (event) => {
@@ -23,9 +39,14 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     (async () => {
       const form = await event.request.formData();
-      const files = form.getAll('file').filter((f) => f instanceof File);
-      await saveFiles(files);
-      return Response.redirect('/?shared=1', 303);
+      const files = form.getAll('file').filter((f) => f instanceof File && f.size > 0);
+      if (files.length) {
+        await save('files', files);
+        return Response.redirect('/?shared=1', 303);
+      }
+      const link = sharedLink(form);
+      if (link) await save('links', [link]);
+      return Response.redirect('/?shared=link', 303);
     })(),
   );
 });

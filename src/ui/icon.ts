@@ -5,6 +5,7 @@ import {
   PanelLeft, Plus, RefreshCw, Search, Settings, Smile, SquarePen, Sun, Trash2, X,
   BookOpen, CalendarRange, CircleDashed, MapPin, NotebookPen, Rocket, Tag, Target, User, Users,
   House, ArrowUpRight, Flame, TrendingUp, TrendingDown, Upload, Link, Repeat, Bell, Footprints, Hash, Moon, Monitor,
+  Bookmark, BookmarkCheck, ExternalLink, Play, RotateCw, Undo2,
   type IconNode,
 } from 'lucide';
 
@@ -54,6 +55,12 @@ const ICONS = {
   hash: Hash,
   moon: Moon,
   monitor: Monitor,
+  bookmark: Bookmark,
+  'bookmark-check': BookmarkCheck,
+  external: ExternalLink,
+  play: Play,
+  retry: RotateCw,
+  undo: Undo2,
 } satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof ICONS;

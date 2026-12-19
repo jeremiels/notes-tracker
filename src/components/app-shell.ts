@@ -17,7 +17,10 @@ import './home-view';
 import './command-palette';
 import type { CommandPalette, Command } from './command-palette';
 import type { SportView } from './sport-view';
-import { takeSharedFiles } from '../sport/shared-files';
+import { takeSharedFiles, takeSharedLinks } from '../share/shared';
+import './veille-view';
+import { addBookmark, cleanUrl, newVeille, removeBookmark, setRead, urlKey, withPreview, type Bookmark } from '../veille/veille';
+import { fetchPreview, type PreviewMode } from '../veille/preview';
 import type { TaskView } from './task-list';
 import type { Goals } from './home-view';
 import { addEntry, mergeDaily, newTracker, type Entry, type Tracker } from '../sport/tracker';
@@ -30,7 +33,7 @@ import { renameLinks, resolveLink } from '../notes/links';
 import type { LinkTarget } from '../editor/wiki-link';
 import { hasTag, tagKey } from '../notes/tags';
 
-type View = 'home' | TaskView | 'sport' | 'settings';
+type View = 'home' | TaskView | 'sport' | 'veille' | 'settings';
 
 /** Shown instead of the app when storage needs a click (folder permission, Google sign-in). */
 interface Blocker {
@@ -44,7 +47,7 @@ const SAVE_DELAY = 800;
 const SYNC_DELAY = 5000;
 const TOAST_DELAY = 8000;
 const EMOJIS = [...'📝📌📚💡✅🎯🗓️⭐🔥🚀🏠🏃🚴🏊🧗🥗💪🧘🎵🎨📷✈️🌍🌱🐶☕🍕💼💰📈🧠🔧💻📱🎮🎁❤️😊🤔⚠️🔒🎓📖🛒🧹🌙🏆🎉'.matchAll(/\p{Extended_Pictographic}\uFE0F?/gu)].map((m) => m[0]);
-const VIEW_LABELS: Record<View, string> = { home: 'Accueil', today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', sport: 'Sport', settings: 'Réglages' };
+const VIEW_LABELS: Record<View, string> = { home: 'Accueil', today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', sport: 'Sport', veille: 'Veille', settings: 'Réglages' };
 
 export class AppShell extends LitElement {
   static properties = {
@@ -68,7 +71,15 @@ export class AppShell extends LitElement {
     tagFilter: { state: true },
     tagsOpen: { state: true },
     allTags: { state: true },
+    bookmarks: { state: true },
+    previewing: { state: true },
   };
+  /** The reading list, newest first. */
+  declare bookmarks: Bookmark[];
+  /** Links whose preview is being fetched. */
+  declare previewing: Set<string>;
+  /** Reading-list writes, one after the other, so two quick pastes can't overwrite each other. */
+  private veilleQueue: Promise<unknown> = Promise.resolve();
   /** Distance goals, from the notes folder's settings file. */
   declare goals: Goals;
   /** Tag the sidebar's note list is filtered on (a tag key, without `#`). */
@@ -121,6 +132,8 @@ export class AppShell extends LitElement {
     this.view = 'home';
     this.tasks = [];
     this.trackers = [];
+    this.bookmarks = [];
+    this.previewing = new Set();
     this.syncState = '';
     this.menu = false;
     this.notesOpen = true;
@@ -246,10 +259,17 @@ export class AppShell extends LitElement {
     await this.refresh();
   }
 
-  /** Opened from the Android share sheet with .fit files: show them in the Sport view. */
+  /** Opened from the Android share sheet: .fit files go to the Sport view, a link to the reading list. */
   private async importShared() {
-    if (!new URLSearchParams(location.search).has('shared')) return;
+    const shared = new URLSearchParams(location.search).get('shared');
+    if (!shared) return;
     history.replaceState(null, '', location.pathname);
+    if (shared === 'link') {
+      const links = (await this.run(takeSharedLinks)) ?? [];
+      await this.showView('veille');
+      for (const l of links) void this.addLink(l.url, l.title);
+      return;
+    }
     const files = await this.run(takeSharedFiles);
     if (!files?.length) return;
     await this.showView('sport');
@@ -316,6 +336,7 @@ export class AppShell extends LitElement {
   private syncIndex() {
     this.tasks = this.index.all;
     this.trackers = this.index.trackers.sort((a, b) => a.noteName.localeCompare(b.noteName));
+    this.bookmarks = this.index.bookmarks;
     this.scheduleReminders();
   }
 
@@ -362,6 +383,57 @@ export class AppShell extends LitElement {
     if (!meta) return;
     this.notes = [meta, ...this.notes.filter((n) => n.id !== meta.id)];
     this.syncIndex();
+  }
+
+  /**
+   * Changes the reading list's note, creating « Veille » on the first saved link.
+   * Writes are queued; the open raw document, if it is this one, is saved first.
+   */
+  private editVeille(change: (md: string) => string): Promise<boolean> {
+    const next = this.veilleQueue.then(async () => {
+      const id = this.index.veilleId;
+      if (id && this.current?.id === id) await this.flush();
+      const meta = await this.run(async () => {
+        const md = change(id ? await this.store.read(id) : newVeille());
+        const meta = id ? await this.store.write(id, md) : await this.store.create(uniqueName('Veille', this.takenNames()), md);
+        this.index.set(meta, md);
+        if (this.current?.id === meta.id) {
+          this.current = meta;
+          this.content = md;
+        }
+        return meta;
+      });
+      if (!meta) return false;
+      this.notes = [meta, ...this.notes.filter((n) => n.id !== meta.id)];
+      this.syncIndex();
+      return true;
+    });
+    this.veilleQueue = next;
+    return next;
+  }
+
+  /** Saves a link right away, then adds its preview when (and if) it comes. */
+  private async addLink(raw: string, sharedTitle?: string) {
+    const url = cleanUrl(raw);
+    if (!url) return;
+    if (!(await this.editVeille((md) => addBookmark(md, { url, added: isoDay() })))) return;
+    const saved = this.bookmarks.find((b) => urlKey(b.url) === urlKey(url));
+    if (saved?.title && saved.image) return;
+    await this.loadPreview(saved?.url ?? url, sharedTitle);
+  }
+
+  private async loadPreview(url: string, fallbackTitle?: string) {
+    this.previewing = new Set([...this.previewing, url]);
+    const p = await fetchPreview(url);
+    this.previewing = new Set([...this.previewing].filter((u) => u !== url));
+    const title = p.title ?? fallbackTitle;
+    if (title || p.image || p.description) await this.editVeille((md) => withPreview(md, url, { ...p, title }));
+    else if (settings.previews !== 'off') this.error = 'Aperçu introuvable pour ce lien : il est enregistré sans image.';
+  }
+
+  private setPreviews(mode: PreviewMode) {
+    settings.previews = mode;
+    this.requestUpdate();
   }
 
   /** Pushes dated tasks to Google Calendar, debounced. Only once every note is indexed. */
@@ -637,6 +709,18 @@ export class AppShell extends LitElement {
                 · ou <code>⏰ 08:30</code> sur une tâche</p>`
             : nothing}
         </div>
+        <h2 class="section-label">Veille : aperçus des liens</h2>
+        <div class="card">
+          ${([
+            ['app', 'Par le serveur de l’app', 'Titre et image lus par l’app elle-même (/api/preview), sans service tiers. Sans ce serveur, le lien est gardé sans aperçu.'],
+            ['microlink', 'Par Microlink', 'Service externe (microlink.io) : il reçoit l’adresse des liens. Gratuit, environ 50 liens par jour.'],
+            ['off', 'Désactivés', 'Rien n’est demandé à personne : les liens sont gardés avec leur adresse (et la miniature des vidéos YouTube).'],
+          ] as const).map(([value, label, hint]) => html`
+            <label class="option">
+              <input type="radio" name="previews" .checked=${settings.previews === value} @change=${() => this.setPreviews(value)} />
+              <span><b>${label}</b><small>${hint}</small></span>
+            </label>`)}
+        </div>
         <h2 class="section-label">Google Agenda</h2>
         <div class="card">
           <label class="option ${google ? '' : 'disabled'}">
@@ -675,7 +759,7 @@ export class AppShell extends LitElement {
         id: `new:${t.id}`, label: `Nouvelle note : ${t.label}`, section: 'Actions', icon: t.glyph, color: t.hue,
         keywords: `creer ajouter modele template ${t.hint}`, run: () => void this.create(t),
       })),
-      nav('home', 'home'), nav('today', 'sun'), nav('upcoming', 'calendar'), nav('inbox', 'inbox'), nav('sport', 'activity'), nav('settings', 'settings'),
+      nav('home', 'home'), nav('today', 'sun'), nav('upcoming', 'calendar'), nav('inbox', 'inbox'), nav('sport', 'activity'), nav('veille', 'bookmark'), nav('settings', 'settings'),
     ];
     if (this.signedIn && settings.calendar) {
       actions.push({ id: 'sync', label: 'Synchroniser l’agenda', section: 'Actions', icon: 'sync', keywords: 'google calendar', run: () => void this.syncCalendar() });
@@ -859,11 +943,11 @@ export class AppShell extends LitElement {
 
   private proseCache?: { notes: NoteMeta[]; trackers: Tracker[]; prose: NoteMeta[] };
 
-  /** Notes as lists show them: sport trackers live on the Sport page, not among the notes. */
+  /** Notes as lists show them: sport trackers and the reading list live on their own pages, not among the notes. */
   private get proseNotes(): NoteMeta[] {
     const c = this.proseCache;
     if (c?.notes === this.notes && c.trackers === this.trackers) return c.prose;
-    const prose = this.notes.filter((n) => !this.index.isTracker(n.id));
+    const prose = this.notes.filter((n) => !this.index.isData(n.id));
     this.proseCache = { notes: this.notes, trackers: this.trackers, prose };
     return prose;
   }
@@ -874,9 +958,11 @@ export class AppShell extends LitElement {
     return f ? this.proseNotes.filter((n) => hasTag(this.index.tags(n.id), f)) : this.proseNotes;
   }
 
-  /** The open note is a sport tracker: edited as raw text, reached from the Sport page. */
-  private get editingTracker(): boolean {
-    return !!this.current && this.index.isTracker(this.current.id);
+  /** The open note is a sport tracker or the reading list: edited as raw text, reached from its page. */
+  private get editingData(): 'sport' | 'veille' | undefined {
+    if (!this.current) return undefined;
+    if (this.index.isTracker(this.current.id)) return 'sport';
+    return this.index.isVeille(this.current.id) ? 'veille' : undefined;
   }
 
   private renderSidebar() {
@@ -900,6 +986,7 @@ export class AppShell extends LitElement {
           ${navItem('upcoming', 'calendar')}
           ${navItem('inbox', 'inbox')}
           ${navItem('sport', 'activity')}
+          ${navItem('veille', 'bookmark')}
         </nav>
         ${this.renderTags()}
         <div class="section">
@@ -954,8 +1041,8 @@ export class AppShell extends LitElement {
         <div class="topbar">
           ${menuBtn}
           <nav class="crumbs" aria-label="Fil d'Ariane">
-            ${this.editingTracker
-              ? html`<button class="crumb-link" @click=${() => this.showView('sport')}>Sport</button><span class="sep">/</span><span class="crumb"><span class="glyph">${icon('activity')}</span>${title(this.current.name)}</span>`
+            ${this.editingData
+              ? html`<button class="crumb-link" @click=${() => this.showView(this.editingData!)}>${VIEW_LABELS[this.editingData]}</button><span class="sep">/</span><span class="crumb"><span class="glyph">${icon(this.editingData === 'sport' ? 'activity' : 'bookmark')}</span>${title(this.current.name)}</span>`
               : html`<span class="muted">Notes</span><span class="sep">/</span><span class="crumb">${this.noteIcon(getTemplateId(this.content))}${title(this.current.name)}</span>`}
           </nav>
           <span class="status ${this.save}" title=${save.label}>${icon(save.name)}<span>${save.label}</span></span>
@@ -985,14 +1072,17 @@ export class AppShell extends LitElement {
           ${this.view === 'settings' ? this.renderSettings() : nothing}
         </div>`;
     }
-    if (this.current && this.editingTracker) {
+    if (this.current && this.editingData) {
+      const sport = this.editingData === 'sport';
       return html`
         <div class="page doc raw">
           <input class="title" .value=${title(this.current.name)} @change=${this.rename} aria-label="Titre" placeholder="Sans titre" />
-          <p class="raw-hint">Document du suivi, en texte brut : <code>suivi::</code> (unité), <code>objectif::</code> (par jour), puis une ligne <code>- AAAA-MM-JJ valeur commentaire</code> par entrée.</p>
-          <textarea class="raw-text" spellcheck="false" aria-label="Contenu du suivi" .value=${this.content}
+          ${sport
+            ? html`<p class="raw-hint">Document du suivi, en texte brut : <code>suivi::</code> (unité), <code>objectif::</code> (par jour), puis une ligne <code>- AAAA-MM-JJ valeur commentaire</code> par entrée.</p>`
+            : html`<p class="raw-hint">Document de la veille, en texte brut : <code>veille::</code>, puis une ligne <code>- AAAA-MM-JJ [titre](lien)</code> par lien (<code>✅ AAAA-MM-JJ</code> s’il est lu), suivie si besoin de <code>![](image)</code> et <code>&gt; description</code>.</p>`}
+          <textarea class="raw-text" spellcheck="false" aria-label=${sport ? 'Contenu du suivi' : 'Contenu de la veille'} .value=${this.content}
             @input=${(e: InputEvent) => this.onChange(new CustomEvent('change', { detail: (e.target as HTMLTextAreaElement).value }))}></textarea>
-          <button class="btn" @click=${() => this.showView('sport')}>${icon('activity')}Retour au sport</button>
+          <button class="btn" @click=${() => this.showView(this.editingData!)}>${icon(sport ? 'activity' : 'bookmark')}${sport ? 'Retour au sport' : 'Retour à la veille'}</button>
         </div>`;
     }
     if (this.current) {
@@ -1016,6 +1106,19 @@ export class AppShell extends LitElement {
         @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
       ></sport-view></div>`;
     }
+    if (this.view === 'veille') {
+      return html`<div class="page wide"><veille-view
+        .bookmarks=${this.bookmarks}
+        .loading=${this.previewing}
+        .noteId=${this.index.veilleId}
+        @add-link=${(e: CustomEvent<{ url: string }>) => this.addLink(e.detail.url)}
+        @set-read=${(e: CustomEvent<{ url: string; read: boolean }>) => this.editVeille((md) => setRead(md, e.detail.url, e.detail.read ? isoDay() : undefined))}
+        @remove-link=${(e: CustomEvent<Bookmark>) => this.editVeille((md) => removeBookmark(md, e.detail.url))}
+        @restore-link=${(e: CustomEvent<Bookmark>) => this.editVeille((md) => addBookmark(md, e.detail))}
+        @refresh-preview=${(e: CustomEvent<string>) => this.loadPreview(e.detail)}
+        @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
+      ></veille-view></div>`;
+    }
     if (this.view === 'home' || this.view === 'note') {
       return html`<div class="page home"><home-view
         .notes=${this.proseNotes}
@@ -1023,6 +1126,9 @@ export class AppShell extends LitElement {
         .trackers=${this.trackers}
         .words=${this.index.words}
         .goals=${this.goals}
+        .bookmarks=${this.bookmarks}
+        .loadingLinks=${this.previewing}
+        @add-link=${(e: CustomEvent<{ url: string }>) => this.addLink(e.detail.url)}
         @set-goals=${this.setGoals}
         .noteIcon=${(id: string) => this.noteIcon(this.index.template(id))}
         .excerpt=${(id: string) => this.index.excerpt(id)}

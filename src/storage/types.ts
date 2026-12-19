@@ -3,16 +3,29 @@ export interface NoteMeta {
   id: string;
   name: string; // file name, e.g. "Courses.md"
   modified: string; // ISO date
+  /** Folder path from the notes root, "Projets/Client" ("" or absent = root). */
+  folder?: string;
 }
 
 export interface NoteStore {
   readonly label: string;
   list(): Promise<NoteMeta[]>;
   read(id: string): Promise<string>;
-  create(name: string, content: string): Promise<NoteMeta>;
+  /** Creates the note in `folder` (default: the root). */
+  create(name: string, content: string, folder?: string): Promise<NoteMeta>;
   write(id: string, content: string): Promise<NoteMeta>;
   rename(id: string, name: string): Promise<NoteMeta>;
   remove(id: string): Promise<void>;
+  /** Every folder path under the notes root, empty ones included (hidden ones like `.trash` left out). */
+  folders(): Promise<string[]>;
+  /** Creates the folder and any missing parent. */
+  createFolder(path: string): Promise<void>;
+  /** Moves the note into the folder ("" = root). The id may change (local folder: ids are paths). */
+  move(id: string, folder: string): Promise<NoteMeta>;
+  /** Renames the folder's last segment. Ids of notes inside may change. */
+  renameFolder(path: string, name: string): Promise<void>;
+  /** Removes the folder; refuses if it still holds notes. */
+  removeFolder(path: string): Promise<void>;
   /** Small JSON settings shared across devices (e.g. the Google Calendar id). */
   getConfig(): Promise<Config>;
   setConfig(config: Config): Promise<void>;
@@ -22,3 +35,6 @@ export type Config = Record<string, string>;
 
 export const ensureMd = (name: string) => (name.toLowerCase().endsWith('.md') ? name : `${name}.md`);
 export const title = (name: string) => name.replace(/\.md$/i, '');
+export const folderOf = (note: NoteMeta) => note.folder ?? '';
+/** A folder or file name that the three backends (and Windows) accept. */
+export const cleanName = (name: string) => name.replace(/[\\/:*?"<>|]/g, '-').trim();

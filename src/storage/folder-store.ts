@@ -1,10 +1,12 @@
-import { ensureMd, type Config, type NoteMeta, type NoteStore } from './types';
+import { ancestors, baseName, joinPath, parentPath } from '../notes/folders';
+import { cleanName, ensureMd, type Config, type NoteMeta, type NoteStore } from './types';
 
 /**
  * Notes as .md files in a folder on this computer (File System Access API,
  * Chrome/Edge on desktop). No cloud involved; the folder can be an Obsidian vault.
  * Ids are paths relative to the folder ("Sport/Course.md"). Sub-folders are read;
  * hidden ones (.obsidian, .trash…) are skipped. Deleted notes go to `.trash/`.
+ * Folders made in the app are real sub-folders, as in Obsidian.
  */
 type Dir = FileSystemDirectoryHandle & {
   values(): AsyncIterable<FileSystemHandle>;
@@ -86,7 +88,7 @@ export class FolderStore implements NoteStore {
 
   private async meta(path: string): Promise<NoteMeta> {
     const f = await (await this.file(path)).getFile();
-    return { id: path, name: f.name, modified: new Date(f.lastModified).toISOString() };
+    return { id: path, name: f.name, modified: new Date(f.lastModified).toISOString(), folder: parentPath(path) };
   }
 
   private async exists(path: string) {
@@ -106,7 +108,7 @@ export class FolderStore implements NoteStore {
         if (h.kind === 'directory') await walk(h as Dir, `${prefix}${h.name}/`);
         else if (h.name.toLowerCase().endsWith('.md')) {
           const f = await (h as FileSystemFileHandle).getFile();
-          out.push({ id: `${prefix}${h.name}`, name: h.name, modified: new Date(f.lastModified).toISOString() });
+          out.push({ id: `${prefix}${h.name}`, name: h.name, modified: new Date(f.lastModified).toISOString(), folder: prefix.slice(0, -1) });
         }
       }
     };
@@ -125,23 +127,85 @@ export class FolderStore implements NoteStore {
     return this.meta(id);
   }
 
-  async create(name: string, content: string) {
-    const base = ensureMd(name).replace(/[\\/:*?"<>|]/g, '-');
+  /** A free path for `name` in `folder`: "Note.md", else "Note 2.md"… */
+  private async freePath(folder: string, name: string) {
+    const base = joinPath(folder, cleanName(ensureMd(name)));
     let path = base;
     for (let i = 2; await this.exists(path); i++) path = base.replace(/\.md$/i, ` ${i}.md`);
-    return this.write(path, content);
+    return path;
+  }
+
+  async create(name: string, content: string, folder = '') {
+    return this.write(await this.freePath(folder, name), content);
+  }
+
+  /** Moves a note by copying it, then deleting the old file (no move in the File System Access API). */
+  private async relocate(id: string, target: string) {
+    if (target === id) return this.meta(id);
+    if (await this.exists(target)) throw new Error('Une note porte déjà ce nom à cet endroit');
+    const meta = await this.write(target, await this.read(id));
+    const [dir, file] = await this.parentOf(id);
+    await dir.removeEntry(file);
+    return meta;
   }
 
   async rename(id: string, name: string) {
-    const [dir] = await this.parentOf(id);
-    const prefix = id.includes('/') ? id.slice(0, id.lastIndexOf('/') + 1) : '';
-    const target = `${prefix}${ensureMd(name).replace(/[\\/:*?"<>|]/g, '-')}`;
-    if (target === id) return this.meta(id);
-    if (await this.exists(target)) throw new Error('Une note porte déjà ce nom');
-    const content = await this.read(id);
-    const meta = await this.write(target, content);
-    await dir.removeEntry(id.slice(prefix.length));
-    return meta;
+    return this.relocate(id, joinPath(parentPath(id), cleanName(ensureMd(name))));
+  }
+
+  async move(id: string, folder: string) {
+    return this.relocate(id, joinPath(folder, baseName(id)));
+  }
+
+  private async folderHandle(path: string, create = false): Promise<Dir> {
+    let dir = this.dir as FileSystemDirectoryHandle;
+    for (const p of ancestors(path).map(baseName)) dir = await dir.getDirectoryHandle(p, { create });
+    return dir as Dir;
+  }
+
+  async folders() {
+    const out: string[] = [];
+    const walk = async (dir: Dir, prefix: string) => {
+      for await (const h of dir.values()) {
+        if (h.kind !== 'directory' || h.name.startsWith('.')) continue;
+        out.push(prefix + h.name);
+        await walk(h as Dir, `${prefix}${h.name}/`);
+      }
+    };
+    await walk(this.dir, '');
+    return out.sort();
+  }
+
+  async createFolder(path: string) {
+    await this.folderHandle(path, true);
+  }
+
+  /** Copies the whole folder (attachments too) under its new name, then deletes the old one. */
+  async renameFolder(path: string, name: string) {
+    const to = joinPath(parentPath(path), cleanName(name));
+    if (to === path) return;
+    const parent = await this.folderHandle(parentPath(path));
+    const taken = await parent.getDirectoryHandle(cleanName(name)).then(() => true, () => false);
+    if (taken) throw new Error('Un dossier porte déjà ce nom');
+    const copy = async (from: Dir, into: FileSystemDirectoryHandle) => {
+      for await (const h of from.values()) {
+        if (h.kind === 'directory') await copy(h as Dir, await into.getDirectoryHandle(h.name, { create: true }));
+        else {
+          const w = await (await into.getFileHandle(h.name, { create: true })).createWritable();
+          await w.write(await (h as FileSystemFileHandle).getFile());
+          await w.close();
+        }
+      }
+    };
+    await copy(await this.folderHandle(path), await parent.getDirectoryHandle(cleanName(name), { create: true }));
+    await parent.removeEntry(baseName(path), { recursive: true });
+  }
+
+  async removeFolder(path: string) {
+    // Without `recursive`, the browser refuses to delete a folder that still holds files.
+    await (await this.folderHandle(parentPath(path))).removeEntry(baseName(path)).catch(() => {
+      throw new Error('Le dossier n’est pas vide');
+    });
   }
 
   async remove(id: string) {

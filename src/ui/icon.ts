@@ -6,6 +6,7 @@ import {
   BookOpen, CalendarRange, CircleDashed, MapPin, NotebookPen, Rocket, Tag, Target, User, Users,
   House, ArrowUpRight, Flame, TrendingUp, TrendingDown, Upload, Link, Repeat, Bell, Footprints, Hash, Moon, Monitor, Ticket,
   Bookmark, BookmarkCheck, ExternalLink, Play, RotateCw, Undo2, Briefcase, ChevronLeft,
+  Folder, FolderOpen, FolderPlus, FolderInput, Pencil,
   type IconNode,
 } from 'lucide';
 
@@ -64,6 +65,11 @@ const ICONS = {
   retry: RotateCw,
   undo: Undo2,
   ticket: Ticket,
+  folder: Folder,
+  'folder-open': FolderOpen,
+  'folder-plus': FolderPlus,
+  'folder-move': FolderInput,
+  pencil: Pencil,
 } satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof ICONS;

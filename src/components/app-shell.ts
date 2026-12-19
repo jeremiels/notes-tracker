@@ -5,7 +5,10 @@ import { settings, type StorageMode } from '../settings';
 import { getTheme, setTheme, type Theme } from '../theme';
 import { DriveStore } from '../storage/drive-store';
 import { LocalStore } from '../storage/local-store';
-import { title, type NoteMeta, type NoteStore } from '../storage/types';
+import { folderOf, title, type NoteMeta, type NoteStore } from '../storage/types';
+import { ancestors, baseName, buildTree, joinPath, parentPath, rebase, within, type FolderNode } from '../notes/folders';
+import './note-tree';
+import type { NoteTree } from './note-tree';
 import { CalendarSync } from '../calendar/calendar-sync';
 import { completeTask, isoDay, recurAfterEdit, type Task } from '../tasks/parse';
 import { Reminders } from '../tasks/reminders';
@@ -78,7 +81,13 @@ export class AppShell extends LitElement {
     allTags: { state: true },
     bookmarks: { state: true },
     previewing: { state: true },
+    folders: { state: true },
+    openFolders: { state: true },
   };
+  /** Every folder path of the notes folder, empty ones included. */
+  declare folders: string[];
+  /** Folders expanded in the sidebar (kept per device). */
+  declare openFolders: Set<string>;
   /** The reading list, newest first. */
   declare bookmarks: Bookmark[];
   /** Links whose preview is being fetched. */
@@ -154,6 +163,8 @@ export class AppShell extends LitElement {
     this.goals = {};
     this.tagsOpen = true;
     this.allTags = false;
+    this.folders = [];
+    this.openFolders = new Set(JSON.parse(localStorage.getItem('nt.openFolders') ?? '[]'));
   }
 
   connectedCallback() {
@@ -235,6 +246,7 @@ export class AppShell extends LitElement {
     this.blocker = undefined;
     this.index.clear();
     this.notes = [];
+    this.folders = [];
     this.goals = {};
     this.syncIndex();
     this.syncState = '';
@@ -319,6 +331,7 @@ export class AppShell extends LitElement {
     const notes = await this.run(() => this.store.list());
     if (!notes) return;
     this.notes = notes.sort((a, b) => b.modified.localeCompare(a.modified));
+    this.folders = (await this.run(() => this.store.folders())) ?? [];
     void this.loadGoals();
     this.indexReady = false;
     if ((await this.run(() => this.index.refresh(this.store, this.notes))) === undefined && this.error) return;
@@ -535,6 +548,7 @@ export class AppShell extends LitElement {
     this.content = text;
     this.view = 'note';
     this.menu = false;
+    this.expand(folderOf(note));
   }
 
   /** A click on `[[Note]]`: opens the note, or creates it when it doesn't exist yet (as Obsidian does). */
@@ -566,14 +580,16 @@ export class AppShell extends LitElement {
     return new Set(this.notes.filter((n) => n.id !== exceptId).map((n) => title(n.name)));
   }
 
-  /** Creates a note from a template (blank by default) and opens it. */
-  private async create(template: Template = TEMPLATES[0], named?: string) {
+  /** Creates a note from a template (blank by default), in a folder (the root by default), and opens it. */
+  private async create(template: Template = TEMPLATES[0], named?: string, folder = '') {
     await this.flush();
     const now = new Date();
     const name = named ?? uniqueName(template.name(now), this.takenNames());
     const md = setSpace(template.body(now), this.space);
-    const note = await this.run(() => this.store.create(name, md));
+    const note = await this.run(() => this.store.create(name, md, folder));
     if (!note) return;
+    if (folder && !this.folders.includes(folder)) this.folders = [...this.folders, ...ancestors(folder)];
+    this.expand(folder);
     this.notes = [note, ...this.notes];
     this.current = note;
     this.content = md;
@@ -634,14 +650,85 @@ export class AppShell extends LitElement {
     if (!this.current || !name || name === title(this.current.name)) return;
     const old = title(this.current.name);
     const linking = this.index.backlinks(this.current.id, this.current.name);
-    const meta = await this.run(() => this.store.rename(this.current!.id, name));
+    const oldId = this.current.id;
+    const meta = await this.run(() => this.store.rename(oldId, name));
     if (!meta) return;
-    this.current = meta;
-    this.notes = this.notes.map((n) => (n.id === meta.id ? meta : n));
-    this.index.set(meta, this.content);
+    this.replaceNote(oldId, meta, this.content);
     await this.relink(linking.map((b) => b.noteId), old, title(meta.name));
     this.syncIndex();
     this.scheduleSync();
+  }
+
+  /**
+   * Puts the note's new metadata in place of the old one. A local folder's ids are paths,
+   * so a rename or a move changes the id: the index and the open note follow.
+   */
+  private replaceNote(oldId: string, meta: NoteMeta, content?: string) {
+    this.notes = this.notes.map((n) => (n.id === oldId ? meta : n));
+    if (oldId !== meta.id) this.index.delete(oldId);
+    if (content !== undefined) this.index.set(meta, content);
+    if (this.current?.id === oldId) this.current = meta;
+  }
+
+  /** Opens the folder and its parents in the sidebar. */
+  private expand(folder: string) {
+    const missing = ancestors(folder).filter((f) => !this.openFolders.has(f));
+    if (missing.length) this.setOpenFolders(new Set([...this.openFolders, ...missing]));
+  }
+
+  private setOpenFolders(open: Set<string>) {
+    this.openFolders = open;
+    localStorage.setItem('nt.openFolders', JSON.stringify([...open]));
+  }
+
+  private toggleFolder(path: string) {
+    const open = new Set(this.openFolders);
+    if (!open.delete(path)) open.add(path);
+    this.setOpenFolders(open);
+  }
+
+  private async createFolder(path: string) {
+    if (this.folders.includes(path)) return this.expand(path);
+    if ((await this.run(() => this.store.createFolder(path))) === undefined && this.error) return;
+    this.folders = [...new Set([...this.folders, ...ancestors(path)])].sort();
+    this.expand(path);
+  }
+
+  /** Renames a folder; a local folder's notes inside get new ids, so the list is read again. */
+  private async renameFolder(path: string, name: string) {
+    if (name === baseName(path)) return;
+    await this.flush();
+    const to = joinPath(parentPath(path), name);
+    const current = this.current;
+    if ((await this.run(() => this.store.renameFolder(path, name))) === undefined && this.error) return;
+    this.setOpenFolders(new Set([...this.openFolders].map((f) => rebase(f, path, to))));
+    await this.refresh();
+    if (current && within(folderOf(current), path)) {
+      const folder = rebase(folderOf(current), path, to);
+      this.current = this.notes.find((n) => n.name === current.name && folderOf(n) === folder) ?? this.current;
+    }
+  }
+
+  private async removeFolder(path: string) {
+    if ((await this.run(() => this.store.removeFolder(path))) === undefined && this.error) return;
+    this.folders = this.folders.filter((f) => !within(f, path));
+    this.setOpenFolders(new Set([...this.openFolders].filter((f) => !within(f, path))));
+  }
+
+  /** Moves a note into a folder ("" = the root). */
+  private async moveToFolder(id: string, folder: string) {
+    const note = this.notes.find((n) => n.id === id);
+    if (!note || folderOf(note) === folder) return;
+    if (this.current?.id === id) await this.flush();
+    const meta = await this.run(() => this.store.move(id, folder));
+    if (!meta) return;
+    const content = meta.id === id ? undefined : this.current?.id === id ? this.content : await this.run(() => this.store.read(meta.id));
+    this.replaceNote(id, meta, content);
+    if (meta.id !== id) {
+      this.syncIndex();
+      this.scheduleSync();
+    }
+    this.expand(folder);
   }
 
   /** Points `[[old]]` links of the given notes to the renamed note. */
@@ -992,6 +1079,30 @@ export class AppShell extends LitElement {
     return !setSpace(this.content, 'perso').trim();
   }
 
+  /** « Déplacer vers » in the note's ⋯ menu: the way to file a note on a phone, where notes can't be dragged. */
+  private renderMoveMenu() {
+    if (!this.current || !this.folders.length) return nothing;
+    const here = folderOf(this.current);
+    const targets = ['', ...this.folders].filter((f) => f !== here);
+    const move = async (f: string) => {
+      this.more = false;
+      await this.moveToFolder(this.current!.id, f);
+    };
+    return html`<div class="menu-label">${icon('folder-move')}Déplacer vers</div>
+      <div class="menu-folders">
+        ${targets.map((f) => html`<button role="menuitem" style="--depth: ${f ? f.split('/').length - 1 : 0}" @click=${() => move(f)}>
+          ${icon(f ? 'folder' : 'file')}<span class="label">${f ? baseName(f) : 'Racine des notes'}</span></button>`)}
+      </div>
+      <div class="menu-sep"></div>`;
+  }
+
+  /** A folder in the breadcrumb: shows it in the sidebar. */
+  private revealFolder(folder: string) {
+    this.notesOpen = true;
+    this.expand(folder);
+    this.menu = true;
+  }
+
   private async deleteFromMenu() {
     this.more = false;
     await this.removeNote();
@@ -1013,6 +1124,22 @@ export class AppShell extends LitElement {
     const f = this.tagFilter;
     const notes = this.spaceNotes;
     return f ? notes.filter((n) => hasTag(this.index.tags(n.id), f)) : notes;
+  }
+
+  /** The sidebar's folders and notes. Empty folders show in both spaces, but not while a tag filters the list. */
+  private get tree(): FolderNode {
+    return buildTree(this.visibleNotes, this.folders, this.notes, !this.tagFilter);
+  }
+
+  /** Folders holding at least one note, hidden ones (sport trackers…) included: they can't be deleted. */
+  private get usedFolders(): Set<string> {
+    return new Set(this.notes.flatMap((n) => ancestors(folderOf(n))));
+  }
+
+  private async newRootFolder() {
+    this.notesOpen = true;
+    await this.updateComplete;
+    this.shadowRoot!.querySelector<NoteTree>('note-tree')?.newFolder('');
   }
 
   /** Notes of the active space. */
@@ -1090,18 +1217,30 @@ export class AppShell extends LitElement {
                 #${this.tagFilter}${icon('x')}
               </button>`
             : nothing}
-          <button class="icon-btn small" @click=${() => this.create()} title="Nouvelle note" aria-label="Nouvelle note" ?disabled=${!!this.blocker}>${icon('plus')}</button>
+          <span class="section-actions">
+            <button class="icon-btn small" @click=${this.newRootFolder} title="Nouveau dossier" aria-label="Nouveau dossier" ?disabled=${!!this.blocker}>${icon('folder-plus')}</button>
+            <button class="icon-btn small" @click=${() => this.create()} title="Nouvelle note" aria-label="Nouvelle note" ?disabled=${!!this.blocker}>${icon('plus')}</button>
+          </span>
         </div>
-        <ul ?hidden=${!this.notesOpen}>
-          ${this.visibleNotes.map(
-            (n) => html`<li>
-              <button class="item ${n.id === this.current?.id ? 'active' : ''}" @click=${() => this.open(n)}>
-                ${this.noteIcon(this.index.template(n.id))}<span class="label">${title(n.name)}</span>
-              </button>
-            </li>`,
-          )}
-          ${this.visibleNotes.length || this.blocker ? nothing : html`<li class="none">${this.tagFilter ? 'Aucune note avec ce tag' : 'Aucune note'}</li>`}
-        </ul>
+        <div class="tree" ?hidden=${!this.notesOpen}>
+          ${this.blocker
+            ? nothing
+            : html`<note-tree
+                .tree=${this.tree}
+                .currentId=${this.current?.id}
+                .open=${this.openFolders}
+                .used=${this.usedFolders}
+                .glyph=${(id: string) => this.noteIcon(this.index.template(id))}
+                .emptyText=${this.tagFilter ? 'Aucune note avec ce tag' : 'Aucune note'}
+                @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
+                @toggle-folder=${(e: CustomEvent<string>) => this.toggleFolder(e.detail)}
+                @move-note=${(e: CustomEvent<{ id: string; folder: string }>) => this.moveToFolder(e.detail.id, e.detail.folder)}
+                @new-note=${(e: CustomEvent<string>) => this.create(TEMPLATES[0], undefined, e.detail)}
+                @create-folder=${(e: CustomEvent<string>) => this.createFolder(e.detail)}
+                @rename-folder=${(e: CustomEvent<{ path: string; name: string }>) => this.renameFolder(e.detail.path, e.detail.name)}
+                @remove-folder=${(e: CustomEvent<string>) => this.removeFolder(e.detail)}
+              ></note-tree>`}
+        </div>
         <footer>
           ${this.signedIn && settings.calendar
             ? html`<button class="item" @click=${() => this.syncCalendar()} title="Synchroniser maintenant">
@@ -1137,13 +1276,14 @@ export class AppShell extends LitElement {
               ? html`<button class="crumb-link" @click=${() => this.showView(this.editingData!)}>${VIEW_LABELS[this.editingData]}</button><span class="sep">/</span><span class="crumb"><span class="glyph">${icon(this.editingData === 'sport' ? 'activity' : 'bookmark')}</span>${title(this.current.name)}</span>`
               : getTemplateId(this.content) === EVENT_TEMPLATE
               ? html`<button class="crumb-link" @click=${() => this.showView('events')}>Événements</button><span class="sep">/</span><span class="crumb">${this.noteIcon(EVENT_TEMPLATE)}${title(this.current.name)}</span>`
-              : html`<span class="muted">Notes</span><span class="sep">/</span><span class="crumb">${this.noteIcon(getTemplateId(this.content))}${title(this.current.name)}</span>`}
+              : html`<span class="muted">Notes</span>${ancestors(folderOf(this.current)).map((f) => html`<span class="sep">/</span><button class="crumb-link" @click=${() => this.revealFolder(f)}>${baseName(f)}</button>`)}<span class="sep">/</span><span class="crumb">${this.noteIcon(getTemplateId(this.content))}${title(this.current.name)}</span>`}
           </nav>
           <span class="status ${this.save}" title=${save.label}>${icon(save.name)}<span>${save.label}</span></span>
           <div class="more">
             <button class="icon-btn" @click=${this.toggleMore} aria-label="Plus d'actions" aria-expanded=${this.more}>${icon('more')}</button>
             ${this.more
               ? html`<div class="menu" role="menu">
+                  ${this.editingData ? nothing : this.renderMoveMenu()}
                   <button role="menuitem" class="danger" @click=${this.deleteFromMenu}>${icon('trash')}Supprimer la note</button>
                 </div>`
               : nothing}
@@ -1295,6 +1435,9 @@ export class AppShell extends LitElement {
     .section { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; padding-right: 2px; }
     .section-head { display: flex; align-items: center; gap: 4px; height: 26px; padding: 0 6px 0 4px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); font-size: 12px; font-weight: 500; cursor: pointer; }
     .section-head:hover { background: var(--hover); color: var(--text-2); }
+    .section-actions { display: flex; gap: 1px; }
+    .tree { flex: 1; min-height: 0; overflow: auto; }
+    .tree[hidden] { display: none; }
     .section .icon-btn { opacity: 0; }
     .section:hover .icon-btn, .section .icon-btn:focus-visible { opacity: 1; }
     .chev { display: inline-grid; transition: transform var(--fast) var(--ease); }
@@ -1352,6 +1495,13 @@ export class AppShell extends LitElement {
     .menu button { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; cursor: pointer; text-align: left; }
     .menu button:hover { background: var(--accent-softer); }
     .danger { color: var(--danger); }
+    .menu-label { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px; color: var(--muted); font-size: 12px; }
+    .menu-label .icon { width: 14px; height: 14px; }
+    .menu-folders { max-height: 240px; overflow: auto; }
+    .menu-folders button { padding-left: calc(14px + var(--depth, 0) * 14px); }
+    .menu-folders .icon { color: var(--muted); }
+    .menu-folders .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .menu-sep { height: 1px; margin: 4px 0; background: var(--line); }
     @keyframes pop { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
     .scroll { flex: 1; overflow: auto; }
     .page { max-width: 720px; margin: 0 auto; padding: 0 clamp(16px, 5vw, 48px) 30vh; }
@@ -1365,7 +1515,7 @@ export class AppShell extends LitElement {
     .space-chip:hover .to, .space-chip:focus-visible .to { display: inline; }
     .page-actions { opacity: 0; transition: opacity var(--fast) var(--ease); }
     .doc:hover .page-actions, .page-actions:focus-within { opacity: 1; }
-    @media (hover: none) { .page-actions { opacity: 1; } }
+    @media (hover: none) { .page-actions { opacity: 1; } .section .icon-btn { opacity: 1; } }
     .ghost { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); cursor: pointer; font-size: 13px; }
     .ghost:hover { background: var(--accent-softer); color: var(--accent); }
     .doc.empty .nt-editor .ProseMirror { min-height: 0; }

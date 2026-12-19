@@ -11,6 +11,8 @@ import { TaskIndex } from '../tasks/task-index';
 import './note-editor';
 import './task-list';
 import './sport-view';
+import './command-palette';
+import type { CommandPalette, Command } from './command-palette';
 import type { SportView } from './sport-view';
 import { takeSharedFiles } from '../sport/shared-files';
 import type { TaskView } from './task-list';
@@ -40,7 +42,6 @@ export class AppShell extends LitElement {
     notes: { state: true },
     current: { state: true },
     content: { state: true },
-    filter: { state: true },
     save: { state: true },
     error: { state: true },
     signedIn: { state: true },
@@ -71,7 +72,6 @@ export class AppShell extends LitElement {
   declare notes: NoteMeta[];
   declare current?: NoteMeta;
   declare content: string;
-  declare filter: string;
   declare save: SaveState;
   declare error: string;
   declare signedIn: boolean;
@@ -89,7 +89,6 @@ export class AppShell extends LitElement {
     super();
     this.notes = [];
     this.content = '';
-    this.filter = '';
     this.save = 'saved';
     this.error = '';
     this.signedIn = false;
@@ -107,6 +106,7 @@ export class AppShell extends LitElement {
     super.connectedCallback();
     addEventListener('beforeunload', this.onUnload);
     addEventListener('pointerdown', this.closePopovers);
+    addEventListener('keydown', this.onKey);
     void this.openStore().then(() => this.importShared());
   }
 
@@ -114,6 +114,7 @@ export class AppShell extends LitElement {
     super.disconnectedCallback();
     removeEventListener('beforeunload', this.onUnload);
     removeEventListener('pointerdown', this.closePopovers);
+    removeEventListener('keydown', this.onKey);
   }
 
   private onUnload = (e: BeforeUnloadEvent) => {
@@ -435,9 +436,53 @@ export class AppShell extends LitElement {
     `;
   }
 
-  private get visible() {
-    const f = this.filter.toLowerCase();
-    return f ? this.notes.filter((n) => n.name.toLowerCase().includes(f)) : this.notes;
+  private onKey = (e: KeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      void this.palette?.show();
+    }
+  };
+
+  private get palette() {
+    return this.shadowRoot?.querySelector<CommandPalette>('command-palette');
+  }
+
+  /** What the Ctrl+K palette offers: actions, notes, then open tasks. */
+  private get commands(): Command[] {
+    const nav = (v: View, i: IconName): Command => ({
+      id: `view:${v}`, label: VIEW_LABELS[v], section: 'Aller à', icon: i, keywords: 'vue aller', run: () => void this.showView(v),
+    });
+    const actions: Command[] = [
+      { id: 'new', label: 'Nouvelle note', section: 'Actions', icon: 'compose', keywords: 'creer ajouter page', run: () => void this.create() },
+      nav('today', 'sun'), nav('upcoming', 'calendar'), nav('inbox', 'inbox'), nav('sport', 'activity'), nav('settings', 'settings'),
+    ];
+    if (this.signedIn && settings.calendar) {
+      actions.push({ id: 'sync', label: 'Synchroniser l’agenda', section: 'Actions', icon: 'sync', keywords: 'google calendar', run: () => void this.syncCalendar() });
+    }
+    if (this.current) {
+      actions.push({ id: 'delete', label: 'Supprimer la note', section: 'Actions', icon: 'trash', keywords: 'effacer', run: () => void this.removeNote() });
+    }
+    const notes = this.notes.map((n): Command => ({
+      id: `note:${n.id}`, label: title(n.name), section: 'Notes', icon: 'file', emoji: this.index.icon(n.id), run: () => void this.open(n),
+    }));
+    const tasks = this.tasks.filter((t) => !t.done).map((t): Command => ({
+      id: `task:${t.key}`, label: t.text, section: 'Tâches', icon: 'check', hint: title(t.noteName),
+      keywords: `${t.tags.join(' ')} ${t.date ?? ''}`, run: () => void this.openById(t.noteId),
+    }));
+    return [...actions, ...notes, ...tasks];
+  }
+
+  private renderTabbar() {
+    const tab = (label: string, name: IconName, active: boolean, run: () => void) =>
+      html`<button class=${active ? 'active' : ''} @click=${run} aria-label=${label}>${icon(name)}<span>${label}</span></button>`;
+    const onView = (v: View) => !this.menu && !this.current && this.view === v;
+    return html`<nav class="tabbar" aria-label="Navigation">
+      ${tab("Aujourd'hui", 'sun', onView('today'), () => void this.showView('today'))}
+      ${tab('À venir', 'calendar', onView('upcoming'), () => void this.showView('upcoming'))}
+      ${tab('Notes', 'file', this.menu || !!this.current, async () => { await this.flush(); this.menu = true; })}
+      ${tab('Sport', 'activity', onView('sport'), () => void this.showView('sport'))}
+      ${tab('Chercher', 'search', false, () => void this.palette?.show())}
+    </nav>`;
   }
 
   updated(changed: Map<string, unknown>) {
@@ -498,15 +543,9 @@ export class AppShell extends LitElement {
           <span class="brand"><span class="logo">N</span>Notes</span>
           <button class="icon-btn" @click=${this.create} title="Nouvelle note" aria-label="Nouvelle note" ?disabled=${!!this.blocker}>${icon('compose')}</button>
         </header>
-        <label class="search">
-          ${icon('search')}
-          <input
-            type="search"
-            placeholder="Rechercher"
-            .value=${this.filter}
-            @input=${(e: Event) => (this.filter = (e.target as HTMLInputElement).value)}
-          />
-        </label>
+        <button class="item search" @click=${() => this.palette?.show()}>
+          ${icon('search')}<span class="label">Rechercher</span><kbd>${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'} K</kbd>
+        </button>
         <nav>
           ${navItem('today', 'sun')}
           ${navItem('upcoming', 'calendar')}
@@ -520,14 +559,14 @@ export class AppShell extends LitElement {
           <button class="icon-btn small" @click=${this.create} title="Nouvelle note" aria-label="Nouvelle note" ?disabled=${!!this.blocker}>${icon('plus')}</button>
         </div>
         <ul ?hidden=${!this.notesOpen}>
-          ${this.visible.map(
+          ${this.notes.map(
             (n) => html`<li>
               <button class="item ${n.id === this.current?.id ? 'active' : ''}" @click=${() => this.open(n)}>
                 ${this.index.icon(n.id) ? html`<span class="emoji">${this.index.icon(n.id)}</span>` : icon('file')}<span class="label">${title(n.name)}</span>
               </button>
             </li>`,
           )}
-          ${this.filter && !this.visible.length ? html`<li class="none">Aucune note</li>` : nothing}
+          ${this.notes.length || this.blocker ? nothing : html`<li class="none">Aucune note</li>`}
         </ul>
         <footer>
           ${this.signedIn && settings.calendar
@@ -624,6 +663,8 @@ export class AppShell extends LitElement {
             <button class="icon-btn small" @click=${() => (this.error = '')} aria-label="Fermer">${icon('x')}</button>
           </div>`
         : nothing}
+      ${this.renderTabbar()}
+      <command-palette .commands=${this.commands}></command-palette>
     `;
   }
 
@@ -642,10 +683,10 @@ export class AppShell extends LitElement {
     .item.active .icon { color: var(--text); }
     .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-    .search { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: var(--radius); color: var(--muted); cursor: text; transition: background var(--fast) var(--ease); }
-    .search:hover, .search:focus-within { background: var(--hover); }
-    .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; padding: 0; color: var(--text); }
-    .search input::placeholder { color: var(--muted); }
+    .search { color: var(--muted); }
+    kbd { font: 11px var(--font); padding: 1px 5px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); color: var(--muted); }
+    .tabbar { display: none; }
+    command-palette { position: absolute; }
     nav { display: flex; flex-direction: column; gap: 1px; }
     .section { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; padding-right: 2px; }
     .section-head { display: flex; align-items: center; gap: 4px; height: 26px; padding: 0 6px 0 4px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); font-size: 12px; font-weight: 500; cursor: pointer; }
@@ -782,7 +823,13 @@ export class AppShell extends LitElement {
     .slash-menu p { margin: 6px 8px; color: var(--muted); }
 
     @media (max-width: 720px) {
-      :host { grid-template-columns: 1fr; }
+      :host { grid-template-columns: 1fr; padding-bottom: calc(56px + env(safe-area-inset-bottom)); box-sizing: border-box; }
+      .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; display: flex; flex-direction: row; height: calc(56px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: color-mix(in srgb, var(--sidebar) 92%, transparent); backdrop-filter: blur(12px); border-top: 1px solid var(--line); box-sizing: border-box; }
+      .tabbar button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0; background: none; color: var(--muted); font-size: 11px; cursor: pointer; }
+      .tabbar button .icon { width: 20px; height: 20px; }
+      .tabbar button.active { color: var(--accent); }
+      aside .search kbd { display: none; }
+      .toast { bottom: calc(68px + env(safe-area-inset-bottom)); }
       .hidden-mobile { display: none; }
       .status span { display: none; }
       .title { font-size: 2rem; }

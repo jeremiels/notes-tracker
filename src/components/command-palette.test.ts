@@ -1,0 +1,18 @@
+import { describe, expect, it } from 'vitest';
+import { filterCommands, type Command } from './command-palette';
+
+const cmd = (label: string, keywords = ''): Command => ({ id: label, label, section: 'x', keywords, run: () => {} });
+
+describe('command palette', () => {
+  const all = [cmd('Course à pied'), cmd('Projet maison', 'travaux'), cmd('Nouvelle note', 'créer'), cmd('Tâches à venir')];
+  it('matches every word, accents ignored', () => {
+    expect(filterCommands(all, 'a venir').map((c) => c.label)).toEqual(['Tâches à venir']);
+    expect(filterCommands(all, 'creer').map((c) => c.label)).toEqual(['Nouvelle note']);
+  });
+  it('puts labels that start with the query first', () => {
+    expect(filterCommands([cmd('Une note'), cmd('Notes')], 'note').map((c) => c.label)).toEqual(['Notes', 'Une note']);
+  });
+  it('returns everything for an empty query', () => {
+    expect(filterCommands(all, '  ')).toHaveLength(4);
+  });
+});

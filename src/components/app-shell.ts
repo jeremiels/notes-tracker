@@ -20,6 +20,7 @@ import { addEntry, newTracker, type Entry, type Tracker } from '../sport/tracker
 import { icon, type IconName } from '../ui/icon';
 import { base } from '../ui/base';
 import { getIcon, setIcon } from '../notes/frontmatter';
+import { TEMPLATES, uniqueName, type Template } from '../notes/templates';
 
 type View = TaskView | 'sport' | 'settings';
 
@@ -315,19 +316,37 @@ export class AppShell extends LitElement {
     this.menu = false;
   }
 
-  private async create() {
+  private takenNames(exceptId?: string) {
+    return new Set(this.notes.filter((n) => n.id !== exceptId).map((n) => title(n.name)));
+  }
+
+  /** Creates a note from a template (blank by default) and opens it. */
+  private async create(template: Template = TEMPLATES[0]) {
     await this.flush();
-    const base = 'Sans titre';
-    const taken = new Set(this.notes.map((n) => title(n.name)));
-    let name = base;
-    for (let i = 2; taken.has(name); i++) name = `${base} ${i}`;
-    const note = await this.run(() => this.store.create(name, ''));
+    const now = new Date();
+    const name = uniqueName(template.name(now), this.takenNames());
+    const md = template.body(now);
+    const note = await this.run(() => this.store.create(name, md));
     if (!note) return;
     this.notes = [note, ...this.notes];
     this.current = note;
-    this.content = '';
+    this.content = md;
     this.view = 'note';
     this.menu = false;
+    if (md) {
+      this.index.set(note, md);
+      this.syncIndex();
+      this.scheduleSync();
+    }
+  }
+
+  /** Fills the open, still empty note with a template; gives it the template's title if untitled. */
+  private async applyTemplate(template: Template) {
+    if (!this.current) return;
+    this.onChange(new CustomEvent('change', { detail: template.body(new Date()) }));
+    if (title(this.current.name).startsWith('Sans titre')) {
+      await this.renameTo(uniqueName(template.name(new Date()), this.takenNames(this.current.id)));
+    }
   }
 
   private onChange(e: CustomEvent<string>) {
@@ -361,8 +380,10 @@ export class AppShell extends LitElement {
   }
 
   private async rename(e: Event) {
-    const input = e.target as HTMLInputElement;
-    const name = input.value.trim();
+    await this.renameTo((e.target as HTMLInputElement).value.trim());
+  }
+
+  private async renameTo(name: string) {
     if (!this.current || !name || name === title(this.current.name)) return;
     const meta = await this.run(() => this.store.rename(this.current!.id, name));
     if (!meta) return;
@@ -453,7 +474,11 @@ export class AppShell extends LitElement {
       id: `view:${v}`, label: VIEW_LABELS[v], section: 'Aller à', icon: i, keywords: 'vue aller', run: () => void this.showView(v),
     });
     const actions: Command[] = [
-      { id: 'new', label: 'Nouvelle note', section: 'Actions', icon: 'compose', keywords: 'creer ajouter page', run: () => void this.create() },
+      { id: 'new', label: 'Nouvelle note', section: 'Actions', icon: 'compose', keywords: 'creer ajouter page vierge', run: () => void this.create() },
+      ...TEMPLATES.slice(1).map((t): Command => ({
+        id: `new:${t.id}`, label: `Nouvelle note : ${t.label}`, section: 'Actions', icon: 'compose', emoji: t.emoji,
+        keywords: `creer ajouter modele template ${t.hint}`, run: () => void this.create(t),
+      })),
       nav('today', 'sun'), nav('upcoming', 'calendar'), nav('inbox', 'inbox'), nav('sport', 'activity'), nav('settings', 'settings'),
     ];
     if (this.signedIn && settings.calendar) {
@@ -526,6 +551,21 @@ export class AppShell extends LitElement {
       </div>`;
   }
 
+  /** Offered on an empty note, like Notion: one click fills it. */
+  private renderTemplates() {
+    return html`
+      <div class="templates">
+        <p>Commencer avec un modèle</p>
+        <div class="template-list">
+          ${TEMPLATES.slice(1).map((t) => html`
+            <button class="template" @click=${() => this.applyTemplate(t)}>
+              <span class="t-emoji">${t.emoji}</span>
+              <span class="t-text"><span class="t-label">${t.label}</span><span class="t-hint">${t.hint}</span></span>
+            </button>`)}
+        </div>
+      </div>`;
+  }
+
   private async deleteFromMenu() {
     this.more = false;
     await this.removeNote();
@@ -541,7 +581,7 @@ export class AppShell extends LitElement {
       <aside class=${this.menu ? '' : 'hidden-mobile'}>
         <header>
           <span class="brand"><span class="logo">N</span>Notes</span>
-          <button class="icon-btn" @click=${this.create} title="Nouvelle note" aria-label="Nouvelle note" ?disabled=${!!this.blocker}>${icon('compose')}</button>
+          <button class="icon-btn" @click=${() => this.create()} title="Nouvelle note" aria-label="Nouvelle note" ?disabled=${!!this.blocker}>${icon('compose')}</button>
         </header>
         <button class="item search" @click=${() => this.palette?.show()}>
           ${icon('search')}<span class="label">Rechercher</span><kbd>${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'} K</kbd>
@@ -556,7 +596,7 @@ export class AppShell extends LitElement {
           <button class="section-head" @click=${() => (this.notesOpen = !this.notesOpen)} aria-expanded=${this.notesOpen}>
             <span class="chev ${this.notesOpen ? 'open' : ''}">${icon('chevron')}</span>Notes
           </button>
-          <button class="icon-btn small" @click=${this.create} title="Nouvelle note" aria-label="Nouvelle note" ?disabled=${!!this.blocker}>${icon('plus')}</button>
+          <button class="icon-btn small" @click=${() => this.create()} title="Nouvelle note" aria-label="Nouvelle note" ?disabled=${!!this.blocker}>${icon('plus')}</button>
         </div>
         <ul ?hidden=${!this.notesOpen}>
           ${this.notes.map(
@@ -627,10 +667,11 @@ export class AppShell extends LitElement {
     }
     if (this.current) {
       return html`
-        <div class="page doc">
+        <div class="page doc ${this.content.trim() ? '' : 'empty'}">
           ${this.renderPageHeader()}
           <input class="title" .value=${title(this.current.name)} @change=${this.rename} aria-label="Titre" placeholder="Sans titre" />
           <note-editor .markdown=${this.content} @change=${this.onChange}></note-editor>
+          ${this.content.trim() ? nothing : this.renderTemplates()}
         </div>`;
     }
     if (this.view === 'settings') return html`<div class="page">${this.renderSettings()}</div>`;
@@ -700,8 +741,8 @@ export class AppShell extends LitElement {
     .chev.open { transform: rotate(90deg); }
     .icon-btn.small { width: 22px; height: 22px; }
     .icon-btn.small .icon { width: 14px; height: 14px; }
-    ul { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 1px; }
-    ul[hidden] { display: none; }
+    aside ul { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+    aside ul[hidden] { display: none; }
     .none { padding: 4px 8px; color: var(--muted); font-size: 13px; }
     aside footer { display: flex; flex-direction: column; gap: 1px; margin-top: auto; padding-top: 8px; }
     .store { padding: 4px 8px 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -737,6 +778,16 @@ export class AppShell extends LitElement {
     @media (hover: none) { .page-actions { opacity: 1; } }
     .ghost { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); cursor: pointer; font-size: 13px; }
     .ghost:hover { background: var(--accent-softer); color: var(--accent); }
+    .doc.empty .nt-editor .ProseMirror { min-height: 0; }
+    .templates { margin-top: 32px; }
+    .templates p { margin: 0 0 8px; font-size: 12px; font-weight: 500; color: var(--muted); }
+    .template-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; }
+    .template { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; transition: background var(--fast) var(--ease), border-color var(--fast) var(--ease); }
+    .template:hover { background: var(--accent-softer); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+    .t-emoji { font-size: 20px; line-height: 1; flex: none; }
+    .t-text { display: flex; flex-direction: column; min-width: 0; }
+    .t-label { font-size: 14px; font-weight: 500; }
+    .t-hint { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .page-icon { display: block; padding: 0; margin: 0 0 8px -4px; width: 78px; height: 78px; border: 0; border-radius: var(--radius-lg); background: none; font-size: 64px; line-height: 78px; cursor: pointer; transition: background var(--fast) var(--ease); }
     .page-icon:hover { background: var(--accent-softer); }
     .picker { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: 320px; padding: 8px; background: var(--bg-elev); border-radius: 8px; box-shadow: var(--shadow-pop); animation: pop var(--fast) var(--ease); }

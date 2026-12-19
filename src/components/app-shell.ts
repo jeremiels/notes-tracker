@@ -535,7 +535,7 @@ export class AppShell extends LitElement {
     const navItem = (v: View, name: IconName) => html`
       <button class="item ${this.view === v && !this.current ? 'active' : ''}" @click=${() => this.showView(v)}>
         ${icon(name)}<span class="label">${VIEW_LABELS[v]}</span>
-        ${this.count(v) ? html`<span class="count">${this.count(v)}</span>` : nothing}
+        ${this.count(v) ? html`<span class="count ${v === 'today' ? 'hot' : ''}">${this.count(v)}</span>` : nothing}
       </button>`;
     return html`
       <aside class=${this.menu ? '' : 'hidden-mobile'}>
@@ -675,12 +675,13 @@ export class AppShell extends LitElement {
     aside { display: flex; flex-direction: column; gap: 2px; padding: 8px; background: var(--sidebar); border-right: 1px solid var(--line); min-height: 0; color: var(--text-2); }
     aside header { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 2px 0 6px; margin-bottom: 4px; }
     .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text); }
-    .logo { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; }
+    .logo { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #00d4ff)); box-shadow: var(--accent-glow); color: var(--on-accent); font-size: 11px; font-weight: 700; }
     .item { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius); background: none; color: inherit; text-align: left; cursor: pointer; transition: background var(--fast) var(--ease); }
     .item .icon { color: var(--muted); }
     .item:hover { background: var(--hover); }
-    .item.active { background: var(--active); color: var(--text); font-weight: 500; }
-    .item.active .icon { color: var(--text); }
+    .item.active { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+    .item.active .icon, .item.active .count { color: var(--accent); }
+    .count.hot { min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: var(--accent); color: var(--on-accent) !important; font-size: 11px; font-weight: 600; display: inline-grid; place-items: center; }
     .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
     .search { color: var(--muted); }
@@ -712,13 +713,14 @@ export class AppShell extends LitElement {
     .sep { color: var(--muted); opacity: .6; }
     .status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
     .status .icon { width: 14px; height: 14px; }
+    .status.saving { color: var(--accent); }
     .status.saving .icon { animation: spin 1s linear infinite; }
     .status.error { color: var(--danger); }
     @keyframes spin { to { transform: rotate(360deg); } }
     .more { position: relative; }
     .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 200px; padding: 4px; background: var(--bg-elev); border-radius: 8px; box-shadow: var(--shadow-pop); animation: pop var(--fast) var(--ease); }
     .menu button { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; cursor: pointer; text-align: left; }
-    .menu button:hover { background: var(--hover); }
+    .menu button:hover { background: var(--accent-softer); }
     .danger { color: var(--danger); }
     @keyframes pop { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
     .scroll { flex: 1; overflow: auto; }
@@ -732,14 +734,14 @@ export class AppShell extends LitElement {
     .doc:hover .page-actions, .page-actions:focus-within { opacity: 1; }
     @media (hover: none) { .page-actions { opacity: 1; } }
     .ghost { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); cursor: pointer; font-size: 13px; }
-    .ghost:hover { background: var(--hover); color: var(--text-2); }
+    .ghost:hover { background: var(--accent-softer); color: var(--accent); }
     .page-icon { display: block; padding: 0; margin: 0 0 8px -4px; width: 78px; height: 78px; border: 0; border-radius: var(--radius-lg); background: none; font-size: 64px; line-height: 78px; cursor: pointer; transition: background var(--fast) var(--ease); }
-    .page-icon:hover { background: var(--hover); }
+    .page-icon:hover { background: var(--accent-softer); }
     .picker { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: 320px; padding: 8px; background: var(--bg-elev); border-radius: 8px; box-shadow: var(--shadow-pop); animation: pop var(--fast) var(--ease); }
     .picker-head { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px 8px; font-size: 12px; color: var(--muted); font-weight: 500; }
     .emojis { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
     .emojis button { height: 34px; border: 0; border-radius: var(--radius); background: none; font-size: 20px; cursor: pointer; }
-    .emojis button:hover { background: var(--hover); }
+    .emojis button:hover { background: var(--accent-soft); }
     .title::placeholder { color: var(--muted); opacity: .6; }
 
     /* Toast */
@@ -775,7 +777,7 @@ export class AppShell extends LitElement {
     .nt-editor h1 { font-size: 1.875em; }
     .nt-editor h2 { font-size: 1.5em; }
     .nt-editor h3 { font-size: 1.25em; }
-    .nt-editor a { color: inherit; text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 2px; }
+    .nt-editor a { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 2px; }
     .nt-editor hr { border: 0; border-top: 1px solid var(--line-strong); margin: 1.2em 0; }
     .nt-editor p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: var(--muted); float: left; height: 0; pointer-events: none; }
     .nt-editor ul, .nt-editor ol { padding-left: 1.6em; margin: 2px 0; }
@@ -784,11 +786,12 @@ export class AppShell extends LitElement {
     .nt-editor ul[data-type='taskList'] li { display: flex; gap: .55em; align-items: flex-start; padding: 2px 0; }
     .nt-editor ul[data-type='taskList'] li > label { margin-top: .32em; }
     .nt-editor ul[data-type='taskList'] input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+    .nt-editor h1::selection, .nt-editor h2::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
     .nt-editor ul[data-type='taskList'] li[data-checked='true'] > div { text-decoration: line-through; color: var(--muted); }
     .nt-editor pre { background: var(--hover); padding: 14px 16px; border-radius: var(--radius); overflow: auto; font-size: 14px; }
     .nt-editor code { font-family: var(--mono); font-size: .85em; background: var(--hover); color: var(--danger); padding: .15em .35em; border-radius: var(--radius-sm); }
     .nt-editor pre code { background: none; color: inherit; padding: 0; font-size: inherit; }
-    .nt-editor blockquote { border-left: 3px solid var(--text); margin: 4px 0; padding: 0 0 0 14px; }
+    .nt-editor blockquote { border-left: 3px solid var(--accent); margin: 4px 0; padding: 0 0 0 14px; }
     .nt-editor blockquote.callout { position: relative; border: 0; border-radius: var(--radius); background: var(--hover); padding: 12px 16px 12px 46px; margin: 8px 0; }
     .nt-editor blockquote.callout::before { content: '💡'; position: absolute; left: 16px; top: 14px; font-size: 18px; line-height: 1.4; }
     .nt-editor blockquote.callout[data-callout='info']::before { content: 'ℹ️'; }
@@ -802,13 +805,14 @@ export class AppShell extends LitElement {
     .nt-editor blockquote.callout[data-callout='danger'] { background: color-mix(in srgb, var(--danger) 12%, transparent); }
     .nt-editor blockquote.callout[data-callout='success'] { background: color-mix(in srgb, var(--success) 12%, transparent); }
     .nt-editor blockquote.callout[data-callout='info'] { background: var(--accent-soft); }
+    .nt-editor blockquote.callout[data-callout='note'], .nt-editor blockquote.callout:not([data-callout='warning'], [data-callout='danger'], [data-callout='success'], [data-callout='info']) { background: var(--accent-softer); }
     .nt-editor .ProseMirror > * { position: relative; }
     .nt-editor .ProseMirror-selectednode { outline: 0; background: var(--accent-soft); border-radius: var(--radius-sm); }
     .nt-editor { position: relative; }
     .block-handle { position: absolute; left: -56px; display: flex; gap: 2px; padding-right: 8px; height: 24px; animation: fade var(--fast) var(--ease); }
     .block-handle[hidden] { display: none; }
     .block-handle button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted); cursor: pointer; opacity: .7; }
-    .block-handle button:hover { background: var(--hover); opacity: 1; }
+    .block-handle button:hover { background: var(--accent-soft); color: var(--accent); opacity: 1; }
     .block-handle .grip { cursor: grab; width: 18px; }
     .block-handle .grip:active { cursor: grabbing; }
     @keyframes fade { from { opacity: 0; } }
@@ -818,7 +822,8 @@ export class AppShell extends LitElement {
     /* Slash menu */
     .slash-menu { position: fixed; z-index: 10; width: 280px; max-height: 340px; overflow: auto; padding: 4px; background: var(--bg-elev); border-radius: 8px; box-shadow: var(--shadow-pop); font-size: 14px; animation: pop var(--fast) var(--ease); }
     .slash-menu button { display: flex; justify-content: space-between; align-items: center; width: 100%; height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-    .slash-menu button.active, .slash-menu button:hover { background: var(--hover); }
+    .slash-menu button.active, .slash-menu button:hover { background: var(--accent-soft); color: var(--accent); }
+    .slash-menu button.active small { color: var(--accent); }
     .slash-menu small { color: var(--muted); font-family: var(--mono); font-size: 12px; }
     .slash-menu p { margin: 6px 8px; color: var(--muted); }
 

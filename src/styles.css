@@ -15,8 +15,10 @@
   --text-2: light-dark(#5f5e5b, #b3b3b1);
   --muted: light-dark(#91918e, #7d7d7b);
   /* Colors */
-  --accent: light-dark(#5e6ad2, #8a92ef);
-  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --accent: light-dark(#5b3dff, #7f66ff);
+  --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
+  --accent-softer: color-mix(in srgb, var(--accent) 7%, transparent);
+  --accent-glow: 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), 0 4px 16px color-mix(in srgb, var(--accent) 35%, transparent);
   --on-accent: #fff;
   --danger: light-dark(#e5484d, #ff6b70);
   --warning: light-dark(#d97706, #f5a524);
@@ -38,7 +40,8 @@
   -webkit-font-smoothing: antialiased;
 }
 html, body { margin: 0; background: var(--bg); color: var(--text); }
-::selection { background: var(--accent-soft); }
+::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+* { caret-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   :root { --fast: 0ms; }
 }

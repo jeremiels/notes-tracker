@@ -83,3 +83,9 @@ export function setProp(md: string, key: string, value: PropValue): string {
 /** Builds front matter from properties, in order (used by templates). */
 export const frontmatter = (props: [string, PropValue][]) =>
   `---\n${props.map(([k, v]) => `${k}: ${yamlValue(v)}`.trimEnd()).join('\n')}\n---\n`;
+
+/** Id of the template the note was made from (front matter `modele:`). */
+export function getTemplateId(md: string): string | undefined {
+  const v = getProps(md).get('modele');
+  return typeof v === 'string' && v ? v : undefined;
+}

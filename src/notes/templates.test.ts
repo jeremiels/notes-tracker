@@ -11,8 +11,8 @@ describe('templates', () => {
     expect(TEMPLATES[0].body(day)).toBe('');
   });
 
-  it('every other template sets its page icon', () => {
-    for (const t of TEMPLATES.slice(1)) expect(getIcon(t.body(day))).toBe(t.emoji);
+  it('leaves the page icon to the template illustration', () => {
+    for (const t of TEMPLATES.slice(1)) expect(getIcon(t.body(day))).toBeUndefined();
   });
 
   it('meeting has a dated action task', () => {

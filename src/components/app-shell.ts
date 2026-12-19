@@ -19,7 +19,7 @@ import type { TaskView } from './task-list';
 import { addEntry, newTracker, type Entry, type Tracker } from '../sport/tracker';
 import { duotone, icon, type IconName } from '../ui/icon';
 import { base } from '../ui/base';
-import { getIcon, getProps, setIcon, setProp, visibleProps, type PropValue } from '../notes/frontmatter';
+import { getIcon, getTemplateId, setIcon, setProp, visibleProps, type PropValue } from '../notes/frontmatter';
 import { TEMPLATES, templateById, uniqueName, type Field, type Template } from '../notes/templates';
 import './note-properties';
 
@@ -489,7 +489,8 @@ export class AppShell extends LitElement {
       actions.push({ id: 'delete', label: 'Supprimer la note', section: 'Actions', icon: 'trash', keywords: 'effacer', run: () => void this.removeNote() });
     }
     const notes = this.notes.map((n): Command => ({
-      id: `note:${n.id}`, label: title(n.name), section: 'Notes', icon: 'file', emoji: this.index.icon(n.id), run: () => void this.open(n),
+      id: `note:${n.id}`, label: title(n.name), section: 'Notes', icon: templateById(this.index.template(n.id) ?? '')?.glyph ?? 'file',
+      emoji: this.index.icon(n.id), run: () => void this.open(n),
     }));
     const tasks = this.tasks.filter((t) => !t.done).map((t): Command => ({
       id: `task:${t.key}`, label: t.text, section: 'Tâches', icon: 'check', hint: title(t.noteName),
@@ -552,13 +553,25 @@ export class AppShell extends LitElement {
       </div>`;
   }
 
+  /** A note's small icon: its emoji, else its template's illustration (in color), else a page. */
+  private noteIcon(emoji: string | undefined, templateId: string | undefined, fallback = true) {
+    if (emoji) return html`<span class="emoji">${emoji}</span>`;
+    const t = templateById(templateId ?? '');
+    if (t && t.id !== 'blank') return html`<span class="glyph" style="--hue: ${t.hue}">${icon(t.glyph)}</span>`;
+    return fallback ? icon('file') : nothing;
+  }
+
   /** The open note's properties: its template's fields, then any other front matter key as text. */
   private get fields(): Field[] {
-    const props = getProps(this.content);
-    const own = templateById(String(props.get('modele') ?? ''))?.fields ?? [];
-    const extra = [...visibleProps(this.content).keys()].filter((k) => !own.some((f) => f.key === k))
+    const props = visibleProps(this.content);
+    const own = this.template?.fields ?? [];
+    const extra = [...props.keys()].filter((k) => !own.some((f) => f.key === k))
       .map((k): Field => ({ key: k, label: k, type: Array.isArray(props.get(k)) ? 'list' : 'text', icon: 'tag' }));
     return [...own, ...extra];
+  }
+
+  private get template() {
+    return templateById(getTemplateId(this.content) ?? '');
   }
 
   private onProp(e: CustomEvent<{ key: string; value: PropValue }>) {
@@ -616,7 +629,7 @@ export class AppShell extends LitElement {
           ${this.notes.map(
             (n) => html`<li>
               <button class="item ${n.id === this.current?.id ? 'active' : ''}" @click=${() => this.open(n)}>
-                ${this.index.icon(n.id) ? html`<span class="emoji">${this.index.icon(n.id)}</span>` : icon('file')}<span class="label">${title(n.name)}</span>
+                ${this.noteIcon(this.index.icon(n.id), this.index.template(n.id))}<span class="label">${title(n.name)}</span>
               </button>
             </li>`,
           )}
@@ -650,7 +663,7 @@ export class AppShell extends LitElement {
         <div class="topbar">
           ${menuBtn}
           <nav class="crumbs" aria-label="Fil d'Ariane">
-            <span class="muted">Notes</span><span class="sep">/</span><span class="crumb">${getIcon(this.content) ? `${getIcon(this.content)} ` : ''}${title(this.current.name)}</span>
+            <span class="muted">Notes</span><span class="sep">/</span><span class="crumb">${this.noteIcon(getIcon(this.content), getTemplateId(this.content), false)}${title(this.current.name)}</span>
           </nav>
           <span class="status ${this.save}" title=${save.label}>${icon(save.name)}<span>${save.label}</span></span>
           <div class="more">
@@ -684,7 +697,8 @@ export class AppShell extends LitElement {
         <div class="page doc ${this.content.trim() ? '' : 'empty'}">
           ${this.renderPageHeader()}
           <input class="title" .value=${title(this.current.name)} @change=${this.rename} aria-label="Titre" placeholder="Sans titre" />
-          <note-properties .fields=${this.fields} .values=${visibleProps(this.content)} @prop-change=${this.onProp}></note-properties>
+          <note-properties .fields=${this.fields} .values=${visibleProps(this.content)} .glyph=${this.template?.glyph} .hue=${this.template?.hue}
+            @prop-change=${this.onProp}></note-properties>
           <note-editor .markdown=${this.content} @change=${this.onChange}></note-editor>
           ${this.content.trim() ? nothing : this.renderTemplates()}
         </div>`;
@@ -798,15 +812,17 @@ export class AppShell extends LitElement {
     .templates p { margin: 0 0 8px; font-size: 12px; font-weight: 500; color: var(--muted); }
     .template-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
     .template { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; min-height: 112px; padding: 14px; border: 0; border-radius: var(--radius-lg); text-align: left; cursor: pointer; font: inherit; color: var(--text);
-      background: linear-gradient(135deg, var(--bg-elev), color-mix(in srgb, var(--hue) 9%, var(--bg-elev)));
+      background: linear-gradient(135deg, var(--bg-elev) 30%, color-mix(in srgb, var(--hue) 6%, var(--bg-elev)));
       box-shadow: inset 0 1px 0 var(--highlight), 0 0 0 1px var(--line-strong), 0 1px 2px light-dark(rgb(0 0 0 / .04), rgb(0 0 0 / .3));
       transition: box-shadow var(--fast) var(--ease), transform var(--fast) var(--ease); }
     .template:hover { transform: translateY(-1px); box-shadow: inset 0 1px 0 var(--highlight), 0 0 0 1px color-mix(in srgb, var(--hue) 55%, transparent), 0 8px 24px -8px color-mix(in srgb, var(--hue) 45%, transparent); }
-    .t-art { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 14px; color: var(--hue);
-      background: color-mix(in srgb, var(--hue) 12%, transparent); transition: transform var(--fast) var(--ease); }
-    .template:hover .t-art { transform: rotate(-6deg) scale(1.06); }
-    .t-art .duotone { width: 32px; height: 32px; }
-    .t-label { font-size: 14px; font-weight: 600; padding-right: 56px; }
+    .t-art { position: absolute; top: -8px; right: -8px; color: var(--hue); opacity: .85; transition: transform 200ms var(--ease), opacity 200ms var(--ease); pointer-events: none; }
+    .template:hover .t-art { transform: rotate(-8deg) scale(1.05); opacity: 1; }
+    .t-art .duotone { display: block; width: 80px; height: 80px; }
+    .t-label { position: relative; font-size: 14px; font-weight: 600; }
+    .t-hint { position: relative; }
+    .glyph { display: inline-flex; color: var(--hue); flex: none; }
+    .crumb .glyph, .crumb .emoji { display: inline-flex; vertical-align: -2px; margin-right: 6px; }
     .t-hint { font-size: 12px; color: var(--muted); line-height: 1.35; }
     .page-icon { display: block; padding: 0; margin: 0 0 8px -4px; width: 78px; height: 78px; border: 0; border-radius: var(--radius-lg); background: none; font-size: 64px; line-height: 78px; cursor: pointer; transition: background var(--fast) var(--ease); }
     .page-icon:hover { background: var(--accent-softer); }

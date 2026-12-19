@@ -30,8 +30,6 @@ export interface Field {
 export interface Template {
   id: string;
   label: string;
-  /** Shown in the Ctrl+K palette. */
-  emoji: string;
   /** Illustration of the template: on its card, and on notes made from it. */
   glyph: IconName;
   /** Card color (CSS). */
@@ -87,7 +85,6 @@ export const TEMPLATES: Template[] = [
   {
     id: 'blank',
     label: 'Vierge',
-    emoji: '📄',
     glyph: 'file',
     hue: GRAY,
     hint: 'Une page vide',
@@ -98,7 +95,6 @@ export const TEMPLATES: Template[] = [
   {
     id: 'meeting',
     label: 'Réunion',
-    emoji: '👥',
     glyph: 'users',
     hue: BLUE,
     hint: 'Ordre du jour, décisions, actions',
@@ -120,7 +116,6 @@ export const TEMPLATES: Template[] = [
   {
     id: 'journal',
     label: 'Journal',
-    emoji: '📔',
     glyph: 'notebook',
     hue: AMBER,
     hint: 'La note du jour',
@@ -137,7 +132,6 @@ export const TEMPLATES: Template[] = [
   {
     id: 'project',
     label: 'Projet',
-    emoji: '🚀',
     glyph: 'rocket',
     hue: PLUM,
     hint: 'Objectif, tâches, ressources',
@@ -159,7 +153,6 @@ export const TEMPLATES: Template[] = [
   {
     id: 'weekly',
     label: 'Revue de la semaine',
-    emoji: '🗓️',
     glyph: 'calendar-range',
     hue: GREEN,
     hint: 'Bilan et objectifs de la semaine',
@@ -176,7 +169,6 @@ export const TEMPLATES: Template[] = [
   {
     id: 'reading',
     label: 'Lecture',
-    emoji: '📚',
     glyph: 'book',
     hue: WINE,
     hint: 'Livre ou article : idées, citations',

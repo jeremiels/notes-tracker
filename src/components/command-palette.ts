@@ -8,7 +8,8 @@ export interface Command {
   label: string;
   section: string;
   icon?: IconName;
-  emoji?: string;
+  /** CSS color of the icon (a template's color). */
+  color?: string;
   hint?: string;
   keywords?: string;
   run: () => void;
@@ -18,17 +19,19 @@ const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').t
 
 /**
  * Keeps the commands whose label or keywords hold every word of the query,
- * labels that start with the query first. Exported for tests.
+ * grouped by section, labels that start with the query first. Exported for tests.
  */
 export function filterCommands(commands: Command[], query: string, limit = 50): Command[] {
   const words = norm(query).split(/\s+/).filter(Boolean);
   if (!words.length) return commands.slice(0, limit);
   const q = words.join(' ');
+  const sections = [...new Set(commands.map((c) => c.section))];
   return commands
     .map((c) => ({ c, label: norm(c.label), all: norm(`${c.label} ${c.keywords ?? ''}`) }))
     .filter(({ all }) => words.every((w) => all.includes(w)))
-    .map(({ c, label }) => ({ c, score: label.startsWith(q) ? 0 : label.includes(q) ? 1 : 2 }))
-    .sort((a, b) => a.score - b.score)
+    .map(({ c, label }) => ({ c, section: sections.indexOf(c.section), score: label.startsWith(q) ? 0 : label.includes(q) ? 1 : 2 }))
+    // Sections stay together (one heading each); best matches first inside a section.
+    .sort((a, b) => a.section - b.section || a.score - b.score)
     .slice(0, limit)
     .map(({ c }) => c);
 }
@@ -127,7 +130,7 @@ export class CommandPalette extends LitElement {
                   @pointermove=${() => (this.active = i)}
                   @click=${() => this.pick(c)}
                 >
-                  ${c.emoji ? html`<span class="emoji">${c.emoji}</span>` : icon(c.icon ?? 'file')}
+                  <span class="ic" style=${c.color ? `--ic: ${c.color}` : ''}>${icon(c.icon ?? 'file')}</span>
                   <span class="label">${c.label}</span>
                   ${c.hint ? html`<span class="hint">${c.hint}</span>` : ''}
                 </li>`;
@@ -141,20 +144,19 @@ export class CommandPalette extends LitElement {
   static styles = [base, css`
     .backdrop { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: center; align-items: flex-start; padding-top: 14vh; background: light-dark(rgb(0 0 0 / .18), rgb(0 0 0 / .45)); backdrop-filter: blur(2px); animation: fade var(--fast) var(--ease); }
     .panel { width: min(640px, calc(100vw - 24px)); max-height: 60vh; display: flex; flex-direction: column; background: var(--bg-elev); border-radius: 12px; box-shadow: inset 0 1px 0 var(--highlight), 0 0 0 1px color-mix(in srgb, var(--accent) 30%, var(--line-strong)), 0 4px 8px rgb(0 0 0 / .08), 0 24px 64px -8px color-mix(in srgb, var(--accent) 25%, rgb(0 0 0 / .45)); overflow: hidden; animation: pop var(--fast) var(--ease); }
-    .search { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px; border-bottom: 1px solid var(--line); color: var(--accent); }
+    .search { flex: none; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px; border-bottom: 1px solid var(--line); color: var(--accent); }
     .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 15px; color: var(--text); }
     .search input::placeholder { color: var(--muted); }
     kbd { font: 11px var(--font); padding: 2px 6px; box-shadow: 0 0 0 1px var(--line-strong), 0 1px 0 var(--line-strong); border-radius: var(--radius-sm); color: var(--muted); }
     ul { list-style: none; margin: 0; padding: 6px; overflow: auto; }
     li { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: var(--radius); cursor: pointer; color: var(--text-2); }
-    li .icon { color: var(--muted); }
+    .ic { display: inline-flex; flex: none; color: var(--ic, var(--muted)); }
     li.active { background: var(--accent-soft); color: var(--accent); box-shadow: inset 2px 0 0 var(--accent); }
-    li.active .icon, li.active .hint { color: var(--accent); }
+    li.active .hint, li.active .ic:not([style*='--ic']) { color: var(--accent); }
     li.head { height: 28px; padding-top: 6px; font-size: 12px; font-weight: 500; color: var(--muted); cursor: default; }
     li.none { color: var(--muted); cursor: default; }
     .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .hint { font-size: 12px; color: var(--muted); }
-    .emoji { width: 16px; text-align: center; font-size: 14px; }
     @keyframes fade { from { opacity: 0; } }
     @keyframes pop { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
     @media (max-width: 720px) { .backdrop { padding-top: 8px; } .panel { max-height: 70vh; } }

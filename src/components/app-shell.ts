@@ -477,7 +477,7 @@ export class AppShell extends LitElement {
     const actions: Command[] = [
       { id: 'new', label: 'Nouvelle note', section: 'Actions', icon: 'compose', keywords: 'creer ajouter page vierge', run: () => void this.create() },
       ...TEMPLATES.slice(1).map((t): Command => ({
-        id: `new:${t.id}`, label: `Nouvelle note : ${t.label}`, section: 'Actions', icon: 'compose', emoji: t.emoji,
+        id: `new:${t.id}`, label: `Nouvelle note : ${t.label}`, section: 'Actions', icon: t.glyph, color: t.hue,
         keywords: `creer ajouter modele template ${t.hint}`, run: () => void this.create(t),
       })),
       nav('today', 'sun'), nav('upcoming', 'calendar'), nav('inbox', 'inbox'), nav('sport', 'activity'), nav('settings', 'settings'),
@@ -489,8 +489,7 @@ export class AppShell extends LitElement {
       actions.push({ id: 'delete', label: 'Supprimer la note', section: 'Actions', icon: 'trash', keywords: 'effacer', run: () => void this.removeNote() });
     }
     const notes = this.notes.map((n): Command => ({
-      id: `note:${n.id}`, label: title(n.name), section: 'Notes', icon: templateById(this.index.template(n.id) ?? '')?.glyph ?? 'file',
-      emoji: this.index.icon(n.id), run: () => void this.open(n),
+      id: `note:${n.id}`, label: title(n.name), section: 'Notes', ...this.noteGlyph(this.index.template(n.id)), run: () => void this.open(n),
     }));
     const tasks = this.tasks.filter((t) => !t.done).map((t): Command => ({
       id: `task:${t.key}`, label: t.text, section: 'Tâches', icon: 'check', hint: title(t.noteName),
@@ -553,12 +552,18 @@ export class AppShell extends LitElement {
       </div>`;
   }
 
-  /** A note's small icon: its emoji, else its template's illustration (in color), else a page. */
-  private noteIcon(emoji: string | undefined, templateId: string | undefined, fallback = true) {
-    if (emoji) return html`<span class="emoji">${emoji}</span>`;
+  /**
+   * A note's icon in lists (sidebar, search, breadcrumb): always a line icon, so they all match.
+   * Its template's icon in the template's color, else a page. The emoji page icon stays on the page itself.
+   */
+  private noteGlyph(templateId: string | undefined): { icon: IconName; color?: string } {
     const t = templateById(templateId ?? '');
-    if (t && t.id !== 'blank') return html`<span class="glyph" style="--hue: ${t.hue}">${icon(t.glyph)}</span>`;
-    return fallback ? icon('file') : nothing;
+    return t && t.id !== 'blank' ? { icon: t.glyph, color: t.hue } : { icon: 'file' };
+  }
+
+  private noteIcon(templateId: string | undefined) {
+    const g = this.noteGlyph(templateId);
+    return html`<span class="glyph" style=${g.color ? `--hue: ${g.color}` : ''}>${icon(g.icon)}</span>`;
   }
 
   /** The open note's properties: its template's fields, then any other front matter key as text. */
@@ -641,7 +646,7 @@ export class AppShell extends LitElement {
           ${this.notes.map(
             (n) => html`<li>
               <button class="item ${n.id === this.current?.id ? 'active' : ''}" @click=${() => this.open(n)}>
-                ${this.noteIcon(this.index.icon(n.id), this.index.template(n.id))}<span class="label">${title(n.name)}</span>
+                ${this.noteIcon(this.index.template(n.id))}<span class="label">${title(n.name)}</span>
               </button>
             </li>`,
           )}
@@ -675,7 +680,7 @@ export class AppShell extends LitElement {
         <div class="topbar">
           ${menuBtn}
           <nav class="crumbs" aria-label="Fil d'Ariane">
-            <span class="muted">Notes</span><span class="sep">/</span><span class="crumb">${this.noteIcon(getIcon(this.content), getTemplateId(this.content), false)}${title(this.current.name)}</span>
+            <span class="muted">Notes</span><span class="sep">/</span><span class="crumb">${this.noteIcon(getTemplateId(this.content))}${title(this.current.name)}</span>
           </nav>
           <span class="status ${this.save}" title=${save.label}>${icon(save.name)}<span>${save.label}</span></span>
           <div class="more">
@@ -811,7 +816,6 @@ export class AppShell extends LitElement {
     .page.wide { max-width: 880px; padding-bottom: 4rem; }
     .doc { padding-top: 6vh; }
     .title { width: 100%; font-size: 2.5rem; font-weight: 700; letter-spacing: -.025em; line-height: 1.2; border: 0; outline: 0; background: none; color: var(--text); padding: 0; margin: 0 0 .75rem; font-family: inherit; }
-    .emoji { width: 16px; text-align: center; font-size: 14px; line-height: 1; flex: none; }
     .page-head { position: relative; min-height: 28px; margin-bottom: 4px; }
     .page-actions { opacity: 0; transition: opacity var(--fast) var(--ease); }
     .doc:hover .page-actions, .page-actions:focus-within { opacity: 1; }
@@ -848,8 +852,8 @@ export class AppShell extends LitElement {
     .t-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
     .t-label { font-size: 14px; font-weight: 600; }
     .t-hint { font-size: 12px; color: var(--muted); line-height: 1.35; }
-    .glyph { display: inline-flex; color: var(--hue); flex: none; }
-    .crumb .glyph, .crumb .emoji { display: inline-flex; vertical-align: -2px; margin-right: 6px; }
+    .glyph { display: inline-flex; color: var(--hue, currentColor); flex: none; }
+    .crumb .glyph { display: inline-flex; vertical-align: -2px; margin-right: 6px; }
     .page-icon { display: block; padding: 0; margin: 0 0 8px -4px; width: 78px; height: 78px; border: 0; border-radius: var(--radius-lg); background: none; font-size: 64px; line-height: 78px; cursor: pointer; transition: background var(--fast) var(--ease); }
     .page-icon:hover { background: var(--accent-softer); }
     .picker { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: 320px; padding: 8px; background: var(--bg-elev); border-radius: 8px; box-shadow: var(--shadow-pop); animation: pop var(--fast) var(--ease); }

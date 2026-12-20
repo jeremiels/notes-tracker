@@ -80,6 +80,8 @@ interface Blocker {
 type SaveState = 'saved' | 'pending' | 'saving' | 'error';
 const SAVE_DELAY = 800;
 const SYNC_DELAY = 5000;
+/** Drive notes are read again when the app comes back to the front, at most this often. */
+const REFRESH_EVERY = 30_000;
 const TOAST_DELAY = 8000;
 const NOTICE_DELAY = 4000;
 
@@ -355,12 +357,20 @@ export class AppShell extends LitElement {
   }
 
   /** A click on a reminder notification opens its note (see share-target-sw.js). */
-  /** Back online, or back to the app: queued Drive changes go out, the calendar catches up. */
-  private onOnline = () => {
+  /**
+   * Back online, or back to the app: queued Drive changes go out, then the calendar catches up.
+   * With Drive, notes are read again first (at most every 30 s), so changes made on another
+   * device show up, and the calendar is never synced from an old list (it would delete their events).
+   */
+  private onOnline = async () => {
     if (document.visibilityState === 'hidden' || !navigator.onLine) return;
-    if (this.syncStatus?.pending) void this.sendQueued();
-    this.scheduleSync(0);
+    if (this.syncStatus?.pending) await this.sendQueued();
+    if (settings.storage !== 'drive' || this.blocker) return this.scheduleSync(0);
+    if (Date.now() - this.lastRefresh < REFRESH_EVERY) return;
+    await this.flush();
+    await this.refresh();
   };
+  private lastRefresh = 0;
 
   private async sendQueued() {
     if (this.store instanceof OfflineStore) await this.store.sync();
@@ -573,17 +583,23 @@ export class AppShell extends LitElement {
   }
 
   private async refresh() {
-    if (this.blocker) return;
+    if (await this.reloadNotes()) this.scheduleSync(0);
+  }
+
+  /** Reads the note list again and re-indexes the notes that changed. False if it failed. */
+  private async reloadNotes() {
+    if (this.blocker) return false;
     const notes = await this.run(() => this.store.list());
-    if (!notes) return;
+    if (!notes) return false;
+    this.lastRefresh = Date.now();
     this.notes = notes.sort((a, b) => b.modified.localeCompare(a.modified));
     this.folders = (await this.run(() => this.store.folders())) ?? [];
     void this.loadGoals();
     this.indexReady = false;
-    if ((await this.run(() => this.index.refresh(this.store, this.notes))) === undefined && this.error) return;
+    if ((await this.run(() => this.index.refresh(this.store, this.notes))) === undefined && this.error) return false;
     this.indexReady = true;
     this.syncIndex();
-    this.scheduleSync(0);
+    return true;
   }
 
   private async loadGoals() {
@@ -802,6 +818,11 @@ export class AppShell extends LitElement {
     if (!this.indexReady || !this.signedIn || !settings.calendar) return;
     if (!navigator.onLine) return void (this.syncState = 'Agenda : pas de réseau');
     this.syncState = 'Synchronisation de l’agenda…';
+    // Drive: another device may have changed notes. Syncing from an old list would delete their events.
+    if (settings.storage === 'drive' && Date.now() - this.lastRefresh > 2000) {
+      await this.flush();
+      if (!(await this.reloadNotes())) return void (this.syncState = 'Agenda non synchronisé');
+    }
     const r = await this.run(() => this.calendar.sync(this.store, this.index.all));
     this.syncState = r
       ? `Agenda à jour ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`

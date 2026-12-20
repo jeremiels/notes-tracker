@@ -31,6 +31,9 @@ import './quick-capture';
 import { CAPTURE_KEY, isCaptureKey, type QuickCapture } from './quick-capture';
 import { DAILY_FOLDER, dailyBody, dailyName, journalDay } from '../journal/daily';
 import { appendEntry, entryLine, type EntryKind } from '../journal/rapid-log';
+import './month-view';
+import type { MonthEntry } from './month-view';
+import { MONTH_FOLDER, MONTH_TEMPLATE, addItem, itemTexts, monthBody, monthName, removeLines, setDayText } from '../journal/monthly';
 
 const DAILY_KEY = navigator.platform.startsWith('Mac') ? '⌥ J' : 'Alt J';
 /** Alt+J (⌥J), read from the key's position like Alt+N. */
@@ -46,7 +49,7 @@ import type { Goals } from './home-view';
 import { addEntry, mergeDaily, newTracker, type Entry, type Tracker } from '../sport/tracker';
 import { icon, iconUrl, isIconName, PAGE_ICONS, type IconName } from '../ui/icon';
 import { base } from '../ui/base';
-import { getIcon, getTemplateId, setIcon, setProp, visibleProps, type PropValue } from '../notes/frontmatter';
+import { getIcon, getProps, getTemplateId, setIcon, setProp, visibleProps, type PropValue } from '../notes/frontmatter';
 import { TEMPLATES, previewBlocks, templateById, uniqueName, type Field, type Template } from '../notes/templates';
 import './note-properties';
 import './rapid-log';
@@ -56,7 +59,7 @@ import { hasTag, tagKey } from '../notes/tags';
 import { SPACES, SPACE_LABELS, getActiveSpace, getSpace, setActiveSpace, setSpace, type Space } from '../notes/spaces';
 import { EVENT_TEMPLATE, eventNote, type CulturalEvent, type EventFields } from '../events/events';
 
-type View = 'home' | 'capture' | TaskView | 'review' | 'habits' | 'sport' | 'events' | 'veille' | 'settings';
+type View = 'home' | 'capture' | TaskView | 'review' | 'month' | 'habits' | 'sport' | 'events' | 'veille' | 'settings';
 
 /** Shown instead of the app when storage needs a click (folder permission, Google sign-in). */
 interface Blocker {
@@ -72,7 +75,7 @@ const TOAST_DELAY = 8000;
 const NOTICE_DELAY = 4000;
 /** Icons of the pages whose data notes are edited as raw text. */
 const DATA_ICONS = { habits: 'calendar-check', sport: 'activity', veille: 'bookmark', capture: 'inbox' } satisfies Record<string, IconName>;
-const VIEW_LABELS: Record<View, string> = { home: 'Accueil', capture: 'Inbox', today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', review: 'Faire le point', habits: 'Habitudes', sport: 'Sport', events: 'Événements', veille: 'Veille', settings: 'Réglages' };
+const VIEW_LABELS: Record<View, string> = { home: 'Accueil', capture: 'Inbox', today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', review: 'Faire le point', month: 'Mois', habits: 'Habitudes', sport: 'Sport', events: 'Événements', veille: 'Veille', settings: 'Réglages' };
 
 export class AppShell extends LitElement {
   static properties = {
@@ -754,7 +757,8 @@ export class AppShell extends LitElement {
     if (note) await this.open(note);
   }
 
-  private async showView(view: View) {
+  private async showView(view: View, keepMonth = false) {
+    if (view === 'month' && !keepMonth) this.shownMonth = isoDay().slice(0, 7);
     await this.flush();
     this.current = undefined;
     this.view = view;
@@ -826,6 +830,76 @@ export class AppShell extends LitElement {
     if (found) return this.open(found);
     await this.flush();
     await this.createAndOpen(uniqueName(dailyName(day, this.space), this.takenNames()), dailyBody(day, this.space), DAILY_FOLDER);
+  }
+
+  /** The month the « Mois » page opens on: this month, or the one of the monthly log it was reached from. */
+  private shownMonth = isoDay().slice(0, 7);
+
+  private async showMonth(ym?: string) {
+    this.shownMonth = ym && /^\d{4}-\d{2}$/.test(ym) ? ym : isoDay().slice(0, 7);
+    await this.showView('month', true);
+  }
+
+  /** The active space's monthly log for `ym`, if its note exists. */
+  private monthEntry(ym: string): MonthEntry | undefined {
+    const noteId = this.index.monthlyNotes(this.space).get(ym);
+    const log = noteId && this.index.monthLog(noteId);
+    return noteId && log ? { noteId, log } : undefined;
+  }
+
+  /** Opens the month's note in the editor, creating it in `Journal` the first time. */
+  private async openMonth(ym: string) {
+    const id = this.index.monthlyNotes(this.space).get(ym);
+    const found = id && this.notes.find((n) => n.id === id);
+    if (found) return this.open(found);
+    await this.flush();
+    await this.createAndOpen(uniqueName(monthName(ym, this.space), this.takenNames()), monthBody(ym, this.space), MONTH_FOLDER);
+  }
+
+  /**
+   * Changes the active space's monthly log for `ym`, creating « Décembre 2026 » in `Journal` on the
+   * first write. Writes are queued, like the other data writes; an open copy of the note is saved first.
+   */
+  private editMonth(ym: string, change: (md: string) => string, space = this.space): Promise<boolean> {
+    const next = this.dataQueue.then(async () => {
+      const id = this.index.monthlyNotes(space).get(ym);
+      if (id && this.current?.id === id) await this.flush();
+      const meta = await this.run(async () => {
+        const md = change(id ? await this.store.read(id) : monthBody(ym, space));
+        if (id) {
+          const meta = await this.store.write(id, md);
+          this.index.set(meta, md);
+          return meta;
+        }
+        const meta = await this.store.create(uniqueName(monthName(ym, space), this.takenNames()), md, MONTH_FOLDER);
+        if (!this.folders.includes(MONTH_FOLDER)) this.folders = [...this.folders, MONTH_FOLDER];
+        this.index.set(meta, md);
+        return meta;
+      });
+      if (!meta) return false;
+      this.notes = [meta, ...this.notes.filter((n) => n.id !== meta.id)];
+      this.syncIndex();
+      this.scheduleSync();
+      return true;
+    });
+    this.dataQueue = next;
+    return next;
+  }
+
+  /** Bullet journal migration from month to month: the open tasks of `from` move to the tasks of `to`, as written. */
+  private async carryOver(from: string, to: string) {
+    const source = this.monthEntry(from);
+    if (!source) return;
+    const open = source.log.tasks.filter((t) => !t.done).map((t) => t.line);
+    if (!open.length) return;
+    let texts: string[] = [];
+    const taken = await this.editMonth(from, (md) => {
+      texts = itemTexts(md, open);
+      return removeLines(md, open);
+    });
+    if (!taken || !texts.length) return;
+    await this.editMonth(to, (md) => texts.reduce((acc, t) => addItem(acc, 'tasks', t), md));
+    this.notice = { text: `${texts.length > 1 ? `${texts.length} tâches reprises` : '1 tâche reprise'} ce mois-ci.` };
   }
 
   private async createAndOpen(name: string, md: string, folder: string) {
@@ -1231,12 +1305,13 @@ export class AppShell extends LitElement {
     const actions: Command[] = [
       { id: 'capture', label: 'Capture rapide vers l’Inbox', section: 'Actions', icon: 'zap', hint: CAPTURE_KEY, keywords: 'idee noter vite inbox capturer', run: () => void this.openCapture() },
       { id: 'daily', label: 'Note du jour', section: 'Actions', icon: 'notebook', hint: DAILY_KEY, keywords: 'journal aujourd hui quotidien daily jour', run: () => void this.openDaily() },
+      { id: 'month', label: 'Page du mois', section: 'Actions', icon: 'calendar-range', keywords: 'mois monthly log bullet journal calendrier objectifs mensuel', run: () => void this.showMonth() },
       { id: 'new', label: 'Nouvelle note', section: 'Actions', icon: 'compose', keywords: 'creer ajouter page vierge', run: () => void this.create() },
       ...TEMPLATES.slice(1).map((t): Command => ({
         id: `new:${t.id}`, label: `Nouvelle note : ${t.label}`, section: 'Actions', icon: t.glyph, color: t.hue,
         keywords: `creer ajouter modele template ${t.hint}`, run: () => void this.create(t),
       })),
-      nav('home', 'home'), nav('capture', 'inbox'), nav('today', 'sun'), nav('upcoming', 'calendar'), nav('inbox', 'calendar-off'), nav('habits', 'calendar-check'), ...(this.space === 'perso' ? [nav('sport', 'activity'), nav('events', 'ticket')] : []), nav('veille', 'bookmark'), nav('settings', 'settings'),
+      nav('home', 'home'), nav('capture', 'inbox'), nav('today', 'sun'), nav('upcoming', 'calendar'), nav('inbox', 'calendar-off'), nav('month', 'calendar-range'), nav('habits', 'calendar-check'), ...(this.space === 'perso' ? [nav('sport', 'activity'), nav('events', 'ticket')] : []), nav('veille', 'bookmark'), nav('settings', 'settings'),
     ];
     const late = overdueTasks(this.spaceTasks).length;
     if (late) actions.push({ id: 'review', label: 'Faire le point sur les tâches en retard', section: 'Actions', icon: 'calendar-clock', hint: `${late}`, keywords: 'migrer migration reporter replanifier abandonner retard bullet journal revue', run: () => void this.showView('review') });
@@ -1380,6 +1455,7 @@ export class AppShell extends LitElement {
    * Its template's icon in the template's color, else a page. The emoji page icon stays on the page itself.
    */
   private noteGlyph(templateId: string | undefined): { icon: IconName; color?: string } {
+    if (templateId === MONTH_TEMPLATE) return { icon: 'calendar-range', color: 'var(--warning)' };
     const t = templateById(templateId ?? '');
     return t && t.id !== 'blank' ? { icon: t.glyph, color: t.hue } : { icon: 'file' };
   }
@@ -1568,6 +1644,7 @@ export class AppShell extends LitElement {
           ${navItem('today', 'sun')}
           ${navItem('upcoming', 'calendar')}
           ${navItem('inbox', 'calendar-off')}
+          ${navItem('month', 'calendar-range')}
           ${navItem('habits', 'calendar-check')}
           ${this.space === 'perso' ? navItem('sport', 'activity') : nothing}
           ${this.space === 'perso' ? navItem('events', 'ticket') : nothing}
@@ -1642,6 +1719,8 @@ export class AppShell extends LitElement {
               ? html`<button class="crumb-link" @click=${() => this.showView(this.editingData!)}>${VIEW_LABELS[this.editingData]}</button><span class="sep">/</span><span class="crumb"><span class="glyph">${icon(DATA_ICONS[this.editingData])}</span>${title(this.current.name)}</span>`
               : this.index.isTaskDoc(this.current.id)
               ? html`<span class="crumb"><span class="glyph">${icon('list-todo')}</span>${title(this.current.name)}</span>`
+              : getTemplateId(this.content) === MONTH_TEMPLATE
+              ? html`<button class="crumb-link" @click=${() => this.showMonth(getProps(this.content).get('mois') as string)}>Mois</button><span class="sep">/</span><span class="crumb">${this.noteIcon(MONTH_TEMPLATE)}${title(this.current.name)}</span>`
               : getTemplateId(this.content) === EVENT_TEMPLATE
               ? html`<button class="crumb-link" @click=${() => this.showView('events')}>Événements</button><span class="sep">/</span><span class="crumb">${this.noteIcon(EVENT_TEMPLATE)}${title(this.current.name)}</span>`
               : html`<span class="muted">Notes</span>${ancestors(folderOf(this.current)).map((f) => html`<span class="sep">/</span><button class="crumb-link" @click=${() => this.revealFolder(f)}>${baseName(f)}</button>`)}<span class="sep">/</span><span class="crumb">${this.noteIcon(getTemplateId(this.content))}${title(this.current.name)}</span>`}
@@ -1717,6 +1796,22 @@ export class AppShell extends LitElement {
         </div>`;
     }
     if (this.view === 'settings') return html`<div class="page">${this.renderSettings()}</div>`;
+    if (this.view === 'month') {
+      return html`<div class="page wide month"><month-view
+        .month=${this.shownMonth}
+        .entry=${(ym: string) => this.monthEntry(ym)}
+        .tasks=${this.spaceTasks}
+        .events=${this.space === 'perso' ? this.events : []}
+        .dailyNotes=${this.index.dailyNotes(this.space)}
+        @set-day=${(e: CustomEvent<{ month: string; day: string; text: string }>) => this.editMonth(e.detail.month, (md) => setDayText(md, e.detail.day, e.detail.text))}
+        @add-item=${(e: CustomEvent<{ month: string; section: 'goals' | 'tasks'; text: string }>) => this.editMonth(e.detail.month, (md) => addItem(md, e.detail.section, e.detail.text))}
+        @toggle=${this.toggleTask}
+        @carry-over=${(e: CustomEvent<{ from: string; to: string }>) => this.carryOver(e.detail.from, e.detail.to)}
+        @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
+        @open-daily=${(e: CustomEvent<string>) => this.openDaily(e.detail)}
+        @open-month=${(e: CustomEvent<string>) => this.openMonth(e.detail)}
+      ></month-view></div>`;
+    }
     if (this.view === 'habits') {
       return html`<div class="page wide habits"><habits-view
         .habits=${this.habits}
@@ -1939,6 +2034,7 @@ export class AppShell extends LitElement {
     .page { max-width: 720px; margin: 0 auto; padding: 0 clamp(16px, 5vw, 48px) 30vh; }
     .page.wide { max-width: 880px; padding-bottom: 4rem; }
     .page.wide.habits { max-width: 1080px; }
+    .page.wide.month { max-width: 1080px; }
     .page.home { max-width: 1080px; padding-bottom: 4rem; }
     .doc { padding-top: 6vh; }
     .title { width: 100%; font-size: 2.5rem; font-weight: 700; letter-spacing: -.025em; line-height: 1.2; border: 0; outline: 0; background: none; color: var(--text); padding: 0; margin: 0 0 .75rem; font-family: inherit; }

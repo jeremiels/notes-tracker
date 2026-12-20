@@ -171,6 +171,14 @@ export class DriveStore implements NoteStore {
     for (const p of [...this.dirs.keys()]) if (within(p, path)) this.dirs.delete(p);
   }
 
+  async stat(id: string) {
+    const res = await fetch(`${API}/files/${id}?fields=${FIELDS},trashed`, { headers: { Authorization: `Bearer ${await this.token()}` } });
+    if (res.status === 404) return undefined;
+    if (!res.ok) throw new Error(`Drive ${res.status}: ${await res.text()}`);
+    const f = (await res.json()) as DriveFile & { trashed?: boolean };
+    return f.trashed ? undefined : this.meta(f);
+  }
+
   async read(id: string) {
     return (await this.fetch(`${API}/files/${id}?alt=media`)).text();
   }

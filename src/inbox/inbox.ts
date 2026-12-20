@@ -13,6 +13,8 @@
  * its date if one is picked, at the end of the space's « Tâches » note. A `- [ ]`
  * line written in the Inbox by hand is a task too, not an idea.
  */
+import { frDay } from '../tasks/parse';
+
 export interface Idea {
   /** Local date and time it was captured, "2026-12-19 19:02". */
   added: string;
@@ -101,9 +103,9 @@ function replace(markdown: string, idea: Idea, by: string[]): string {
 
 export const removeIdea = (markdown: string, idea: Idea) => replace(markdown, idea, []);
 
-/** The idea as an open task line, on one line, with its date if given: `- [ ] text @2026-12-21`. */
+/** The idea as an open task line, on one line, with its date (ISO, written in French) if given: `- [ ] text @21-12-2026`. */
 export const taskLine = (idea: Idea, date?: string) =>
-  `- [ ] ${idea.text.replace(/\s*\n\s*/g, ' ')}${date ? ` @${date}` : ''}`;
+  `- [ ] ${idea.text.replace(/\s*\n\s*/g, ' ')}${date ? ` @${frDay(date)}` : ''}`;
 
 /** A new « Tâches » note: a front matter key keeps it out of the notes list (see task-index.ts). */
 export const TASK_DOC = '---\nrole: taches\n---\n';

@@ -1,6 +1,6 @@
 import { Extension, type Editor, type Range } from '@tiptap/core';
 import Suggestion from '@tiptap/suggestion';
-import { isoDay } from '../tasks/parse';
+import { frDay, isoDay } from '../tasks/parse';
 import { SuggestPopup } from '../editor/suggest-popup';
 
 /**
@@ -15,9 +15,9 @@ interface Item {
 }
 
 const chain = (e: Editor, r: Range) => e.chain().focus().deleteRange(r);
-/** Makes a task that starts with its date (`- [ ] @2026-12-19 …`), cursor after it. */
+/** Makes a task that starts with its date (`- [ ] @19-12-2026 …`), cursor after it. */
 const datedTask = (e: Editor, r: Range, date: string) =>
-  chain(e, r).toggleTaskList().insertContent({ type: 'text', text: `@${date} ` }).run();
+  chain(e, r).toggleTaskList().insertContent({ type: 'text', text: `@${frDay(date)} ` }).run();
 const tomorrow = () => {
   const d = new Date();
   d.setDate(d.getDate() + 1);
@@ -34,7 +34,7 @@ export const ITEMS: Item[] = [
   { label: 'Tâche', hint: '[ ]', keywords: 'tache tâche todo case checkbox', run: (e, r) => chain(e, r).toggleTaskList().run() },
   {
     label: "Tâche pour aujourd'hui",
-    hint: `@${isoDay()}`,
+    hint: `@${frDay(isoDay())}`,
     keywords: 'tache tâche aujourdhui today date',
     run: (e, r) => datedTask(e, r, isoDay()),
   },
@@ -48,9 +48,9 @@ export const ITEMS: Item[] = [
     label: 'Tâche récurrente',
     hint: '@chaque semaine',
     keywords: 'tache tâche recurrente récurrente repeter répéter chaque tous les routine',
-    run: (e, r) => chain(e, r).toggleTaskList().insertContent({ type: 'text', text: `@${isoDay()} @chaque semaine ` }).run(),
+    run: (e, r) => chain(e, r).toggleTaskList().insertContent({ type: 'text', text: `@${frDay(isoDay())} @chaque semaine ` }).run(),
   },
-  { label: 'Date du jour', hint: isoDay(), keywords: 'date jour aujourdhui today', run: (e, r) => chain(e, r).insertContent({ type: 'text', text: `@${isoDay()} ` }).run() },
+  { label: 'Date du jour', hint: frDay(isoDay()), keywords: 'date jour aujourdhui today', run: (e, r) => chain(e, r).insertContent({ type: 'text', text: `@${frDay(isoDay())} ` }).run() },
   { label: 'Citation', hint: '>', keywords: 'citation quote blockquote', run: (e, r) => chain(e, r).toggleBlockquote().run() },
   {
     label: 'Encadré',

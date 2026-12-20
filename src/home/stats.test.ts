@@ -52,6 +52,7 @@ describe('home stats', () => {
     expect(excerpt('')).toBe('');
     expect(excerpt('suivi:: km\n\n- 2026-12-19 8,4 Suunto')).toBe('');
     expect(excerpt('- [ ] Pompes 📅 2026-12-21 @rappel 07:30 #sport ✨')).toBe('Pompes #sport');
+    expect(excerpt('- [ ] Train @21-12-2026 16:00')).toBe('Train');
   });
 
   it('counts words outside front matter', () => {

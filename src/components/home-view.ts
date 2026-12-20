@@ -3,7 +3,7 @@ import { live } from 'lit/directives/live.js';
 import { base } from '../ui/base';
 import { icon } from '../ui/icon';
 import { title, type NoteMeta } from '../storage/types';
-import { isoDay, type Task } from '../tasks/parse';
+import { frDay, isoDay, type Task } from '../tasks/parse';
 import type { Tracker } from '../sport/tracker';
 import { weekAgenda, type WeekItem } from '../home/week';
 import type { CulturalEvent } from '../events/events';
@@ -345,7 +345,7 @@ export class HomeView extends LitElement {
               </button>
             </li>`)}</ul>
             ${due.length > TASKS ? html`<p class="hint">et ${due.length - TASKS} autres…</p>` : nothing}`
-          : html`<div class="calm">${icon('check')}<p>Rien de prévu.<br /><span class="muted">Profite, ou ajoute <code>@${today}</code> à une tâche.</span></p></div>`}
+          : html`<div class="calm">${icon('check')}<p>Rien de prévu.<br /><span class="muted">Profite, ou ajoute <code>@${frDay(today)}</code> à une tâche.</span></p></div>`}
       </article>`;
   }
 

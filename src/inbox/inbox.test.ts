@@ -43,7 +43,7 @@ describe('inbox document', () => {
     const idea = { added: '2026-12-19 08:15', text: "Idée d'article\navec une deuxième ligne" };
     expect(taskLine(idea)).toBe("- [ ] Idée d'article avec une deuxième ligne");
     const md = appendLine('# Tâches\n\n- [ ] Autre\n\n', taskLine(idea, '2026-12-21'));
-    expect(md).toBe("# Tâches\n\n- [ ] Autre\n- [ ] Idée d'article avec une deuxième ligne @2026-12-21\n");
+    expect(md).toBe("# Tâches\n\n- [ ] Autre\n- [ ] Idée d'article avec une deuxième ligne @21-12-2026\n");
     expect(parseTasks('n', 'Tâches.md', md)[1]).toMatchObject({ text: "Idée d'article avec une deuxième ligne", date: '2026-12-21' });
     expect(appendLine('', '- [ ] Une')).toBe('- [ ] Une\n');
   });

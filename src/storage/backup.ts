@@ -1,11 +1,13 @@
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import { ancestors, joinPath, parentPath } from '../notes/folders';
 import { cleanName, ensureMd, folderOf, type Config, type NoteStore } from './types';
+import { ATTACHMENTS, mimeOf } from './attachments';
 
 /**
  * Backup as a .zip of plain Markdown files, folders kept: the same layout as a
  * notes folder (an Obsidian vault), so it can be unzipped and opened anywhere.
- * The shared settings ride along in `.notes-tracker.json`, as in a notes folder.
+ * The shared settings ride along in `.notes-tracker.json`, as in a notes folder, and the
+ * images in `attachments/`.
  */
 
 export const CONFIG_FILE = '.notes-tracker.json';
@@ -21,6 +23,8 @@ export interface Backup {
   /** Every folder, empty ones included. */
   folders: string[];
   config: Config;
+  /** Attachments (images), by path from the notes root (`attachments/…`). */
+  files?: { path: string; data: Uint8Array }[];
 }
 
 /** "notes-2026-12-19": the zip's name and its top folder. */
@@ -40,7 +44,12 @@ export async function collect(store: NoteStore): Promise<Backup> {
     }
   };
   await Promise.all(Array.from({ length: 4 }, worker));
-  return { notes, folders: await store.folders(), config: await store.getConfig() };
+  const files: NonNullable<Backup['files']> = [];
+  for (const path of (await store.listAttachments?.()) ?? []) {
+    const blob = await store.readAttachment?.(path);
+    if (blob) files.push({ path, data: new Uint8Array(await blob.arrayBuffer()) });
+  }
+  return { notes, folders: await store.folders(), config: await store.getConfig(), files };
 }
 
 export function toZip(backup: Backup, root = backupName()): Uint8Array {
@@ -54,6 +63,8 @@ export function toZip(backup: Backup, root = backupName()): Uint8Array {
     files[path] = strToU8(n.content);
   }
   if (Object.keys(backup.config).length) files[at(CONFIG_FILE)] = strToU8(JSON.stringify(backup.config, null, 2));
+  // Images are compressed already: stored as they are.
+  for (const f of backup.files ?? []) files[at(f.path)] = [f.data, { level: 0 }];
   return zipSync(files, { level: 6 });
 }
 
@@ -81,6 +92,7 @@ export function fromZip(data: Uint8Array): Backup {
 
   const notes: BackupNote[] = [];
   const folders = new Set<string>();
+  const files: NonNullable<Backup['files']> = [];
   let config: Config = {};
   for (const p of paths) {
     const path = p.slice(strip.length);
@@ -102,10 +114,12 @@ export function fromZip(data: Uint8Array): Backup {
       const folder = parentPath(clean);
       for (const a of ancestors(folder)) folders.add(a);
       notes.push({ folder, name: clean.slice(folder ? folder.length + 1 : 0), content: strFromU8(raw[p]) });
+    } else if (parentPath(clean) === ATTACHMENTS) {
+      files.push({ path: clean, data: raw[p] });
     }
   }
   if (!notes.length && !folders.size) throw new Error('Aucune note .md dans ce fichier');
-  return { notes, folders: [...folders].sort(), config };
+  return { notes, folders: [...folders].filter((f) => f !== ATTACHMENTS).sort(), config, files };
 }
 
 const key = (folder: string, name: string) => `${folder}/${name}`.toLowerCase();
@@ -144,6 +158,12 @@ export async function restore(store: NoteStore, backup: Backup, p: RestorePlan, 
   for (const n of p.added) {
     await store.create(n.name, n.content, n.folder);
     onProgress?.(++done, total);
+  }
+  // Images: those missing are added, none is replaced (a path always holds the same file).
+  if (backup.files?.length && store.writeAttachment) {
+    const have = new Set((await store.listAttachments?.()) ?? []);
+    for (const f of backup.files)
+      if (!have.has(f.path)) await store.writeAttachment(f.path, new Blob([f.data as Uint8Array<ArrayBuffer>], { type: mimeOf(f.path) }));
   }
   // Settings from the backup fill in, the device's current ones win.
   if (Object.keys(backup.config).length) await store.setConfig({ ...backup.config, ...(await store.getConfig()) });

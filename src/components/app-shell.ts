@@ -10,6 +10,8 @@ import { OfflineStore, type SyncStatus, type SyncedDetail } from '../storage/off
 import { Snapshots } from '../storage/snapshot';
 import { cleanName, folderOf, title, type NoteMeta, type NoteStore } from '../storage/types';
 import type { Backup, RestorePlan } from '../storage/backup';
+import { MAX_ATTACHMENT, attachmentPath } from '../storage/attachments';
+import type { AttachmentAccess } from './note-editor';
 import {
   autoBackupSettings,
   BackupFolder,
@@ -329,6 +331,17 @@ export class AppShell extends LitElement {
   private snapshotOf?: { notes: NoteMeta[]; version: number };
   private reminders = new Reminders();
   private reminderTimer?: number;
+  /** The open note's images, read from and saved in the notes folder's `attachments/` (see storage/attachments.ts). */
+  private attachments: AttachmentAccess = {
+    load: async (path) => this.store.readAttachment?.(path),
+    save: async (file) => {
+      if (!this.store.writeAttachment) throw new Error('Ce stockage ne garde pas les images');
+      if (file.size > MAX_ATTACHMENT) throw new Error(`Image trop lourde : ${Math.round(file.size / 1e6)} Mo, 20 Mo au plus`);
+      const path = attachmentPath(file.name, file.type);
+      await this.store.writeAttachment(path, file);
+      return path;
+    },
+  };
   /** One URL per page (see router.ts): the screen follows back/forward, and the URL follows the screen. */
   private router = new Router((url) => this.applyUrl(url));
   /** The URL the app was opened at, read before the launch parameters (`?capture`, `?note=`…) are cleared. */
@@ -3053,6 +3066,8 @@ export class AppShell extends LitElement {
           ?bujo=${!!day}
           .links=${this.linkTargets}
           .tags=${this.tagNames}
+          .attachments=${this.attachments}
+          @image-error=${(e: CustomEvent<string>) => (this.error = e.detail)}
           @change=${this.onChange}
           @open-link=${this.openLink}
           @open-tag=${(e: CustomEvent<string>) => this.filterTag(tagKey(e.detail))}

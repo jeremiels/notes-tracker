@@ -1,5 +1,6 @@
 import { ancestors, baseName, joinPath, parentPath } from '../notes/folders';
 import { cleanName, ensureMd, type Config, type NoteMeta, type NoteStore } from './types';
+import { ATTACHMENTS, mimeOf } from './attachments';
 
 /**
  * Notes as .md files in a folder on this computer (File System Access API,
@@ -174,6 +175,8 @@ export class FolderStore implements NoteStore {
     const walk = async (dir: Dir, prefix: string) => {
       for await (const h of dir.values()) {
         if (h.kind !== 'directory' || h.name.startsWith('.')) continue;
+        // The images folder isn't a folder of notes.
+        if (!prefix && h.name === ATTACHMENTS) continue;
         out.push(prefix + h.name);
         await walk(h as Dir, `${prefix}${h.name}/`);
       }
@@ -226,6 +229,32 @@ export class FolderStore implements NoteStore {
     await w.close();
     const [dir, file] = await this.parentOf(id);
     await dir.removeEntry(file);
+  }
+
+  async writeAttachment(path: string, data: Blob) {
+    const w = await (await this.file(path, true)).createWritable();
+    await w.write(data);
+    await w.close();
+  }
+
+  async readAttachment(path: string) {
+    try {
+      const f = await (await this.file(path)).getFile();
+      // A file read from disk has a type from its extension only when the OS knows it.
+      return f.type ? f : new Blob([f], { type: mimeOf(path) });
+    } catch {
+      return undefined;
+    }
+  }
+
+  async listAttachments() {
+    const out: string[] = [];
+    try {
+      for await (const h of (await this.folderHandle(ATTACHMENTS)).values()) if (h.kind === 'file') out.push(`${ATTACHMENTS}/${h.name}`);
+    } catch {
+      /* no attachments folder yet */
+    }
+    return out.sort();
   }
 
   async getConfig(): Promise<Config> {

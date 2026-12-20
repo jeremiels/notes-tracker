@@ -76,6 +76,12 @@ Les liens sont ceux d'Obsidian : `[[Titre de la note]]`, `[[Titre|texte affiché
 - Sous chaque note, **Mentionné dans** liste les notes qui pointent vers elle, avec la ligne du lien.
 - Renommer une note met à jour les liens des autres notes, comme Obsidian.
 
+## Tableaux et images
+
+- **Tableaux** : `/` › Tableau insère un tableau de 3 × 3 avec une ligne d'en-tête. Tab passe à la cellule suivante (et ajoute une ligne depuis la dernière). Dans un tableau, `/` propose aussi Ligne en dessous, Colonne à droite, Supprimer la ligne, la colonne ou le tableau. Le fichier garde un tableau Markdown ordinaire (`| a | b |`), celui d'Obsidian et de GitHub.
+- **Images** : colle une image (capture d'écran, photo copiée), glisse-la dans la note, ou `/` › Image pour choisir un fichier (sur un téléphone, la galerie ou l'appareil photo). L'image est rangée dans le dossier `attachments/` du dossier de notes, avec un nom horodaté (`attachments/20261220-143005042-photo.png`), et la note contient `![](attachments/…)` : Obsidian l'affiche aussi. 20 Mo au plus par image. Une image du web (`![](https://…)`) s'affiche telle quelle.
+- Le dossier `attachments` n'apparaît pas parmi les dossiers de notes. Les images font partie de la sauvegarde `.zip` et de sa restauration. Avec Google Drive, une image vue ou ajoutée est gardée sur l'appareil : elle reste visible hors ligne, et une image ajoutée sans réseau part avec la file d'attente.
+
 ## Tags et recherche
 
 Les tags sont ceux d'Obsidian : `#projet`, `#sport/vélo` (tag imbriqué), ou la liste `tags: [lecture, roman]` du front matter. Un tag commence au début d'une ligne ou après une espace et contient au moins une lettre (`#2026` n'en est pas un) ; la casse ne compte pas.

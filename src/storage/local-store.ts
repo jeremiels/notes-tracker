@@ -11,6 +11,8 @@ interface Row extends NoteMeta {
 
 const DB = 'notes-tracker';
 const STORE = 'notes';
+/** Attachments (images), as Blobs keyed by their path (`attachments/…`). */
+const FILES = 'files';
 /** Folder paths, kept apart so empty folders survive. */
 const FOLDERS = 'nt.folders';
 
@@ -19,8 +21,12 @@ let db: Promise<IDBDatabase> | undefined;
 /** One connection for the whole session (opening one per call cost a round trip on every read at launch). */
 function open(): Promise<IDBDatabase> {
   return (db ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open(DB, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'id' });
+    const req = indexedDB.open(DB, 2);
+    req.onupgradeneeded = () => {
+      const names = req.result.objectStoreNames;
+      if (!names.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: 'id' });
+      if (!names.contains(FILES)) req.result.createObjectStore(FILES);
+    };
     req.onsuccess = () => {
       const conn = req.result;
       // Another tab upgrading the database, or the browser closing it: the next call opens a new one.
@@ -38,10 +44,10 @@ function open(): Promise<IDBDatabase> {
   }));
 }
 
-async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>, store = STORE): Promise<T> {
   const db = await open();
   return new Promise((resolve, reject) => {
-    const req = fn(db.transaction(STORE, mode).objectStore(STORE));
+    const req = fn(db.transaction(store, mode).objectStore(store));
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
@@ -128,6 +134,18 @@ export class LocalStore implements NoteStore {
   async removeFolder(path: string) {
     if ((await this.rows()).some((r) => r.folder && within(r.folder, path))) throw new Error('Le dossier contient encore des notes');
     this.saveFolders(this.savedFolders().filter((f) => !within(f, path)));
+  }
+
+  async writeAttachment(path: string, data: Blob) {
+    await tx('readwrite', (s) => s.put(data, path), FILES);
+  }
+
+  async readAttachment(path: string) {
+    return tx<Blob | undefined>('readonly', (s) => s.get(path), FILES);
+  }
+
+  async listAttachments() {
+    return (await tx<IDBValidKey[]>('readonly', (s) => s.getAllKeys(), FILES)).map(String);
   }
 
   async getConfig(): Promise<Config> {

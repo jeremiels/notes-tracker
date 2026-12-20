@@ -14,6 +14,8 @@ import { title, type Config, type NoteMeta, type NoteStore } from './types';
  * - A queued change to a note that was changed on another device meanwhile does not overwrite
  *   it: it is saved as a copy « Titre (conflit JJ-MM-AAAA HHhMM) » next to it.
  * - A note deleted on Drive meanwhile is created again with the queued text.
+ * - Attachments (images) are kept on the device once seen or added: a path never changes what it
+ *   points to (see attachments.ts), so the kept copy is always right.
  */
 
 /** Small async key-value storage: IndexedDB in the app, a Map in tests. */
@@ -32,6 +34,8 @@ export type Op =
   | { kind: 'move'; id: string; folder: string }
   | { kind: 'remove'; id: string }
   | { kind: 'folder'; path: string }
+  /** An image added offline: its bytes wait on the device (`file:<path>`). */
+  | { kind: 'attachment'; path: string }
   | { kind: 'config' };
 
 export interface SyncStatus {
@@ -99,6 +103,7 @@ export class OfflineStore extends EventTarget implements NoteStore {
   /** The Drive modified date of the kept text, when it was read from Drive: the same date in the list means the same text. */
   private seen = (id: string) => this.key(`seen:${id}`);
   private resolve = (id: string) => this.aliases[id] ?? id;
+  private file = (path: string) => this.key(`file:${path}`);
 
   private async load() {
     const s = await this.kv.get<State>(this.key('state'));
@@ -238,6 +243,11 @@ export class OfflineStore extends EventTarget implements NoteStore {
         return;
       case 'folder':
         return this.inner.createFolder(op.path);
+      case 'attachment': {
+        const data = await this.kv.get<Blob>(this.file(op.path));
+        if (data) await this.inner.writeAttachment!(op.path, data);
+        return;
+      }
       case 'config':
         return this.inner.setConfig((await this.kv.get<Config>(this.key('config'))) ?? {});
     }
@@ -480,6 +490,48 @@ export class OfflineStore extends EventTarget implements NoteStore {
     await this.needLive('supprimer un dossier');
     await this.inner.removeFolder(path);
     await this.folders();
+  }
+
+  async writeAttachment(path: string, data: Blob) {
+    await this.loaded;
+    if (!this.inner.writeAttachment) throw new Error('Ce stockage ne garde pas les images');
+    await this.kv.set(this.file(path), data);
+    const r = await this.attempt(() => this.inner.writeAttachment!(path, data));
+    if (r.done) return;
+    this.enqueue({ kind: 'attachment', path });
+    await this.save();
+    this.pendingStatus();
+  }
+
+  async readAttachment(path: string) {
+    await this.loaded;
+    const kept = await this.kv.get<Blob>(this.file(path));
+    if (kept || !this.online() || !this.inner.readAttachment) return kept;
+    try {
+      const data = await this.inner.readAttachment(path);
+      if (data) await this.kv.set(this.file(path), data);
+      return data;
+    } catch (e) {
+      this.failed(e);
+      return undefined;
+    }
+  }
+
+  /** The attachments on Drive and those still waiting on the device. */
+  async listAttachments() {
+    await this.loaded;
+    const prefix = this.file('');
+    const kept = (await this.kv.keys(prefix)).map((k) => k.slice(prefix.length));
+    let remote: string[] = [];
+    if (this.live() && this.inner.listAttachments) {
+      try {
+        remote = await this.inner.listAttachments();
+      } catch (e) {
+        if (!this.cached) throw e;
+        this.failed(e);
+      }
+    }
+    return [...new Set([...remote, ...kept])].sort();
   }
 
   async getConfig(): Promise<Config> {

@@ -12,6 +12,8 @@ interface Item {
   hint: string;
   keywords: string;
   run: (editor: Editor, range: Range) => void;
+  /** Only offered where this holds (the table commands, inside a table). */
+  when?: (editor: Editor) => boolean;
 }
 
 const chain = (e: Editor, r: Range) => e.chain().focus().deleteRange(r);
@@ -21,6 +23,20 @@ const datedTask = (e: Editor, r: Range, date: string) =>
     .toggleTaskList()
     .insertContent({ type: 'text', text: `@${frDay(date)} ` })
     .run();
+/**
+ * A table command (add a row…) where the `/` was typed. Table commands don't chain:
+ * the `/query` is removed first, then the command runs on its own.
+ */
+const inTable = (e: Editor, r: Range, command: (e: Editor) => boolean) => {
+  e.chain().focus().deleteRange(r).run();
+  command(e);
+};
+const insideTable = (e: Editor) => e.isActive('table');
+/** Opens the file picker; the editor saves the image as an attachment (see note-editor.ts). */
+const pickImage = (e: Editor, r: Range) => {
+  e.chain().focus().deleteRange(r).run();
+  e.view.dom.dispatchEvent(new CustomEvent('pick-image', { bubbles: true, composed: true }));
+};
 const tomorrow = () => {
   const d = new Date();
   d.setDate(d.getDate() + 1);
@@ -85,6 +101,49 @@ export const ITEMS: Item[] = [
     keywords: 'separateur séparateur ligne divider hr',
     run: (e, r) => chain(e, r).setHorizontalRule().run(),
   },
+  {
+    label: 'Tableau',
+    hint: '| |',
+    keywords: 'tableau table grille colonnes',
+    run: (e, r) => chain(e, r).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
+    when: (e) => !insideTable(e),
+  },
+  { label: 'Image', hint: '![]', keywords: 'image photo illustration capture fichier', run: pickImage },
+  {
+    label: 'Ligne en dessous',
+    hint: 'Tableau',
+    keywords: 'tableau ligne ajouter row',
+    run: (e, r) => inTable(e, r, (x) => x.commands.addRowAfter()),
+    when: insideTable,
+  },
+  {
+    label: 'Colonne à droite',
+    hint: 'Tableau',
+    keywords: 'tableau colonne ajouter column',
+    run: (e, r) => inTable(e, r, (x) => x.commands.addColumnAfter()),
+    when: insideTable,
+  },
+  {
+    label: 'Supprimer la ligne',
+    hint: 'Tableau',
+    keywords: 'tableau ligne supprimer effacer row delete',
+    run: (e, r) => inTable(e, r, (x) => x.commands.deleteRow()),
+    when: insideTable,
+  },
+  {
+    label: 'Supprimer la colonne',
+    hint: 'Tableau',
+    keywords: 'tableau colonne supprimer effacer column delete',
+    run: (e, r) => inTable(e, r, (x) => x.commands.deleteColumn()),
+    when: insideTable,
+  },
+  {
+    label: 'Supprimer le tableau',
+    hint: 'Tableau',
+    keywords: 'tableau supprimer effacer table delete',
+    run: (e, r) => inTable(e, r, (x) => x.commands.deleteTable()),
+    when: insideTable,
+  },
 ];
 
 const norm = (s: string) =>
@@ -93,9 +152,11 @@ const norm = (s: string) =>
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
 
-export function filterItems(query: string): Item[] {
+/** The items matching `query`, accents ignored. With an editor, only those that apply where the cursor is. */
+export function filterItems(query: string, editor?: Editor): Item[] {
   const q = norm(query.trim());
-  return q ? ITEMS.filter((i) => norm(`${i.label} ${i.keywords}`).includes(q)) : ITEMS;
+  const here = editor ? ITEMS.filter((i) => !i.when || i.when(editor)) : ITEMS;
+  return q ? here.filter((i) => norm(`${i.label} ${i.keywords}`).includes(q)) : here;
 }
 
 export const SlashMenu = Extension.create({
@@ -105,7 +166,7 @@ export const SlashMenu = Extension.create({
       Suggestion<Item, Item>({
         editor: this.editor,
         char: '/',
-        items: ({ query }) => filterItems(query),
+        items: ({ query, editor }) => filterItems(query, editor),
         command: ({ editor, range, props }) => props.run(editor, range),
         render: () => {
           let popup: SuggestPopup<Item> | undefined;

@@ -11,6 +11,7 @@ import { splitFrontmatter } from '../notes/frontmatter';
 import { WikiLink, refreshLinks, type LinkTarget } from '../editor/wiki-link';
 import { Tag } from '../editor/tag';
 import { RapidLog, refreshRapidLog } from '../editor/rapid-log';
+import { replaceDoc } from '../editor/replace-doc';
 
 /**
  * Block editor (TipTap) that reads and emits Markdown.
@@ -22,7 +23,15 @@ import { RapidLog, refreshRapidLog } from '../editor/rapid-log';
  * With `bujo` (a daily note), bullets read as a rapid log: dashes for notes, rings for events.
  */
 export class NoteEditor extends LitElement {
-  static properties = { markdown: { type: String }, links: { attribute: false }, tags: { attribute: false }, bujo: { type: Boolean } };
+  static properties = {
+    noteId: { type: String },
+    markdown: { type: String },
+    links: { attribute: false },
+    tags: { attribute: false },
+    bujo: { type: Boolean },
+  };
+  /** The open note: another one starts with a fresh undo history. */
+  declare noteId: string;
   declare markdown: string;
   /** Notes that `[[` suggests and that links resolve to. */
   declare links: LinkTarget[];
@@ -36,6 +45,7 @@ export class NoteEditor extends LitElement {
 
   constructor() {
     super();
+    this.noteId = '';
     this.markdown = '';
     this.links = [];
     this.tags = [];
@@ -86,8 +96,14 @@ export class NoteEditor extends LitElement {
       this.querySelector('.nt-editor')?.classList.toggle('bujo', this.bujo);
       refreshRapidLog(this.editor.view);
     }
-    if (!this.editor || !changed.has('markdown')) return;
-    if (this.markdown === this.full) return;
+    if (!this.editor) return;
+    // Another note: its text, with no undo back into the previous one (see replaceDoc).
+    if (changed.has('noteId') && changed.get('noteId') !== undefined) {
+      const { front, body } = splitFrontmatter(this.markdown);
+      this.front = front;
+      return replaceDoc(this.editor, body);
+    }
+    if (!changed.has('markdown') || this.markdown === this.full) return;
     const { front, body } = splitFrontmatter(this.markdown);
     this.front = front;
     if (body !== this.editor.getMarkdown()) {

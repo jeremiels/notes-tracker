@@ -1,3 +1,4 @@
+import { persistStorage } from '../storage/persist';
 import { LitElement, css, html, nothing, unsafeCSS } from 'lit';
 import { CALENDAR_SCOPE, DRIVE_SCOPE, GoogleAuth } from '../auth/google';
 import { FolderStore } from '../storage/folder-store';
@@ -325,6 +326,8 @@ export class AppShell extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     addEventListener('beforeunload', this.onUnload);
+    addEventListener('pagehide', this.onHide);
+    document.addEventListener('visibilitychange', this.onHide);
     addEventListener('pointerdown', this.closePopovers);
     addEventListener('keydown', this.onKey);
     navigator.serviceWorker?.addEventListener('message', this.onWorkerMessage);
@@ -568,6 +571,8 @@ export class AppShell extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     removeEventListener('beforeunload', this.onUnload);
+    removeEventListener('pagehide', this.onHide);
+    document.removeEventListener('visibilitychange', this.onHide);
     removeEventListener('pointerdown', this.closePopovers);
     removeEventListener('keydown', this.onKey);
     navigator.serviceWorker?.removeEventListener('message', this.onWorkerMessage);
@@ -584,6 +589,34 @@ export class AppShell extends LitElement {
   private onUnload = (e: BeforeUnloadEvent) => {
     if (this.draft) e.preventDefault();
   };
+
+  /**
+   * The app goes out of sight (another tab or app, the screen locks, the tab closes): the typing
+   * is saved now rather than after SAVE_DELAY, since a mobile OS may kill a background PWA
+   * without warning. A waiting update reloads now, where nobody sees it.
+   */
+  private onHide = (e: Event) => {
+    if (e.type !== 'pagehide' && document.visibilityState !== 'hidden') return;
+    void (this.updateWaiting ? this.reloadSafely() : this.flush());
+  };
+
+  private updateWaiting = false;
+
+  /**
+   * A new version of the app is installed (see main.ts). Reloading straight away would drop the
+   * last keystrokes, so it waits for the app to go out of sight, or for « Recharger ».
+   */
+  updateReady() {
+    this.updateWaiting = true;
+    if (document.visibilityState === 'hidden') return void this.reloadSafely();
+    this.notice = { text: 'Nouvelle version de l’app', action: 'Recharger', run: () => void this.reloadSafely() };
+  }
+
+  /** Reloads once the open note is saved; if the save fails, the page (and the text) stays. */
+  private async reloadSafely() {
+    await this.flush();
+    if (!this.draft) location.reload();
+  }
 
   private async run<T>(fn: () => Promise<T>): Promise<T | undefined> {
     try {
@@ -625,6 +658,7 @@ export class AppShell extends LitElement {
       if (!this.signedIn && !offline) return void (this.blocker = signIn);
       if (offline) this.error = '';
       this.store = this.watchStore(new OfflineStore(drive));
+      void persistStorage();
     } else if (mode === 'folder') {
       const store = picked ?? (await this.run(() => FolderStore.restore().then((r) => r.store ?? r)));
       if (store instanceof FolderStore) this.store = store;
@@ -647,6 +681,7 @@ export class AppShell extends LitElement {
       }
     } else {
       this.store = new LocalStore();
+      void persistStorage();
     }
     await this.refresh();
     const pending = this.pendingUrl;
@@ -2761,6 +2796,7 @@ export class AppShell extends LitElement {
         <note-properties .fields=${this.fields} .values=${visibleProps(this.content)} @prop-change=${this.onProp}></note-properties>
         ${day ? html`<rapid-log @log-entry=${(e: CustomEvent<{ kind: EntryKind; text: string }>) => this.logEntry(day, e.detail)}></rapid-log>` : nothing}
         <note-editor
+          .noteId=${this.current.id}
           .markdown=${this.content}
           ?bujo=${!!day}
           .links=${this.linkTargets}
@@ -4698,3 +4734,9 @@ export class AppShell extends LitElement {
   ];
 }
 customElements.define('app-shell', AppShell);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'app-shell': AppShell;
+  }
+}

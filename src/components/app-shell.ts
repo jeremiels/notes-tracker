@@ -11,7 +11,9 @@ import { ancestors, baseName, buildTree, joinPath, parentPath, rebase, within, t
 import './note-tree';
 import type { NoteTree } from './note-tree';
 import { CalendarSync } from '../calendar/calendar-sync';
-import { cleanTaskMarkers, completeTask, isoDay, recurAfterEdit, type Task } from '../tasks/parse';
+import { abandonTask, cleanTaskMarkers, completeTask, isoDay, recurAfterEdit, rescheduleTask, skipOccurrence, type Task } from '../tasks/parse';
+import './migration-review';
+import { overdueTasks, type Migration } from './migration-review';
 import { frListDates } from '../dates';
 import { Reminders } from '../tasks/reminders';
 import { TaskIndex } from '../tasks/task-index';
@@ -50,7 +52,7 @@ import { hasTag, tagKey } from '../notes/tags';
 import { SPACES, SPACE_LABELS, getActiveSpace, getSpace, setActiveSpace, setSpace, type Space } from '../notes/spaces';
 import { EVENT_TEMPLATE, eventNote, type CulturalEvent, type EventFields } from '../events/events';
 
-type View = 'home' | 'capture' | TaskView | 'sport' | 'events' | 'veille' | 'settings';
+type View = 'home' | 'capture' | TaskView | 'review' | 'sport' | 'events' | 'veille' | 'settings';
 
 /** Shown instead of the app when storage needs a click (folder permission, Google sign-in). */
 interface Blocker {
@@ -66,7 +68,7 @@ const TOAST_DELAY = 8000;
 const NOTICE_DELAY = 4000;
 /** Icons of the pages whose data notes are edited as raw text. */
 const DATA_ICONS = { sport: 'activity', veille: 'bookmark', capture: 'inbox' } satisfies Record<string, IconName>;
-const VIEW_LABELS: Record<View, string> = { home: 'Accueil', capture: 'Inbox', today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', sport: 'Sport', events: 'Événements', veille: 'Veille', settings: 'Réglages' };
+const VIEW_LABELS: Record<View, string> = { home: 'Accueil', capture: 'Inbox', today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', review: 'Faire le point', sport: 'Sport', events: 'Événements', veille: 'Veille', settings: 'Réglages' };
 
 export class AppShell extends LitElement {
   static properties = {
@@ -78,6 +80,7 @@ export class AppShell extends LitElement {
     signedIn: { state: true },
     view: { state: true },
     tasks: { state: true },
+    migrationUndo: { state: true },
     trackers: { state: true },
     events: { state: true },
     syncState: { state: true },
@@ -147,6 +150,8 @@ export class AppShell extends LitElement {
   declare theme: Theme;
   declare view: View | 'note';
   declare tasks: Task[];
+  /** Notes as they were before the last migration, and as it left them, for « Annuler ». */
+  declare migrationUndo?: { noteId: string; before: string; after: string }[];
   declare trackers: Tracker[];
   /** Concerts, festivals…: notes from the « Événement » template. */
   declare events: CulturalEvent[];
@@ -647,6 +652,60 @@ export class AppShell extends LitElement {
     this.scheduleSync();
   }
 
+  /** Applies a migration to each task's line, note by note, and keeps what is needed to undo it. */
+  private async migrate(moves: { task: Task; to: Migration }[]) {
+    const apply = (md: string, task: Task, to: Migration) =>
+      to.kind === 'date' ? rescheduleTask(md, task.line, to.date)
+        : to.kind === 'undated' ? rescheduleTask(md, task.line)
+          : to.kind === 'skip' ? skipOccurrence(md, task.line)
+            : abandonTask(md, task.line);
+    const byNote = new Map<string, { task: Task; to: Migration }[]>();
+    for (const m of moves) byNote.set(m.task.noteId, [...(byNote.get(m.task.noteId) ?? []), m]);
+    const undo: { noteId: string; before: string; after: string }[] = [];
+    for (const [noteId, ms] of byNote) {
+      const r = await this.rewriteNote(noteId, (md) => ms.reduce((acc, m) => apply(acc, m.task, m.to), md));
+      if (r) undo.push(r);
+    }
+    this.migrationUndo = undo.length ? undo : undefined;
+  }
+
+  /** Puts back the notes the last migration changed, unless they were edited since. */
+  private async undoMigration() {
+    const undo = this.migrationUndo ?? [];
+    this.migrationUndo = undefined;
+    for (const u of undo) await this.rewriteNote(u.noteId, (md) => (md === u.after ? u.before : md));
+  }
+
+  /** Rewrites a note's Markdown (the open one through the editor's draft). Returns it before and after, if it changed. */
+  private async rewriteNote(noteId: string, edit: (md: string) => string): Promise<{ noteId: string; before: string; after: string } | undefined> {
+    const note = this.notes.find((n) => n.id === noteId);
+    if (!note) return undefined;
+    if (this.current?.id === noteId) {
+      const before = this.content;
+      const after = edit(before);
+      if (after === before) return undefined;
+      this.content = after;
+      this.draft = { id: noteId, content: after };
+      await this.flush();
+      return { noteId, before, after };
+    }
+    let change: { noteId: string; before: string; after: string } | undefined;
+    const meta = await this.run(async () => {
+      const before = await this.store.read(noteId);
+      const after = edit(before);
+      if (after === before) return undefined;
+      const meta = await this.store.write(noteId, after);
+      this.index.set(meta, after);
+      change = { noteId, before, after };
+      return meta;
+    });
+    if (!meta) return undefined;
+    this.notes = [meta, ...this.notes.filter((n) => n.id !== meta.id)];
+    this.syncIndex();
+    this.scheduleSync();
+    return change;
+  }
+
   private async openById(id: string) {
     const note = this.notes.find((n) => n.id === id);
     if (note) await this.open(note);
@@ -657,6 +716,7 @@ export class AppShell extends LitElement {
     this.current = undefined;
     this.view = view;
     this.menu = false;
+    if (view !== 'review') this.migrationUndo = undefined;
   }
 
   private async open(note: NoteMeta) {
@@ -1130,6 +1190,8 @@ export class AppShell extends LitElement {
       })),
       nav('home', 'home'), nav('capture', 'inbox'), nav('today', 'sun'), nav('upcoming', 'calendar'), nav('inbox', 'calendar-off'), ...(this.space === 'perso' ? [nav('sport', 'activity'), nav('events', 'ticket')] : []), nav('veille', 'bookmark'), nav('settings', 'settings'),
     ];
+    const late = overdueTasks(this.spaceTasks).length;
+    if (late) actions.push({ id: 'review', label: 'Faire le point sur les tâches en retard', section: 'Actions', icon: 'calendar-clock', hint: `${late}`, keywords: 'migrer migration reporter replanifier abandonner retard bullet journal revue', run: () => void this.showView('review') });
     const other: Space = this.space === 'perso' ? 'pro' : 'perso';
     actions.push({ id: 'space', label: `Passer à l’espace ${SPACE_LABELS[other]}`, section: 'Actions', icon: other === 'pro' ? 'briefcase' : 'home', keywords: 'espace perso pro basculer travail', run: () => this.switchSpace(other) });
     if (this.current && !this.editingData && !this.index.isEvent(this.current.id)) {
@@ -1607,6 +1669,17 @@ export class AppShell extends LitElement {
         @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
       ></sport-view></div>`;
     }
+    if (this.view === 'review') {
+      return html`<div class="page"><migration-review
+        .tasks=${this.spaceTasks}
+        .canUndo=${!!this.migrationUndo}
+        @migrate=${(e: CustomEvent<{ task: Task; to: Migration }>) => this.migrate([e.detail])}
+        @migrate-all=${(e: CustomEvent<Task[]>) => this.migrate(e.detail.map((task) => ({ task, to: { kind: 'date', date: isoDay() } })))}
+        @undo-migration=${() => this.undoMigration()}
+        @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
+        @show-view=${(e: CustomEvent<View>) => this.showView(e.detail)}
+      ></migration-review></div>`;
+    }
     if (this.view === 'capture') {
       return html`<div class="page"><inbox-view
         .ideas=${this.ideas}
@@ -1670,6 +1743,7 @@ export class AppShell extends LitElement {
       .tasks=${this.spaceTasks}
       .view=${this.view}
       @toggle=${this.toggleTask}
+      @review=${() => this.showView('review')}
       @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
     ></task-list></div>`;
   }

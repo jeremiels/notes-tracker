@@ -10,6 +10,9 @@
  * sets a reminder, and `@fait JJ-MM-AAAA` is the done date written when a recurring task is checked.
  * Inside the app, dates are ISO (`Task.date` is YYYY-MM-DD).
  *
+ * An abandoned task (bullet journal: struck out, not migrated) is checked and struck through whole:
+ * `- [x] ~~Appeler Anna @18-12-2026~~`. Obsidian shows it struck too; the app leaves it out of the task views.
+ *
  * Also read, and rewritten by `cleanTaskMarkers`: ISO dates (`@2026-12-21`, `/` or `.` separators
  * too) and the emoji markers of the Obsidian Tasks plugin (📅 🔁 ⏰ ✅).
  */
@@ -82,7 +85,7 @@ export function parseTasks(noteId: string, noteName: string, markdown: string): 
   const tasks: Task[] = [];
   markdown.split('\n').forEach((raw, line) => {
     const m = TASK.exec(raw);
-    if (!m) return;
+    if (!m || (m[2] !== ' ' && isStruck(m[4]))) return;
     const body = isoDates(m[4]);
     const r = REMIND.exec(body);
     const stripped = body.replace(REMIND, '').replace(DONE_ON, '');
@@ -162,6 +165,51 @@ export function recurAfterEdit(before: string, after: string, today = isoDay()):
     }
   }
   return undefined;
+}
+
+const isStruck = (body: string) => /^~~.+~~$/.test(body.trim());
+
+/**
+ * Migration (bullet journal): moves the task on `line` to `date` (ISO), keeping its time, or takes its
+ * date off when `date` is undefined. A reminder with its own date moves by the same number of days.
+ */
+export function rescheduleTask(markdown: string, line: number, date?: string): string {
+  const lines = markdown.split('\n');
+  const m = TASK.exec(lines[line] ?? '');
+  if (!m) return markdown;
+  const body = isoDates(m[4]);
+  const d = DATE.exec(body);
+  let next: string;
+  if (date) next = d ? body.replace(DATE, (whole, old: string) => whole.replace(old, date)) : `${body.trimEnd()} @${date}`;
+  else next = body.replace(DATE, '').replace(/\s{2,}/g, ' ').trimEnd();
+  const reminder = REMIND.exec(body);
+  if (date && d && reminder?.[1]) {
+    const at = new Date(`${reminder[1]}T12:00:00`);
+    at.setDate(at.getDate() + Math.round((Date.parse(date) - Date.parse(d[1])) / 864e5));
+    next = next.replace(reminder[1], isoDay(at));
+  }
+  lines[line] = cleanTaskMarkers(`${m[1]}${m[2]}${m[3]}${next}`);
+  return lines.join('\n');
+}
+
+/** Abandons the task on `line` (bullet journal: struck out): checked and struck through, it leaves the task views. */
+export function abandonTask(markdown: string, line: number): string {
+  const lines = markdown.split('\n');
+  const m = TASK.exec(lines[line] ?? '');
+  if (!m) return markdown;
+  const body = m[4].trim();
+  lines[line] = `${m[1]}x${m[3]}${isStruck(body) ? body : `~~${body}~~`}`;
+  return lines.join('\n');
+}
+
+/** Skips this occurrence of a recurring task: its date moves to the next one from today. Other tasks are left as they are. */
+export function skipOccurrence(markdown: string, line: number, today = isoDay()): string {
+  const m = TASK.exec(markdown.split('\n')[line] ?? '');
+  if (!m) return markdown;
+  const body = isoDates(m[4]);
+  const rule = parseRule(findRecur(body.replace(REMIND, '').replace(DONE_ON, ''))?.rule ?? '');
+  if (!rule) return markdown;
+  return rescheduleTask(markdown, line, nextDue(rule, DATE.exec(body)?.[1], today));
 }
 
 /** Local date as YYYY-MM-DD. */

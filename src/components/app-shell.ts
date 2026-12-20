@@ -22,7 +22,11 @@ import './events-view';
 import './command-palette';
 import type { CommandPalette, Command } from './command-palette';
 import type { SportView } from './sport-view';
-import { takeSharedFiles, takeSharedLinks } from '../share/shared';
+import { takeSharedFiles, takeSharedLinks, takeSharedTexts } from '../share/shared';
+import './inbox-view';
+import './quick-capture';
+import { CAPTURE_KEY, isCaptureKey, type QuickCapture } from './quick-capture';
+import { addIdea, ideaToNote, ideaToTask, newInbox, removeIdea, stamp, type Idea } from '../inbox/inbox';
 import './veille-view';
 import { addBookmark, cleanUrl, newVeille, removeBookmark, setRead, urlKey, withPreview, type Bookmark } from '../veille/veille';
 import { fetchPreview, type PreviewMode } from '../veille/preview';
@@ -40,7 +44,7 @@ import { hasTag, tagKey } from '../notes/tags';
 import { SPACES, SPACE_LABELS, getActiveSpace, getSpace, setActiveSpace, setSpace, type Space } from '../notes/spaces';
 import { EVENT_TEMPLATE, eventNote, type CulturalEvent, type EventFields } from '../events/events';
 
-type View = 'home' | TaskView | 'sport' | 'events' | 'veille' | 'settings';
+type View = 'home' | 'capture' | TaskView | 'sport' | 'events' | 'veille' | 'settings';
 
 /** Shown instead of the app when storage needs a click (folder permission, Google sign-in). */
 interface Blocker {
@@ -53,8 +57,11 @@ type SaveState = 'saved' | 'pending' | 'saving' | 'error';
 const SAVE_DELAY = 800;
 const SYNC_DELAY = 5000;
 const TOAST_DELAY = 8000;
+const NOTICE_DELAY = 4000;
 const EMOJIS = [...'📝📌📚💡✅🎯🗓️⭐🔥🚀🏠🏃🚴🏊🧗🥗💪🧘🎵🎨📷✈️🌍🌱🐶☕🍕💼💰📈🧠🔧💻📱🎮🎁❤️😊🤔⚠️🔒🎓📖🛒🧹🌙🏆🎉'.matchAll(/\p{Extended_Pictographic}\uFE0F?/gu)].map((m) => m[0]);
-const VIEW_LABELS: Record<View, string> = { home: 'Accueil', today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', sport: 'Sport', events: 'Événements', veille: 'Veille', settings: 'Réglages' };
+/** Icons of the pages whose data notes are edited as raw text. */
+const DATA_ICONS = { sport: 'activity', veille: 'bookmark', capture: 'inbox' } satisfies Record<string, IconName>;
+const VIEW_LABELS: Record<View, string> = { home: 'Accueil', capture: 'Inbox', today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', sport: 'Sport', events: 'Événements', veille: 'Veille', settings: 'Réglages' };
 
 export class AppShell extends LitElement {
   static properties = {
@@ -81,6 +88,8 @@ export class AppShell extends LitElement {
     tagsOpen: { state: true },
     allTags: { state: true },
     bookmarks: { state: true },
+    ideas: { state: true },
+    notice: { state: true },
     previewing: { state: true },
     folders: { state: true },
     openFolders: { state: true },
@@ -95,8 +104,14 @@ export class AppShell extends LitElement {
   declare bookmarks: Bookmark[];
   /** Links whose preview is being fetched. */
   declare previewing: Set<string>;
-  /** Reading-list writes, one after the other, so two quick pastes can't overwrite each other. */
-  private veilleQueue: Promise<unknown> = Promise.resolve();
+  /** Ideas waiting in the space's Inbox, newest first. */
+  declare ideas: Idea[];
+  /** A short confirmation (« Ajouté à l’Inbox »), with an optional action. */
+  declare notice?: { text: string; action?: string; run?: () => void };
+  /** Reading-list and Inbox writes, one after the other, so two quick pastes or captures can't overwrite each other. */
+  private dataQueue: Promise<unknown> = Promise.resolve();
+  /** Settles once the storage chosen in settings is open (or blocked): a capture made at launch waits for it. */
+  private ready: Promise<unknown> = Promise.resolve();
   /** Distance goals, from the notes folder's settings file. */
   declare goals: Goals;
   /** Tag the sidebar's note list is filtered on (a tag key, without `#`). */
@@ -113,6 +128,7 @@ export class AppShell extends LitElement {
   /** Whether the note's ⋯ menu is open. */
   declare more: boolean;
   private toastTimer?: number;
+  private noticeTimer?: number;
   /** What the backup section is doing ("Export…", "Restauration 3/40"), empty when idle. */
   declare backupBusy: string;
   /** A backup file read and compared with the store, waiting for « Restaurer ». */
@@ -173,6 +189,7 @@ export class AppShell extends LitElement {
     this.tagsOpen = true;
     this.allTags = false;
     this.folders = [];
+    this.ideas = [];
     this.backupBusy = '';
     this.openFolders = new Set(JSON.parse(localStorage.getItem('nt.openFolders') ?? '[]'));
   }
@@ -185,7 +202,57 @@ export class AppShell extends LitElement {
     navigator.serviceWorker?.addEventListener('message', this.onWorkerMessage);
     // Reminders are planned 24 h ahead: re-plan every hour.
     this.reminderTimer = window.setInterval(() => this.scheduleReminders(), 3600e3);
-    void this.openStore().then(() => this.importShared()).then(() => this.openFromUrl());
+    this.ready = this.openStore();
+    void this.ready.then(() => this.importShared()).then(() => this.openFromUrl());
+  }
+
+  /** Started from the app icon's « Capturer » shortcut (`/?capture`, `&text=` to fill it in): the box opens at once, before the notes load. */
+  async firstUpdated() {
+    const params = new URLSearchParams(location.search);
+    if (!params.has('capture')) return;
+    history.replaceState(null, '', location.pathname);
+    await this.openCapture(params.get('text') ?? undefined);
+  }
+
+  private get capture() {
+    return this.shadowRoot?.querySelector<QuickCapture>('quick-capture');
+  }
+
+  private async openCapture(text?: string) {
+    await this.updateComplete;
+    await this.capture?.show(text);
+  }
+
+  /** Saves a captured idea at the top of the space's Inbox. If it can't be saved, the box opens again with it. */
+  private async captureIdea(text: string, show = true) {
+    await this.ready;
+    const space = this.space;
+    const ok = !this.blocker && (await this.editInbox((md) => addIdea(md, { added: stamp(), text }), space));
+    if (!ok) {
+      this.error ||= 'Stockage non ouvert : l’idée n’est pas enregistrée.';
+      await this.openCapture(text);
+      return;
+    }
+    if (show) this.notice = { text: `Ajouté à l’Inbox${space === 'pro' ? ' Pro' : ''}`, action: this.view === 'capture' && !this.current ? undefined : 'Voir', run: () => void this.showView('capture') };
+  }
+
+  /** An idea becomes a note (first line = title), opened right away; it leaves the Inbox. */
+  private async ideaToNote(idea: Idea) {
+    const { name, body } = ideaToNote(idea);
+    const space = this.space;
+    await this.flush();
+    const note = await this.run(() => this.store.create(uniqueName(name, this.takenNames()), setSpace(body, space)));
+    if (!note) return;
+    this.index.set(note, setSpace(body, space));
+    this.notes = [note, ...this.notes];
+    await this.editInbox((md) => removeIdea(md, idea), space);
+    await this.open(note);
+  }
+
+  private async ideaToTask(idea: Idea) {
+    if (await this.editInbox((md) => ideaToTask(md, idea))) {
+      this.notice = { text: 'Tâche ajoutée, sans date', action: 'Voir', run: () => void this.showView('inbox') };
+    }
   }
 
   /** A click on a reminder notification opens its note (see share-target-sw.js). */
@@ -298,6 +365,12 @@ export class AppShell extends LitElement {
     const shared = new URLSearchParams(location.search).get('shared');
     if (!shared) return;
     history.replaceState(null, '', location.pathname);
+    if (shared === 'text') {
+      const texts = (await this.run(takeSharedTexts)) ?? [];
+      await this.showView('capture');
+      for (const t of texts) await this.captureIdea(t, false);
+      return;
+    }
     if (shared === 'link') {
       const links = (await this.run(takeSharedLinks)) ?? [];
       await this.showView('veille');
@@ -372,6 +445,7 @@ export class AppShell extends LitElement {
     this.tasks = this.index.all;
     this.trackers = this.index.trackers.sort((a, b) => a.noteName.localeCompare(b.noteName));
     this.bookmarks = this.index.bookmarks(this.space);
+    this.ideas = this.index.ideas(this.space);
     this.events = this.index.events;
     this.scheduleReminders();
   }
@@ -421,17 +495,27 @@ export class AppShell extends LitElement {
     this.syncIndex();
   }
 
+  /** Changes the space's reading list note, creating « Veille » (« Veille pro ») on the first saved link. */
+  private editVeille(change: (md: string) => string, space = this.space): Promise<boolean> {
+    return this.editData(() => this.index.veilleId(space), newVeille, space === 'pro' ? 'Veille pro' : 'Veille', change, space);
+  }
+
+  /** Changes the space's Inbox note, creating « Inbox » (« Inbox pro ») on the first idea. */
+  private editInbox(change: (md: string) => string, space = this.space): Promise<boolean> {
+    return this.editData(() => this.index.inboxId(space), newInbox, space === 'pro' ? 'Inbox pro' : 'Inbox', change, space);
+  }
+
   /**
-   * Changes the space's reading list note, creating « Veille » (« Veille pro ») on the first saved link.
+   * Changes a data note (reading list, Inbox), creating it when it doesn't exist yet.
    * Writes are queued; the open raw document, if it is this one, is saved first.
    */
-  private editVeille(change: (md: string) => string, space = this.space): Promise<boolean> {
-    const next = this.veilleQueue.then(async () => {
-      const id = this.index.veilleId(space);
+  private editData(find: () => string | undefined, fresh: () => string, name: string, change: (md: string) => string, space: Space): Promise<boolean> {
+    const next = this.dataQueue.then(async () => {
+      const id = find();
       if (id && this.current?.id === id) await this.flush();
       const meta = await this.run(async () => {
-        const md = change(id ? await this.store.read(id) : setSpace(newVeille(), space));
-        const meta = id ? await this.store.write(id, md) : await this.store.create(uniqueName(space === 'pro' ? 'Veille pro' : 'Veille', this.takenNames()), md);
+        const md = change(id ? await this.store.read(id) : setSpace(fresh(), space));
+        const meta = id ? await this.store.write(id, md) : await this.store.create(uniqueName(name, this.takenNames()), md);
         this.index.set(meta, md);
         if (this.current?.id === meta.id) {
           this.current = meta;
@@ -444,7 +528,7 @@ export class AppShell extends LitElement {
       this.syncIndex();
       return true;
     });
-    this.veilleQueue = next;
+    this.dataQueue = next;
     return next;
   }
 
@@ -791,6 +875,7 @@ export class AppShell extends LitElement {
 
   private count(view: View) {
     const today = isoDay();
+    if (view === 'capture') return this.ideas.length;
     if (view === 'inbox') return this.spaceTasks.filter((t) => !t.done && !t.date).length;
     if (view === 'today') return this.spaceTasks.filter((t) => !t.done && t.date && t.date <= today).length;
     return 0;
@@ -971,6 +1056,9 @@ export class AppShell extends LitElement {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       void this.palette?.show();
+    } else if (isCaptureKey(e) && !this.palette?.open) {
+      e.preventDefault();
+      void this.openCapture();
     }
   };
 
@@ -984,12 +1072,13 @@ export class AppShell extends LitElement {
       id: `view:${v}`, label: VIEW_LABELS[v], section: 'Aller à', icon: i, keywords: 'vue aller', run: () => void this.showView(v),
     });
     const actions: Command[] = [
+      { id: 'capture', label: 'Capture rapide vers l’Inbox', section: 'Actions', icon: 'zap', hint: CAPTURE_KEY, keywords: 'idee noter vite inbox capturer', run: () => void this.openCapture() },
       { id: 'new', label: 'Nouvelle note', section: 'Actions', icon: 'compose', keywords: 'creer ajouter page vierge', run: () => void this.create() },
       ...TEMPLATES.slice(1).map((t): Command => ({
         id: `new:${t.id}`, label: `Nouvelle note : ${t.label}`, section: 'Actions', icon: t.glyph, color: t.hue,
         keywords: `creer ajouter modele template ${t.hint}`, run: () => void this.create(t),
       })),
-      nav('home', 'home'), nav('today', 'sun'), nav('upcoming', 'calendar'), nav('inbox', 'inbox'), ...(this.space === 'perso' ? [nav('sport', 'activity'), nav('events', 'ticket')] : []), nav('veille', 'bookmark'), nav('settings', 'settings'),
+      nav('home', 'home'), nav('capture', 'inbox'), nav('today', 'sun'), nav('upcoming', 'calendar'), nav('inbox', 'calendar-off'), ...(this.space === 'perso' ? [nav('sport', 'activity'), nav('events', 'ticket')] : []), nav('veille', 'bookmark'), nav('settings', 'settings'),
     ];
     const other: Space = this.space === 'perso' ? 'pro' : 'perso';
     actions.push({ id: 'space', label: `Passer à l’espace ${SPACE_LABELS[other]}`, section: 'Actions', icon: other === 'pro' ? 'briefcase' : 'home', keywords: 'espace perso pro basculer travail', run: () => this.switchSpace(other) });
@@ -1078,6 +1167,10 @@ export class AppShell extends LitElement {
     if (changed.has('error') && this.error) {
       clearTimeout(this.toastTimer);
       this.toastTimer = window.setTimeout(() => (this.error = ''), TOAST_DELAY);
+    }
+    if (changed.has('notice') && this.notice) {
+      clearTimeout(this.noticeTimer);
+      this.noticeTimer = window.setTimeout(() => (this.notice = undefined), NOTICE_DELAY);
     }
   }
 
@@ -1263,6 +1356,7 @@ export class AppShell extends LitElement {
     this.space = space;
     this.tagFilter = undefined;
     this.bookmarks = this.index.bookmarks(space);
+    this.ideas = this.index.ideas(space);
     if (space === 'pro' && (this.view === 'sport' || this.view === 'events')) this.view = 'home';
   }
 
@@ -1279,10 +1373,11 @@ export class AppShell extends LitElement {
     </div>`;
   }
 
-  /** The open note is a sport tracker or the reading list: edited as raw text, reached from its page. */
-  private get editingData(): 'sport' | 'veille' | undefined {
+  /** The open note is a sport tracker, the reading list or the Inbox: edited as raw text, reached from its page. */
+  private get editingData(): 'sport' | 'veille' | 'capture' | undefined {
     if (!this.current) return undefined;
     if (this.index.isTracker(this.current.id)) return 'sport';
+    if (this.index.isInbox(this.current.id)) return 'capture';
     return this.index.isVeille(this.current.id) ? 'veille' : undefined;
   }
 
@@ -1296,6 +1391,7 @@ export class AppShell extends LitElement {
       <aside class=${this.menu ? '' : 'hidden-mobile'}>
         <header>
           <span class="brand"><span class="logo">N</span>Notes</span>
+          <button class="icon-btn capture-btn" @click=${() => this.openCapture()} title=${`Capture rapide (${CAPTURE_KEY})`} aria-label="Capture rapide">${icon('zap')}</button>
           <button class="icon-btn" @click=${() => this.create()} title="Nouvelle note" aria-label="Nouvelle note" ?disabled=${!!this.blocker}>${icon('compose')}</button>
         </header>
         ${this.renderSpaceSwitch()}
@@ -1304,9 +1400,10 @@ export class AppShell extends LitElement {
         </button>
         <nav>
           ${navItem('home', 'home')}
+          ${navItem('capture', 'inbox')}
           ${navItem('today', 'sun')}
           ${navItem('upcoming', 'calendar')}
-          ${navItem('inbox', 'inbox')}
+          ${navItem('inbox', 'calendar-off')}
           ${this.space === 'perso' ? navItem('sport', 'activity') : nothing}
           ${this.space === 'perso' ? navItem('events', 'ticket') : nothing}
           ${navItem('veille', 'bookmark')}
@@ -1377,7 +1474,7 @@ export class AppShell extends LitElement {
           ${menuBtn}
           <nav class="crumbs" aria-label="Fil d'Ariane">
             ${this.editingData
-              ? html`<button class="crumb-link" @click=${() => this.showView(this.editingData!)}>${VIEW_LABELS[this.editingData]}</button><span class="sep">/</span><span class="crumb"><span class="glyph">${icon(this.editingData === 'sport' ? 'activity' : 'bookmark')}</span>${title(this.current.name)}</span>`
+              ? html`<button class="crumb-link" @click=${() => this.showView(this.editingData!)}>${VIEW_LABELS[this.editingData]}</button><span class="sep">/</span><span class="crumb"><span class="glyph">${icon(DATA_ICONS[this.editingData])}</span>${title(this.current.name)}</span>`
               : getTemplateId(this.content) === EVENT_TEMPLATE
               ? html`<button class="crumb-link" @click=${() => this.showView('events')}>Événements</button><span class="sep">/</span><span class="crumb">${this.noteIcon(EVENT_TEMPLATE)}${title(this.current.name)}</span>`
               : html`<span class="muted">Notes</span>${ancestors(folderOf(this.current)).map((f) => html`<span class="sep">/</span><button class="crumb-link" @click=${() => this.revealFolder(f)}>${baseName(f)}</button>`)}<span class="sep">/</span><span class="crumb">${this.noteIcon(getTemplateId(this.content))}${title(this.current.name)}</span>`}
@@ -1411,16 +1508,28 @@ export class AppShell extends LitElement {
         </div>`;
     }
     if (this.current && this.editingData) {
-      const sport = this.editingData === 'sport';
+      const kind = this.editingData;
+      const raw = {
+        sport: {
+          hint: html`Document du suivi, en texte brut : <code>suivi::</code> (unité), <code>objectif::</code> (par jour), puis une ligne <code>- AAAA-MM-JJ valeur commentaire</code> par entrée.`,
+          label: 'Contenu du suivi', back: 'Retour au sport',
+        },
+        veille: {
+          hint: html`Document de la veille, en texte brut : <code>veille::</code>, puis une ligne <code>- AAAA-MM-JJ [titre](lien)</code> par lien (<code>✅ AAAA-MM-JJ</code> s’il est lu), suivie si besoin de <code>![](image)</code> et <code>&gt; description</code>.`,
+          label: 'Contenu de la veille', back: 'Retour à la veille',
+        },
+        capture: {
+          hint: html`Document de l’Inbox, en texte brut : <code>inbox::</code>, puis une ligne <code>- AAAA-MM-JJ HH:MM idée</code> par idée (lignes suivantes indentées de deux espaces). Une ligne <code>- [ ] …</code> est une tâche.`,
+          label: 'Contenu de l’Inbox', back: 'Retour à l’Inbox',
+        },
+      }[kind];
       return html`
         <div class="page doc raw">
           <input class="title" .value=${title(this.current.name)} @change=${this.rename} aria-label="Titre" placeholder="Sans titre" />
-          ${sport
-            ? html`<p class="raw-hint">Document du suivi, en texte brut : <code>suivi::</code> (unité), <code>objectif::</code> (par jour), puis une ligne <code>- AAAA-MM-JJ valeur commentaire</code> par entrée.</p>`
-            : html`<p class="raw-hint">Document de la veille, en texte brut : <code>veille::</code>, puis une ligne <code>- AAAA-MM-JJ [titre](lien)</code> par lien (<code>✅ AAAA-MM-JJ</code> s’il est lu), suivie si besoin de <code>![](image)</code> et <code>&gt; description</code>.</p>`}
-          <textarea class="raw-text" spellcheck="false" aria-label=${sport ? 'Contenu du suivi' : 'Contenu de la veille'} .value=${this.content}
+          <p class="raw-hint">${raw.hint}</p>
+          <textarea class="raw-text" spellcheck="false" aria-label=${raw.label} .value=${this.content}
             @input=${(e: InputEvent) => this.onChange(new CustomEvent('change', { detail: (e.target as HTMLTextAreaElement).value }))}></textarea>
-          <button class="btn" @click=${() => this.showView(this.editingData!)}>${icon(sport ? 'activity' : 'bookmark')}${sport ? 'Retour au sport' : 'Retour à la veille'}</button>
+          <button class="btn" @click=${() => this.showView(kind)}>${icon(DATA_ICONS[kind])}${raw.back}</button>
         </div>`;
     }
     if (this.current) {
@@ -1443,6 +1552,18 @@ export class AppShell extends LitElement {
         @import-steps=${this.importSteps}
         @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
       ></sport-view></div>`;
+    }
+    if (this.view === 'capture') {
+      return html`<div class="page"><inbox-view
+        .ideas=${this.ideas}
+        .noteId=${this.index.inboxId(this.space)}
+        @add-idea=${(e: CustomEvent<string>) => this.captureIdea(e.detail, false)}
+        @idea-to-note=${(e: CustomEvent<Idea>) => this.ideaToNote(e.detail)}
+        @idea-to-task=${(e: CustomEvent<Idea>) => this.ideaToTask(e.detail)}
+        @remove-idea=${(e: CustomEvent<Idea>) => this.editInbox((md) => removeIdea(md, e.detail))}
+        @restore-idea=${(e: CustomEvent<Idea>) => this.editInbox((md) => addIdea(md, e.detail))}
+        @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
+      ></inbox-view></div>`;
     }
     if (this.view === 'veille') {
       return html`<div class="page wide"><veille-view
@@ -1508,9 +1629,17 @@ export class AppShell extends LitElement {
             ${icon('alert')}<span>${this.error}</span>
             <button class="icon-btn small" @click=${() => (this.error = '')} aria-label="Fermer">${icon('x')}</button>
           </div>`
+        : this.notice
+        ? html`<div class="toast notice" role="status">
+            ${icon('check')}<span>${this.notice.text}</span>
+            ${this.notice.action ? html`<button class="link" @click=${() => { this.notice?.run?.(); this.notice = undefined; }}>${this.notice.action}</button>` : nothing}
+            <button class="icon-btn small" @click=${() => (this.notice = undefined)} aria-label="Fermer">${icon('x')}</button>
+          </div>`
         : nothing}
+      ${this.current || this.blocker ? nothing : html`<button class="fab" @click=${() => this.openCapture()} aria-label="Capture rapide">${icon('zap')}</button>`}
       ${this.renderTabbar()}
       <command-palette .commands=${this.commands} .search=${this.searchCommands}></command-palette>
+      <quick-capture .space=${this.space} @capture=${(e: CustomEvent<string>) => this.captureIdea(e.detail)}></quick-capture>
     `;
   }
 
@@ -1681,6 +1810,11 @@ export class AppShell extends LitElement {
     .toast > .icon { color: var(--danger); }
     .toast { box-shadow: var(--shadow-modal); }
     .toast span { flex: 1; }
+    .toast.notice > .icon { color: var(--accent); }
+    .toast.notice .link { font-weight: 550; }
+    aside header { gap: 2px; }
+    aside header .brand { margin-right: auto; }
+    .fab { display: none; }
 
     /* Blocker and settings */
     .blocker { margin-top: 2rem; padding: 16px; border-radius: var(--radius-lg); background: var(--bg-elev); box-shadow: var(--shadow-sm); }
@@ -1781,6 +1915,11 @@ export class AppShell extends LitElement {
       .tabbar button.active { color: var(--accent); }
       aside .search kbd { display: none; }
       .toast { bottom: calc(68px + env(safe-area-inset-bottom)); }
+      /* Quick capture, one tap from any page (above the tab bar, left of where toasts rise). */
+      .fab { display: grid; place-items: center; position: fixed; right: 16px; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 20; width: 52px; height: 52px; border: 0; border-radius: 16px; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, white), var(--accent)); color: var(--on-accent); box-shadow: inset 0 1px 0 rgb(255 255 255 / .2), var(--shadow-pop), var(--accent-glow); cursor: pointer; }
+      .fab .icon { width: 22px; height: 22px; }
+      main.hidden-mobile ~ .fab { display: none; }
+      .fab ~ .toast, .toast:has(~ .fab) { bottom: calc(136px + env(safe-area-inset-bottom)); }
       .hidden-mobile { display: none; }
       .status span { display: none; }
       .title { font-size: 2rem; }

@@ -1,14 +1,14 @@
 // Loaded by the generated service worker (workbox importScripts): share target and reminder clicks.
 // Receives what another app shares (Android share sheet): .fit files for the Sport
-// view, or a link for the reading list. Keeps them in IndexedDB (see src/share/shared.ts),
+// view, a link for the reading list, or plain text (an idea) for the Inbox. Keeps them in IndexedDB (see src/share/shared.ts),
 // then opens the app, which takes them.
 const DB = 'notes-tracker-share';
 
 function save(storeName, items) {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 2);
+    const req = indexedDB.open(DB, 3);
     req.onupgradeneeded = () => {
-      for (const s of ['files', 'links']) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { autoIncrement: true });
+      for (const s of ['files', 'links', 'texts']) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { autoIncrement: true });
     };
     req.onerror = () => reject(req.error);
     req.onsuccess = () => {
@@ -45,8 +45,14 @@ self.addEventListener('fetch', (event) => {
         return Response.redirect('/?shared=1', 303);
       }
       const link = sharedLink(form);
-      if (link) await save('links', [link]);
-      return Response.redirect('/?shared=link', 303);
+      if (link) {
+        await save('links', [link]);
+        return Response.redirect('/?shared=link', 303);
+      }
+      // Text without a link (a note app, a message, a selection): an idea for the Inbox.
+      const text = [form.get('title'), form.get('text')].map((v) => String(v || '').trim()).filter(Boolean).join('\n');
+      if (text) await save('texts', [text]);
+      return Response.redirect('/?shared=text', 303);
     })(),
   );
 });

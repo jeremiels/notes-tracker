@@ -22,13 +22,13 @@ export default defineConfig({
     },
     VitePWA({
       registerType: 'autoUpdate',
-      // Handles POST /share-target: .fit files from the Suunto app, links from any app (Android).
+      // Handles POST /share-target: .fit files from the Suunto app, links and text from any app (Android).
       workbox: {
         importScripts: ['share-target-sw.js'],
         // The link preview endpoint is never answered from the cache or by index.html.
         navigateFallbackDenylist: [/^\/api\//],
         // Inter: only the Latin subsets are cached for offline use. The SQLite wasm (Health Connect import) too.
-        globPatterns: ['**/*.{js,css,html,svg,wasm}', '**/inter-latin-*.woff2'],
+        globPatterns: ['**/*.{js,css,html,svg,wasm}', 'capture-192.png', '**/inter-latin-*.woff2'],
       },
       manifest: {
         name: 'Notes',
@@ -46,6 +46,16 @@ export default defineConfig({
           params: { title: 'title', text: 'text', url: 'url', files: [{ name: 'file', accept: ['.fit', 'application/vnd.ant.fit', 'application/fit', 'application/octet-stream'] }] },
         },
         icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
+        // Long press on the app icon (Android) or right click in the taskbar (Windows): straight to quick capture.
+        shortcuts: [
+          {
+            name: 'Capture rapide vers l’Inbox',
+            short_name: 'Capturer',
+            description: 'Noter une idée en deux secondes',
+            url: '/?capture',
+            icons: [{ src: 'capture-192.png', sizes: '192x192', type: 'image/png' }],
+          },
+        ],
       },
     }),
   ],

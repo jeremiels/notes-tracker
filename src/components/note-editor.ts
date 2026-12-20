@@ -10,6 +10,7 @@ import { BlockHandle } from '../editor/block-handle';
 import { splitFrontmatter } from '../notes/frontmatter';
 import { WikiLink, refreshLinks, type LinkTarget } from '../editor/wiki-link';
 import { Tag } from '../editor/tag';
+import { RapidLog, refreshRapidLog } from '../editor/rapid-log';
 
 /**
  * Block editor (TipTap) that reads and emits Markdown.
@@ -18,14 +19,17 @@ import { Tag } from '../editor/tag';
  * Fires `change` with `detail: string` (the whole Markdown) on each edit,
  * `open-link` with `detail: string` (the target) when a `[[wiki link]]` is clicked,
  * and `open-tag` with `detail: string` (the tag, without `#`) when a `#tag` is clicked.
+ * With `bujo` (a daily note), bullets read as a rapid log: dashes for notes, rings for events.
  */
 export class NoteEditor extends LitElement {
-  static properties = { markdown: { type: String }, links: { attribute: false }, tags: { attribute: false } };
+  static properties = { markdown: { type: String }, links: { attribute: false }, tags: { attribute: false }, bujo: { type: Boolean } };
   declare markdown: string;
   /** Notes that `[[` suggests and that links resolve to. */
   declare links: LinkTarget[];
   /** Tags that `#` suggests. */
   declare tags: string[];
+  /** A daily note: bullets are rapid log entries. */
+  declare bujo: boolean;
   private editor?: Editor;
   /** Front matter of the current note, put back in front of the body on each change. */
   private front = '';
@@ -35,6 +39,7 @@ export class NoteEditor extends LitElement {
     this.markdown = '';
     this.links = [];
     this.tags = [];
+    this.bujo = false;
   }
 
   protected createRenderRoot() {
@@ -66,6 +71,7 @@ export class NoteEditor extends LitElement {
           tags: () => this.tags,
           onOpen: (tag) => this.dispatchEvent(new CustomEvent('open-tag', { detail: tag })),
         }),
+        RapidLog.configure({ enabled: () => this.bujo }),
         BlockHandle,
       ],
       content: body,
@@ -77,6 +83,10 @@ export class NoteEditor extends LitElement {
 
   updated(changed: Map<string, unknown>) {
     if (this.editor && changed.has('links')) refreshLinks(this.editor);
+    if (this.editor && changed.has('bujo')) {
+      this.querySelector('.nt-editor')?.classList.toggle('bujo', this.bujo);
+      refreshRapidLog(this.editor.view);
+    }
     if (!this.editor || !changed.has('markdown')) return;
     if (this.markdown === this.full) return;
     const { front, body } = splitFrontmatter(this.markdown);

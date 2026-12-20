@@ -9,6 +9,7 @@ import {
   Folder, FolderOpen, FolderPlus, FolderInput, Pencil, Download, ArchiveRestore,
   Zap, CalendarOff, FilePlus, ListTodo, SkipForward, CalendarClock, CalendarCheck,
   Star, Heart, Lightbulb, Flag, Music, Camera, Plane, Globe, Leaf, Coffee, Dumbbell, Bike, Mountain, Utensils, ShoppingCart, Wallet, ChartLine, Brain, Wrench, Laptop, Smartphone, Gamepad2, Gift, GraduationCap, Trophy, Sparkles, Info, TriangleAlert, Ban, CircleCheck, CircleHelp, SquareCheck, Quote, Palette, PawPrint,
+  Square, Circle, Minus,
   type IconNode,
 } from 'lucide';
 
@@ -116,6 +117,9 @@ const ICONS = {
   quote: Quote,
   palette: Palette,
   paw: PawPrint,
+  square: Square,
+  circle: Circle,
+  minus: Minus,
 } satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof ICONS;

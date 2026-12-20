@@ -30,7 +30,8 @@ import { takeSharedFiles, takeSharedLinks, takeSharedTexts } from '../share/shar
 import './inbox-view';
 import './quick-capture';
 import { CAPTURE_KEY, isCaptureKey, type QuickCapture } from './quick-capture';
-import { DAILY_FOLDER, dailyBody, dailyName } from '../journal/daily';
+import { DAILY_FOLDER, dailyBody, dailyName, journalDay } from '../journal/daily';
+import { appendEntry, entryLine, type EntryKind } from '../journal/rapid-log';
 import './month-view';
 import type { MonthEntry } from './month-view';
 import { MONTH_FOLDER, MONTH_TEMPLATE, addItem, itemTexts, monthBody, monthName, removeLines, setDayText } from '../journal/monthly';
@@ -52,6 +53,7 @@ import { base } from '../ui/base';
 import { getIcon, getProps, getTemplateId, setIcon, setProp, visibleProps, type PropValue } from '../notes/frontmatter';
 import { TEMPLATES, previewBlocks, templateById, uniqueName, type Field, type Template } from '../notes/templates';
 import './note-properties';
+import './rapid-log';
 import { renameLinks, resolveLink } from '../notes/links';
 import type { LinkTarget } from '../editor/wiki-link';
 import { hasTag, tagKey } from '../notes/tags';
@@ -1000,6 +1002,11 @@ export class AppShell extends LitElement {
     }
   }
 
+  /** Adds a rapid log line (tâche, événement, note) to the Journal section of the daily note of `day`. */
+  private logEntry(day: string, entry: { kind: EntryKind; text: string }) {
+    this.onChange(new CustomEvent('change', { detail: appendEntry(this.content, entryLine(entry.kind, entry.text, day)) }));
+  }
+
   private onChange(e: CustomEvent<string>) {
     // Native `change` events (a task checkbox in the editor) bubble here too: only the editor's carry Markdown.
     if (!this.current || typeof e.detail !== 'string') return;
@@ -1874,12 +1881,14 @@ export class AppShell extends LitElement {
         </div>`;
     }
     if (this.current) {
+      const day = journalDay(this.content);
       return html`
         <div class="page doc ${this.blank ? 'empty' : ''}">
           ${this.renderPageHeader()}
           <input class="title" .value=${title(this.current.name)} @change=${this.rename} aria-label="Titre" placeholder="Sans titre" />
           <note-properties .fields=${this.fields} .values=${visibleProps(this.content)} @prop-change=${this.onProp}></note-properties>
-          <note-editor .markdown=${this.content} .links=${this.linkTargets} .tags=${this.tagNames} @change=${this.onChange} @open-link=${this.openLink} @open-tag=${(e: CustomEvent<string>) => this.filterTag(tagKey(e.detail))}></note-editor>
+          ${day ? html`<rapid-log @log-entry=${(e: CustomEvent<{ kind: EntryKind; text: string }>) => this.logEntry(day, e.detail)}></rapid-log>` : nothing}
+          <note-editor .markdown=${this.content} ?bujo=${!!day} .links=${this.linkTargets} .tags=${this.tagNames} @change=${this.onChange} @open-link=${this.openLink} @open-tag=${(e: CustomEvent<string>) => this.filterTag(tagKey(e.detail))}></note-editor>
           ${this.blank ? this.renderTemplates() : nothing}
           ${this.renderBacklinks()}
         </div>`;
@@ -2252,6 +2261,11 @@ export class AppShell extends LitElement {
     .nt-editor ul, .nt-editor ol { padding-left: 1.6em; margin: 2px 0; }
     .nt-editor li p { margin: 0; }
     .nt-editor ul[data-type='taskList'] { list-style: none; padding-left: .1em; }
+    /* Rapid log (daily note): notes are dashes, events wear their ring instead of a bullet. */
+    .nt-editor.bujo ul:not([data-type='taskList']) > li::marker { content: '–  '; color: var(--muted); }
+    .nt-editor.bujo ul:not([data-type='taskList']) > li.bujo-event { list-style: none; margin-left: -1.5em; }
+    .nt-editor.bujo ul:not([data-type='taskList']) > li.bujo-event::marker { content: none; }
+    .nt-editor.bujo .bujo-ring { display: inline-block; width: 1.25em; text-align: center; color: var(--accent); font-weight: 600; }
     .nt-editor ul[data-type='taskList'] li { display: flex; gap: .55em; align-items: flex-start; padding: 2px 0; }
     .nt-editor ul[data-type='taskList'] li > label { margin-top: .32em; }
     .nt-editor ul[data-type='taskList'] input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }

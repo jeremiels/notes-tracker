@@ -3,16 +3,26 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#1f1f1f" />
+    <meta name="theme-color" content="#dcd8cd" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <title>Notes</title>
-    <!-- Applies the saved theme before the first paint (see src/theme.ts). -->
+    <!-- Applies the saved theme, and the status bar color, before the first paint (see src/theme.ts). -->
     <script>
       try {
         const t = localStorage.getItem('nt.theme');
         if (t === 'light' || t === 'dark') document.documentElement.style.colorScheme = t;
+        const dark = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+        document.querySelector('meta[name="theme-color"]').content = dark ? '#1d1521' : '#dcd8cd';
       } catch {}
     </script>
+    <!-- Inter's Latin subset: asked for with the CSS rather than once the app has rendered text. -->
+    <link
+      rel="preload"
+      href="/node_modules/@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>

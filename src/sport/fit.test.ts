@@ -1,4 +1,4 @@
-import { assert, test } from 'vitest';
+import { assert, expect, test } from 'vitest';
 import { Encoder, Profile } from '@garmin/fitsdk';
 import { describe, parseFit, valueFor } from './fit';
 
@@ -27,8 +27,8 @@ export function sampleFit(): ArrayBuffer {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
-test('parse a FIT activity', () => {
-  const [a] = parseFit(sampleFit());
+test('parse a FIT activity', async () => {
+  const [a] = await parseFit(sampleFit());
   assert.equal(a.sport, 'running');
   assert.equal(a.distanceKm, 5.23);
   assert.closeTo(a.durationMin!, 28.17, 0.01);
@@ -41,6 +41,6 @@ test('parse a FIT activity', () => {
   assert.equal(valueFor(a, 'reps'), undefined);
 });
 
-test('reject non-FIT files', () => {
-  assert.throws(() => parseFit(new TextEncoder().encode('hello world, not fit').buffer as ArrayBuffer), /FIT/);
+test('reject non-FIT files', async () => {
+  await expect(parseFit(new TextEncoder().encode('hello world, not fit').buffer as ArrayBuffer)).rejects.toThrow(/FIT/);
 });

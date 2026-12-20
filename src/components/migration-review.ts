@@ -5,16 +5,13 @@ import { icon } from '../ui/icon';
 import { title } from '../storage/types';
 import { frDay, isoDay, type Task } from '../tasks/parse';
 import { parseRule, ruleLabel } from '../tasks/recur';
-import { quickDates } from './inbox-view';
+import { quickDates } from '../tasks/quick-dates';
 
 /** What happens to an overdue task: a new date, no date, abandoned, or (recurring) this occurrence skipped. */
 export type Migration = { kind: 'date'; date: string } | { kind: 'undated' } | { kind: 'abandon' } | { kind: 'skip' };
 
-/** Open tasks of the list whose date is past, oldest first. Exported for tests. */
-export function overdueTasks(tasks: Task[], today = isoDay()): Task[] {
-  const order = (t: Task) => `${t.date}${t.time ?? '99'}`;
-  return tasks.filter((t) => !t.done && t.date && t.date < today).sort((a, b) => order(a).localeCompare(order(b)));
-}
+import { overdueTasks } from '../tasks/overdue';
+export { overdueTasks };
 
 /** « hier », « 3 jours », « 2 semaines ». Exported for tests. */
 export function lateLabel(date: string, today = isoDay()): string {

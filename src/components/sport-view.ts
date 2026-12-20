@@ -137,7 +137,7 @@ export class SportView extends LitElement {
     const added: Pending[] = [];
     for (const file of files) {
       try {
-        for (const activity of parseFit(await file.arrayBuffer())) {
+        for (const activity of await parseFit(await file.arrayBuffer())) {
           added.push({ id: crypto.randomUUID(), activity, ...this.guess(activity) });
         }
       } catch (err) {

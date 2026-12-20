@@ -8,7 +8,7 @@ import { DriveStore } from '../storage/drive-store';
 import { LocalStore } from '../storage/local-store';
 import { OfflineStore, type SyncStatus, type SyncedDetail } from '../storage/offline-store';
 import { cleanName, folderOf, title, type NoteMeta, type NoteStore } from '../storage/types';
-import { backupName, collect, fromZip, plan, restore, toZip, type Backup, type RestorePlan } from '../storage/backup';
+import type { Backup, RestorePlan } from '../storage/backup';
 import {
   autoBackupSettings,
   BackupFolder,
@@ -34,27 +34,22 @@ import {
   skipOccurrence,
   type Task,
 } from '../tasks/parse';
-import './migration-review';
-import { overdueTasks, type Migration } from './migration-review';
+import type { Migration } from './migration-review';
+import { overdueTasks } from '../tasks/overdue';
 import { frDay, frListDates } from '../dates';
 import { Reminders } from '../tasks/reminders';
 import { TaskIndex } from '../tasks/task-index';
-import './note-editor';
 import './task-list';
 import './task-add';
-import './sport-view';
 import './home-view';
-import './events-view';
 import './command-palette';
 import type { CommandPalette, Command } from './command-palette';
 import type { SportView } from './sport-view';
 import { takeSharedFiles, takeSharedLinks, takeSharedTexts } from '../share/shared';
-import './inbox-view';
 import './quick-capture';
 import { CAPTURE_KEY, isCaptureKey, type QuickCapture } from './quick-capture';
 import { DAILY_FOLDER, dailyBody, dailyName, journalDay } from '../journal/daily';
 import { appendEntry, entryLine, type EntryKind } from '../journal/rapid-log';
-import './month-view';
 import type { MonthEntry } from './month-view';
 import { MONTH_FOLDER, MONTH_TEMPLATE, addItem, itemTexts, monthBody, monthName, removeLines, setDayText } from '../journal/monthly';
 
@@ -67,9 +62,6 @@ const isTyping = (e: KeyboardEvent) => {
 };
 const isDailyKey = (e: KeyboardEvent) => e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyJ';
 import { addIdea, appendLine, ideaToNote, newInbox, taskLine, TASK_DOC, removeIdea, stamp, type Idea } from '../inbox/inbox';
-import './veille-view';
-import './habits-view';
-import './programs-view';
 import { PROGRAM_FOLDER, pastedTitle, programBody, type NewProgram } from '../programs/programs';
 import { newHabit, setDone, type Goal, type Habit } from '../habits/habits';
 import { addBookmark, cleanUrl, newVeille, removeBookmark, setRead, urlKey, withPreview, type Bookmark } from '../veille/veille';
@@ -148,6 +140,44 @@ const TAB_DATES: Record<TaskTab, () => string> = {
   review: () => isoDay(),
 };
 const isTaskTab = (v: string): v is TaskTab => (TASK_TABS as readonly string[]).includes(v);
+/** The note editor (TipTap, about a third of the app) loads when a note opens, or once the app is idle. */
+let editorLoad: Promise<unknown> | undefined;
+const loadEditor = () =>
+  (editorLoad ??= import('./note-editor').catch((e: unknown) => {
+    // A failed download (offline before the app was cached): the next note tries again.
+    editorLoad = undefined;
+    throw e;
+  }));
+
+/** Backup and restore (with the zip library) load when used. */
+const loadBackup = () => import('../storage/backup');
+
+/** Pages whose code loads the first time they show (the custom element upgrades once defined). */
+const VIEW_MODULES: Record<string, () => Promise<unknown>> = {
+  month: () => import('./month-view'),
+  habits: () => import('./habits-view'),
+  programs: () => import('./programs-view'),
+  sport: () => import('./sport-view'),
+  review: () => import('./migration-review'),
+  capture: () => import('./inbox-view'),
+  veille: () => import('./veille-view'),
+  events: () => import('./events-view'),
+};
+const viewLoads = new Map<string, Promise<unknown>>();
+const loadView = (view: string | undefined): Promise<unknown> => {
+  const load = view ? VIEW_MODULES[view] : undefined;
+  if (!load) return Promise.resolve();
+  let p = viewLoads.get(view!);
+  if (!p) {
+    p = load().catch((e: unknown) => {
+      viewLoads.delete(view!);
+      throw e;
+    });
+    viewLoads.set(view!, p);
+  }
+  return p;
+};
+
 /** Runs `fn` when the browser is idle (within 5 s), or soon where requestIdleCallback is missing (Safari). */
 const whenIdle = (fn: () => void) =>
   'requestIdleCallback' in globalThis ? requestIdleCallback(fn, { timeout: 5000 }) : setTimeout(fn, 1000);
@@ -352,7 +382,8 @@ export class AppShell extends LitElement {
       .then(() => this.openFromUrl())
       .then(() => this.startRouting())
       // The launch backup reads every note and zips them: once the page is idle, not while it opens.
-      .then(() => whenIdle(() => void this.checkBackup()));
+      .then(() => whenIdle(() => void this.checkBackup()))
+      .then(() => whenIdle(() => void loadEditor().catch(() => undefined)));
   }
 
   /** Started from the app icon's « Capturer » shortcut (`/?capture`, `&text=` to fill it in): the box opens at once, before the notes load. */
@@ -782,6 +813,7 @@ export class AppShell extends LitElement {
     const files = await this.run(takeSharedFiles);
     if (!files?.length) return;
     await this.showView('sport');
+    await loadView('sport');
     await this.updateComplete;
     await this.shadowRoot!.querySelector<SportView>('sport-view')?.importFileList(files);
   }
@@ -1203,7 +1235,7 @@ export class AppShell extends LitElement {
 
   private async open(note: NoteMeta) {
     await this.flush();
-    const text = await this.run(() => this.store.read(note.id));
+    const [text] = await Promise.all([this.run(() => this.store.read(note.id)), this.run(loadEditor)]);
     if (text === undefined) return;
     // Opening a note of the other space (search, link, calendar) moves there, so the sidebar shows its neighbours.
     if (!this.index.isTracker(note.id) && getSpace(text) !== this.space) this.switchSpace(getSpace(text));
@@ -1591,6 +1623,7 @@ export class AppShell extends LitElement {
     if (!quiet) this.backupDone = '';
     await this.flush();
     const saved = await this.run(async () => {
+      const { backupName, collect, toZip } = await loadBackup();
       const backup = await collect(this.store);
       const name = backupName();
       const zip = toZip(backup, name);
@@ -1676,6 +1709,7 @@ export class AppShell extends LitElement {
     this.backupDone = '';
     await this.flush();
     const read = await this.run(async () => {
+      const { fromZip, plan } = await loadBackup();
       const backup = fromZip(new Uint8Array(await file.arrayBuffer()));
       return { file: file.name, backup, plan: await plan(this.store, backup) };
     });
@@ -1689,6 +1723,7 @@ export class AppShell extends LitElement {
     this.backupBusy = 'Restauration…';
     await this.flush();
     const ok = await this.run(async () => {
+      const { restore } = await loadBackup();
       await restore(this.store, p.backup, p.plan, (done, total) => (this.backupBusy = `Restauration ${done}/${total}…`));
       return true;
     });
@@ -2239,6 +2274,13 @@ export class AppShell extends LitElement {
       })}
       ${tab('Chercher', 'search', false, () => void this.palette?.show())}
     </nav>`;
+  }
+
+  willUpdate() {
+    // A note shows (whatever opened it): the editor element must be defined. It upgrades when its code arrives.
+    if (this.current) loadEditor().catch(() => undefined);
+    loadView(this.view).catch(() => undefined);
+    loadView(this.editingData).catch(() => undefined);
   }
 
   updated(changed: Map<string, unknown>) {

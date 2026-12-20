@@ -36,7 +36,13 @@ describe('recurrence rules', () => {
 describe('recurring tasks', () => {
   it('parses rule and reminder out of the text', () => {
     const [t] = parseTasks('n', 'N.md', '- [ ] Sortir les poubelles 🔁 tous les lundis @2026-12-21 ⏰ 20:00 #maison');
-    expect([t.text, t.recur, t.date, t.remind, t.tags]).toEqual(['Sortir les poubelles', 'tous les lundis', '2026-12-21', { date: undefined, time: '20:00' }, ['maison']]);
+    expect([t.text, t.recur, t.date, t.remind, t.tags]).toEqual([
+      'Sortir les poubelles',
+      'tous les lundis',
+      '2026-12-21',
+      { date: undefined, time: '20:00' },
+      ['maison'],
+    ]);
   });
 
   it('adds the next occurrence above when checked', () => {
@@ -45,12 +51,20 @@ describe('recurring tasks', () => {
       '# Maison\n- [ ] Poubelles @tous les lundis @28-12-2026 20:00\n- [x] Poubelles @tous les lundis @21-12-2026 20:00 @fait 21-12-2026\n- [ ] Autre',
     );
     const tasks = parseTasks('n', 'N.md', completeTask(md, 1, true, '2026-12-21'));
-    expect(tasks.map((t) => [t.text, t.done, t.date])).toEqual([['Poubelles', false, '2026-12-28'], ['Poubelles', true, '2026-12-21'], ['Autre', false, undefined]]);
+    expect(tasks.map((t) => [t.text, t.done, t.date])).toEqual([
+      ['Poubelles', false, '2026-12-28'],
+      ['Poubelles', true, '2026-12-21'],
+      ['Autre', false, undefined],
+    ]);
   });
 
   it('gives an undated recurring task a date, and moves a dated reminder', () => {
-    expect(completeTask('- [ ] Arroser 🔁 every 3 days', 0, true, '2026-12-19')).toBe('- [ ] Arroser @every 3 days @22-12-2026\n- [x] Arroser @every 3 days @fait 19-12-2026');
-    expect(completeTask('- [ ] Loyer 📅 2026-12-19 🔁 chaque mois ⏰ 2026-12-18 09:00', 0, true, '2026-12-19').split('\n')[0]).toBe('- [ ] Loyer @19-01-2027 @chaque mois @rappel 18-01-2027 09:00');
+    expect(completeTask('- [ ] Arroser 🔁 every 3 days', 0, true, '2026-12-19')).toBe(
+      '- [ ] Arroser @every 3 days @22-12-2026\n- [x] Arroser @every 3 days @fait 19-12-2026',
+    );
+    expect(completeTask('- [ ] Loyer 📅 2026-12-19 🔁 chaque mois ⏰ 2026-12-18 09:00', 0, true, '2026-12-19').split('\n')[0]).toBe(
+      '- [ ] Loyer @19-01-2027 @chaque mois @rappel 18-01-2027 09:00',
+    );
   });
 
   it('leaves plain tasks and unchecking alone', () => {
@@ -63,7 +77,9 @@ describe('checking a recurring task in the editor', () => {
   it('adds the next occurrence', () => {
     const before = 'Intro\n- [ ] Yoga 🔁 tous les jours @2026-12-19';
     const after = 'Intro\n- [x] Yoga 🔁 tous les jours @2026-12-19';
-    expect(recurAfterEdit(before, after, '2026-12-19')).toBe('Intro\n- [ ] Yoga @tous les jours @20-12-2026\n- [x] Yoga @tous les jours @19-12-2026 @fait 19-12-2026');
+    expect(recurAfterEdit(before, after, '2026-12-19')).toBe(
+      'Intro\n- [ ] Yoga @tous les jours @20-12-2026\n- [x] Yoga @tous les jours @19-12-2026 @fait 19-12-2026',
+    );
   });
   it('ignores other edits', () => {
     expect(recurAfterEdit('- [ ] Yoga 🔁 tous les jours', '- [ ] Yoga 🔁 tous les jours !')).toBeUndefined();
@@ -80,14 +96,22 @@ describe('checking a recurring task in the editor', () => {
   });
 
   it('rewrites emoji markers in plain text, on task lines only', () => {
-    expect(cleanTaskMarkers('Le 📅 reste ici\n- [ ] Loyer 📅 2026-12-19 🔁 chaque mois ⏰ 2026-12-18 09:00\n- [x] R ✅ 2026-12-18'))
-      .toBe('Le 📅 reste ici\n- [ ] Loyer @19-12-2026 @chaque mois @rappel 18-12-2026 09:00\n- [x] R @fait 18-12-2026');
+    expect(cleanTaskMarkers('Le 📅 reste ici\n- [ ] Loyer 📅 2026-12-19 🔁 chaque mois ⏰ 2026-12-18 09:00\n- [x] R ✅ 2026-12-18')).toBe(
+      'Le 📅 reste ici\n- [ ] Loyer @19-12-2026 @chaque mois @rappel 18-12-2026 09:00\n- [x] R @fait 18-12-2026',
+    );
   });
 
   it('reads French dates and writes ISO ones in French', () => {
-    expect(parseTasks('n', 'N.md', '- [ ] Train @21-12-2026 16:00 @rappel 20/12/2026 18:00')[0]).toMatchObject({ text: 'Train', date: '2026-12-21', time: '16:00', remind: { date: '2026-12-20', time: '18:00' } });
+    expect(parseTasks('n', 'N.md', '- [ ] Train @21-12-2026 16:00 @rappel 20/12/2026 18:00')[0]).toMatchObject({
+      text: 'Train',
+      date: '2026-12-21',
+      time: '16:00',
+      remind: { date: '2026-12-20', time: '18:00' },
+    });
     expect(parseTasks('n', 'N.md', '- [ ] Train @1/2/2027')[0].date).toBe('2027-02-01');
-    expect(cleanTaskMarkers('Le 2026-12-21 reste\n- [ ] Train @2026-12-21 @rappel 2026-12-20 18:00')).toBe('Le 2026-12-21 reste\n- [ ] Train @21-12-2026 @rappel 20-12-2026 18:00');
+    expect(cleanTaskMarkers('Le 2026-12-21 reste\n- [ ] Train @2026-12-21 @rappel 2026-12-20 18:00')).toBe(
+      'Le 2026-12-21 reste\n- [ ] Train @21-12-2026 @rappel 20-12-2026 18:00',
+    );
     expect(frDay('2026-12-21')).toBe('21-12-2026');
   });
 });

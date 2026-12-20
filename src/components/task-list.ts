@@ -10,8 +10,7 @@ import { base } from '../ui/base';
 export type TaskView = 'today' | 'upcoming' | 'inbox';
 
 const VIEWS: Record<TaskView, string> = { today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date' };
-const dayLabel = (d: string) =>
-  new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+const dayLabel = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 
 /** Picks and groups the tasks a view shows. Exported for tests. */
 export function groupTasks(tasks: Task[], view: TaskView, today = isoDay()): [string, Task[]][] {
@@ -40,8 +39,7 @@ export function tagHue(tag: string): number {
   return h;
 }
 
-const shortDay = (d: string) =>
-  new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+const shortDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 const recurLabel = (r: string) => {
   const rule = parseRule(r);
   return rule ? ruleLabel(rule) : r;
@@ -110,13 +108,17 @@ export class TaskList extends LitElement {
           e.stopPropagation();
           this.emit('toggle', { task: t, done: !t.done });
         }}
-      >${t.done ? icon('check') : ''}</button>
+      >
+        ${t.done ? icon('check') : ''}
+      </button>
       <span class="text">${t.text}</span>
       <span class="meta">
         ${t.tags.map((g) => html`<span class="tag" style="--h:${tagHue(g)}"><i></i>${g}</span>`)}
-        ${t.date && this.view !== 'upcoming' && t.date !== today
-          ? html`<span class="chip ${late ? 'late' : ''}">${icon('calendar')}${shortDay(t.date)}</span>`
-          : ''}
+        ${
+          t.date && this.view !== 'upcoming' && t.date !== today
+            ? html`<span class="chip ${late ? 'late' : ''}">${icon('calendar')}${shortDay(t.date)}</span>`
+            : ''
+        }
         ${t.time ? html`<span class="chip time">${t.time}</span>` : ''}
         ${t.recur && !t.done ? html`<span class="chip" title=${`Répétition : ${t.recur}`}>${icon('repeat')}${recurLabel(t.recur)}</span>` : ''}
         ${t.remind && !t.done ? html`<span class="chip" title="Rappel">${icon('bell')}${t.remind.time}</span>` : ''}
@@ -131,27 +133,45 @@ export class TaskList extends LitElement {
     let first = true;
     return html`
       ${this.bare ? '' : html`<h1 class="page-title">${VIEWS[this.view]}${open ? html`<span class="total">${open}</span>` : ''}</h1>`}
-      ${groups.length
-        ? ''
-        : html`<div class="empty">
-            ${icon(this.view === 'inbox' ? 'inbox' : this.view === 'upcoming' ? 'calendar' : 'sun')}
-            <p>Rien ici.</p>
-            <p class="muted">Ajoute <code>- [ ] tâche @${frDay(isoDay())}</code> dans une note.</p>
-          </div>`}
+      ${
+        groups.length
+          ? ''
+          : html`<div class="empty">
+              ${icon(this.view === 'inbox' ? 'inbox' : this.view === 'upcoming' ? 'calendar' : 'sun')}
+              <p>Rien ici.</p>
+              <p class="muted">Ajoute <code>- [ ] tâche @${frDay(isoDay())}</code> dans une note.</p>
+            </div>`
+      }
       ${groups.map(
         ([label, ts]) => html`
           <section>
-            ${label
-              ? html`<h2 class=${label === 'En retard' ? 'late' : label === "Aujourd'hui" ? 'now' : ''}>${cap(label)}<span>${ts.length}</span>${label === 'En retard'
-                ? html`<button class="review" @click=${() => this.emit('review', undefined)} title="Reporter, replanifier ou abandonner chaque tâche en retard">${icon('calendar-clock')}Faire le point</button>`
-                : ''}</h2>`
-              : ''}
+            ${
+              label
+                ? html`<h2 class=${label === 'En retard' ? 'late' : label === "Aujourd'hui" ? 'now' : ''}>
+                    ${cap(label)}<span>${ts.length}</span>${
+                      label === 'En retard'
+                        ? html`<button
+                            class="review"
+                            @click=${() => this.emit('review', undefined)}
+                            title="Reporter, replanifier ou abandonner chaque tâche en retard"
+                          >
+                            ${icon('calendar-clock')}Faire le point
+                          </button>`
+                        : ''
+                    }
+                  </h2>`
+                : ''
+            }
             <ul>
-              ${repeat(ts, (t) => t.key, (t) => {
-                const r = this.row(t, first);
-                first = false;
-                return r;
-              })}
+              ${repeat(
+                ts,
+                (t) => t.key,
+                (t) => {
+                  const r = this.row(t, first);
+                  first = false;
+                  return r;
+                },
+              )}
             </ul>
           </section>
         `,
@@ -159,45 +179,230 @@ export class TaskList extends LitElement {
     `;
   }
 
-  static styles = [base, css`
-    .total { margin-left: .6rem; font-size: 1rem; font-weight: 600; color: var(--accent); letter-spacing: 0; vertical-align: middle; }
-    section { margin-bottom: 1.25rem; }
-    h2 { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; height: 32px; margin: 0; padding: 0 8px; background: var(--hover); border-radius: var(--radius); font-size: 13px; font-weight: 500; color: var(--text); backdrop-filter: blur(8px); }
-    h2 span { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
-    h2.late { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, transparent); }
-    h2.now { color: var(--accent); background: var(--accent-soft); }
-    h2.now span, h2.late span { color: inherit; opacity: .7; }
-    h2 .review { display: inline-flex; align-items: center; gap: 5px; height: 24px; margin-left: auto; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: 500 12px var(--font); cursor: pointer; }
-    h2 .review:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); }
-    h2 .review .icon { width: 13px; height: 13px; }
-    ul { list-style: none; padding: 0; margin: 2px 0 0; }
-    .row { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 8px; border-radius: var(--radius); cursor: pointer; transition: background var(--fast) var(--ease); }
-        .row:hover { background: var(--hover); }
-    ul { display: flex; flex-direction: column; gap: 1px; }
-    .row:focus-visible { outline: 0; background: var(--active); box-shadow: inset 2px 0 0 var(--accent); }
-    .check { display: grid; place-items: center; flex: none; width: 16px; height: 16px; padding: 0; border: 1.5px solid color-mix(in srgb, var(--muted) 80%, transparent); border-radius: 50%; background: none; color: var(--on-accent); cursor: pointer; transition: border-color var(--fast) var(--ease), background var(--fast) var(--ease); }
-    .check:hover { border-color: var(--accent); background: var(--accent-soft); }
-    .check .icon { width: 10px; height: 10px; stroke-width: 3; }
-    .done .check { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-    .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .done .text { color: var(--muted); text-decoration: line-through; }
-    .meta { display: flex; align-items: center; gap: 6px; flex: none; max-width: 55%; overflow: hidden; }
-    .chip, .tag { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border: 0; box-shadow: inset 0 0 0 1px var(--line-strong); border-radius: 11px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
-    .chip .icon { width: 12px; height: 12px; color: var(--muted); }
-    .chip.late { color: var(--danger); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent); background: color-mix(in srgb, var(--danger) 6%, transparent); }
-    .chip.late .icon { color: var(--danger); }
-    .chip.time { color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); background: var(--accent-softer); font-weight: 500; }
-    .row:hover .chip.note { color: var(--accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
-    .row:hover .chip.note .icon { color: var(--accent); }
-    .chip.note { max-width: 160px; }
-    .chip.note span { overflow: hidden; text-overflow: ellipsis; }
-    .tag i { width: 7px; height: 7px; border-radius: 50%; background: hsl(var(--h) 65% 55%); }
-    .empty { display: flex; flex-direction: column; align-items: center; padding: 4rem 1rem; text-align: center; color: var(--text-2); }
-    .empty .icon { width: 28px; height: 28px; color: var(--muted); margin-bottom: .5rem; }
-    .empty p { margin: .2rem 0; }
-    @media (max-width: 720px) {
-      .chip.note, .tag { display: none; }
-    }
-  `];
+  static styles = [
+    base,
+    css`
+      .total {
+        margin-left: 0.6rem;
+        font-size: 1rem;
+        font-weight: 600;
+        color: var(--accent);
+        letter-spacing: 0;
+        vertical-align: middle;
+      }
+      section {
+        margin-bottom: 1.25rem;
+      }
+      h2 {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 32px;
+        margin: 0;
+        padding: 0 8px;
+        background: var(--hover);
+        border-radius: var(--radius);
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--text);
+        backdrop-filter: blur(8px);
+      }
+      h2 span {
+        color: var(--muted);
+        font-weight: 400;
+        font-variant-numeric: tabular-nums;
+      }
+      h2.late {
+        color: var(--danger);
+        background: color-mix(in srgb, var(--danger) 9%, transparent);
+      }
+      h2.now {
+        color: var(--accent);
+        background: var(--accent-soft);
+      }
+      h2.now span,
+      h2.late span {
+        color: inherit;
+        opacity: 0.7;
+      }
+      h2 .review {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 24px;
+        margin-left: auto;
+        padding: 0 8px;
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: none;
+        color: inherit;
+        font: 500 12px var(--font);
+        cursor: pointer;
+      }
+      h2 .review:hover {
+        background: color-mix(in srgb, var(--danger) 12%, transparent);
+      }
+      h2 .review .icon {
+        width: 13px;
+        height: 13px;
+      }
+      ul {
+        list-style: none;
+        padding: 0;
+        margin: 2px 0 0;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 38px;
+        padding: 0 8px;
+        border-radius: var(--radius);
+        cursor: pointer;
+        transition: background var(--fast) var(--ease);
+      }
+      .row:hover {
+        background: var(--hover);
+      }
+      ul {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+      .row:focus-visible {
+        outline: 0;
+        background: var(--active);
+        box-shadow: inset 2px 0 0 var(--accent);
+      }
+      .check {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 16px;
+        height: 16px;
+        padding: 0;
+        border: 1.5px solid color-mix(in srgb, var(--muted) 80%, transparent);
+        border-radius: 50%;
+        background: none;
+        color: var(--on-accent);
+        cursor: pointer;
+        transition:
+          border-color var(--fast) var(--ease),
+          background var(--fast) var(--ease);
+      }
+      .check:hover {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+      }
+      .check .icon {
+        width: 10px;
+        height: 10px;
+        stroke-width: 3;
+      }
+      .done .check {
+        background: var(--accent);
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px var(--accent-soft);
+      }
+      .text {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .done .text {
+        color: var(--muted);
+        text-decoration: line-through;
+      }
+      .meta {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex: none;
+        max-width: 55%;
+        overflow: hidden;
+      }
+      .chip,
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 22px;
+        padding: 0 7px;
+        border: 0;
+        box-shadow: inset 0 0 0 1px var(--line-strong);
+        border-radius: 11px;
+        font-size: 12px;
+        color: var(--text-2);
+        white-space: nowrap;
+      }
+      .chip .icon {
+        width: 12px;
+        height: 12px;
+        color: var(--muted);
+      }
+      .chip.late {
+        color: var(--danger);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 35%, transparent);
+        background: color-mix(in srgb, var(--danger) 6%, transparent);
+      }
+      .chip.late .icon {
+        color: var(--danger);
+      }
+      .chip.time {
+        color: var(--accent);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+        background: var(--accent-softer);
+        font-weight: 500;
+      }
+      .row:hover .chip.note {
+        color: var(--accent);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+      }
+      .row:hover .chip.note .icon {
+        color: var(--accent);
+      }
+      .chip.note {
+        max-width: 160px;
+      }
+      .chip.note span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .tag i {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: hsl(var(--h) 65% 55%);
+      }
+      .empty {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 4rem 1rem;
+        text-align: center;
+        color: var(--text-2);
+      }
+      .empty .icon {
+        width: 28px;
+        height: 28px;
+        color: var(--muted);
+        margin-bottom: 0.5rem;
+      }
+      .empty p {
+        margin: 0.2rem 0;
+      }
+      @media (max-width: 720px) {
+        .chip.note,
+        .tag {
+          display: none;
+        }
+      }
+    `,
+  ];
 }
 customElements.define('task-list', TaskList);

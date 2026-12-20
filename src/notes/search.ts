@@ -28,7 +28,11 @@ export interface SearchHit {
   inTitle: boolean;
 }
 
-const fold = (c: string) => c.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const fold = (c: string) =>
+  c
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
 export const norm = (s: string) => [...s].map(fold).join('');
 
 /**
@@ -94,6 +98,7 @@ export function snippet(text: string, words: string[]): { snippet: string; marks
   const out = `${pre}${flat.slice(start, end)}${end < flat.length ? '…' : ''}`;
   const marks: [number, number][] = [];
   for (const w of words) {
+    // oxlint-disable-next-line no-unmodified-loop-condition -- `w` is the empty-word guard, `i` moves
     for (let i = folded.indexOf(w); i >= 0 && w; i = folded.indexOf(w, i + w.length)) {
       const s = from[i];
       const e = from[i + w.length];

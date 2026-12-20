@@ -8,7 +8,11 @@ import { getProps, splitFrontmatter } from './frontmatter';
 export const TAG = /(^|[\s(])#([\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*)/gu;
 
 /** The key tags are compared on: lower case, no `#`, no leading or trailing `/`. */
-export const tagKey = (tag: string) => tag.replace(/^#/, '').replace(/^\/+|\/+$/g, '').toLowerCase();
+export const tagKey = (tag: string) =>
+  tag
+    .replace(/^#/, '')
+    .replace(/^\/+|\/+$/g, '')
+    .toLowerCase();
 
 /** Tags of one line of text, outside inline code. */
 export function lineTags(line: string): string[] {

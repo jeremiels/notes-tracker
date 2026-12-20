@@ -10,8 +10,10 @@ import { Slice } from '@tiptap/pm/model';
  * row under the pointer anywhere from the left gutter to the right margin, so it stays put
  * on the way to it; list items get their own handle.
  */
-const PLUS = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
-const GRIP = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
+const PLUS =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+const GRIP =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
 
 /** Pointer tracking reaches this far left of the text (the handle's gutter) and right of it. */
 const GUTTER_LEFT = 80;
@@ -33,7 +35,10 @@ class HandleView {
   private frame = 0;
   private lastEvent?: PointerEvent;
 
-  constructor(private view: EditorView, private editor: Editor) {
+  constructor(
+    private view: EditorView,
+    private editor: Editor,
+  ) {
     this.wrap = view.dom.parentElement!;
     this.el.className = 'block-handle';
     this.el.hidden = true;
@@ -107,7 +112,7 @@ class HandleView {
     // Well below the last block (the editor's empty bottom area): no handle.
     if (found && offset === doc.content.size && y > found.dom.getBoundingClientRect().bottom + 16) return undefined;
     // Then down into lists, to the innermost item on that row.
-    for (let deeper = found; deeper; ) {
+    for (let deeper = found; deeper;) {
       const parent = doc.nodeAt(deeper.pos);
       if (!parent) break;
       deeper = undefined;

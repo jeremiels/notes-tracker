@@ -36,7 +36,11 @@ export function stamp(d = new Date()): string {
 
 /** Trims the text and drops blank lines; empty text is no idea. */
 export const cleanIdea = (text: string) =>
-  text.split('\n').map((l) => l.trim()).filter(Boolean).join('\n');
+  text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join('\n');
 
 const same = (a: Idea, b: Idea) => a.added === b.added && a.text === b.text;
 
@@ -110,7 +114,10 @@ export const removeIdea = (markdown: string, idea: Idea) => replace(markdown, id
  * and a text that already holds its own date (`@22-12-2026`) keeps it rather than get a second one.
  */
 export function taskLine(item: { text: string }, date?: string): string {
-  const text = item.text.replace(/\s*\n\s*/g, ' ').trim().replace(/^[-*+]\s+\[[ xX]?\]\s*/, '');
+  const text = item.text
+    .replace(/\s*\n\s*/g, ' ')
+    .trim()
+    .replace(/^[-*+]\s+\[[ xX]?\]\s*/, '');
   const dated = new RegExp(String.raw`@${DAY}`).test(text);
   return `- [ ] ${text}${date && !dated ? ` @${frDay(date)}` : ''}`;
 }
@@ -127,7 +134,11 @@ export function appendLine(markdown: string, line: string): string {
 /** A note from an idea: its first line as the title, the rest as the body. */
 export function ideaToNote(idea: Idea): { name: string; body: string } {
   const [first, ...rest] = idea.text.split('\n');
-  const name = first.replace(/\s+:\s+/g, ' – ').replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+  const name = first
+    .replace(/\s+:\s+/g, ' – ')
+    .replace(/[\\/:*?"<>|#^[\]]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   const short = name.length > 60 ? `${name.slice(0, 60).replace(/\s+\S*$/, '')}…` : name;
   const body = name.length > 60 ? idea.text : rest.join('\n');
   return { name: short || 'Idée', body: body ? `${body}\n` : '' };

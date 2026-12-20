@@ -12,7 +12,7 @@ const page = `<!doctype html><html><head>
 describe('link previews', () => {
   it('reads Open Graph first, resolves the image', () => {
     expect(readMeta(page, 'https://exemple.com/blog/a')).toEqual({
-      title: 'L\'article — complet',
+      title: "L'article — complet",
       image: 'https://exemple.com/img/cover.jpg',
       description: 'Desc simple',
     });
@@ -23,7 +23,11 @@ describe('link previews', () => {
   });
 
   it('finds YouTube ids and thumbnails without a request', () => {
-    for (const u of ['https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3', 'https://youtu.be/dQw4w9WgXcQ', 'https://m.youtube.com/shorts/dQw4w9WgXcQ']) {
+    for (const u of [
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3',
+      'https://youtu.be/dQw4w9WgXcQ',
+      'https://m.youtube.com/shorts/dQw4w9WgXcQ',
+    ]) {
       expect(youtubeId(u)).toBe('dQw4w9WgXcQ');
     }
     expect(youtubeId('https://exemple.com/watch?v=dQw4w9WgXcQ')).toBeUndefined();
@@ -36,7 +40,7 @@ describe('link previews', () => {
     const r = await previewResponse('http://localhost/api/preview?url=https%3A%2F%2Fexemple.com%2Fa', fake);
     expect(r.status).toBe(200);
     expect(r.headers.get('access-control-allow-origin')).toBeNull();
-    expect(await r.json()).toMatchObject({ title: 'L\'article — complet' });
+    expect(await r.json()).toMatchObject({ title: "L'article — complet" });
   });
 
   it('uses YouTube oEmbed for videos', async () => {
@@ -45,7 +49,9 @@ describe('link previews', () => {
       return Response.json({ title: 'Vidéo', author_name: 'Chaîne' });
     }) as unknown as typeof fetch;
     expect(await fetchPreview('https://youtu.be/dQw4w9WgXcQ', fake)).toEqual({
-      title: 'Vidéo', image: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg', description: 'YouTube · Chaîne',
+      title: 'Vidéo',
+      image: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+      description: 'YouTube · Chaîne',
     });
   });
 
@@ -58,6 +64,8 @@ describe('link previews', () => {
 
 describe('entities', () => {
   it('fixes double-escaped entities', () => {
-    expect(readMeta('<meta property="og:description" content="Beautiful &amp;amp; consistent">', 'https://a.fr').description).toBe('Beautiful & consistent');
+    expect(readMeta('<meta property="og:description" content="Beautiful &amp;amp; consistent">', 'https://a.fr').description).toBe(
+      'Beautiful & consistent',
+    );
   });
 });

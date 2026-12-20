@@ -9,9 +9,9 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "single-page-application",
   },
   "observability": { "enabled": true },
   // Needed by `npx wrangler preview`, which Workers Builds runs for pull requests.
-  "previews": {}
+  "previews": {},
 }

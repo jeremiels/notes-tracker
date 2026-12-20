@@ -15,7 +15,8 @@ function take<T>(storeName: 'files' | 'links' | 'texts'): Promise<T[]> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB, VERSION);
     req.onupgradeneeded = () => {
-      for (const s of ['files', 'links', 'texts']) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { autoIncrement: true });
+      for (const s of ['files', 'links', 'texts'])
+        if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { autoIncrement: true });
     };
     req.onerror = () => reject(req.error);
     req.onsuccess = () => {

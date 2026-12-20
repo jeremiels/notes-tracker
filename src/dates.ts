@@ -16,7 +16,10 @@ export function toIsoDay(s: string): string {
 
 /** Every French date in the text as ISO, for parsing (21-12-2026 → 2026-12-21). */
 export const isoDates = (s: string) =>
-  s.replace(/(^|[^\d])(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)/g, (_, pre: string, d: string, m: string, y: string) => `${pre}${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`);
+  s.replace(
+    /(^|[^\d])(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)/g,
+    (_, pre: string, d: string, m: string, y: string) => `${pre}${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`,
+  );
 
 /** An ISO day as written in files: 2026-12-21 → 21-12-2026. */
 export const frDay = (iso: string) => iso.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3-$2-$1');

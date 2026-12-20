@@ -32,7 +32,11 @@ export function markParts(text: string, marks: [number, number][]): { text: stri
   return parts;
 }
 
-const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const norm = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
 
 /**
  * Keeps the commands whose label or keywords hold every word of the query,
@@ -43,14 +47,16 @@ export function filterCommands(commands: Command[], query: string, limit = 50): 
   if (!words.length) return commands.slice(0, limit);
   const q = words.join(' ');
   const sections = [...new Set(commands.map((c) => c.section))];
-  return commands
-    .map((c) => ({ c, label: norm(c.label), all: norm(`${c.label} ${c.keywords ?? ''}`) }))
-    .filter(({ all }) => words.every((w) => all.includes(w)))
-    .map(({ c, label }) => ({ c, section: sections.indexOf(c.section), score: label.startsWith(q) ? 0 : label.includes(q) ? 1 : 2 }))
-    // Sections stay together (one heading each); best matches first inside a section.
-    .sort((a, b) => a.section - b.section || a.score - b.score)
-    .slice(0, limit)
-    .map(({ c }) => c);
+  return (
+    commands
+      .map((c) => ({ c, label: norm(c.label), all: norm(`${c.label} ${c.keywords ?? ''}`) }))
+      .filter(({ all }) => words.every((w) => all.includes(w)))
+      .map(({ c, label }) => ({ c, section: sections.indexOf(c.section), score: label.startsWith(q) ? 0 : label.includes(q) ? 1 : 2 }))
+      // Sections stay together (one heading each); best matches first inside a section.
+      .sort((a, b) => a.section - b.section || a.score - b.score)
+      .slice(0, limit)
+      .map(({ c }) => c)
+  );
 }
 
 /**
@@ -59,7 +65,13 @@ export function filterCommands(commands: Command[], query: string, limit = 50): 
  * Runs the picked command and closes.
  */
 export class CommandPalette extends LitElement {
-  static properties = { commands: { attribute: false }, search: { attribute: false }, open: { state: true }, query: { state: true }, active: { state: true } };
+  static properties = {
+    commands: { attribute: false },
+    search: { attribute: false },
+    open: { state: true },
+    query: { state: true },
+    active: { state: true },
+  };
   declare commands: Command[];
   declare search?: (query: string) => Command[];
   private cache?: { query: string; commands: Command[]; search?: unknown; results: Command[] };
@@ -147,54 +159,208 @@ export class CommandPalette extends LitElement {
           </label>
           <ul id="results" role="listbox">
             ${results.length ? '' : html`<li class="none">Aucun résultat</li>`}
-            ${repeat(results, (c) => c.id, (c, i) => {
-              const head = c.section !== section ? html`<li class="head" role="presentation">${c.section}</li>` : '';
-              section = c.section;
-              return html`${head}<li
-                  role="option"
-                  aria-selected=${i === this.active}
-                  class="${i === this.active ? 'active' : ''} ${c.detail ? 'two' : ''}"
-                  @pointermove=${() => (this.active = i)}
-                  @click=${() => this.pick(c)}
-                >
-                  <span class="ic" style=${c.color ? `--ic: ${c.color}` : ''}>${icon(c.icon ?? 'file')}</span>
-                  ${c.detail
-                    ? html`<span class="text"><span class="label">${c.label}</span><span class="detail">${markParts(c.detail.text, c.detail.marks).map((p) => (p.mark ? html`<mark>${p.text}</mark>` : p.text))}</span></span>`
-                    : html`<span class="label">${c.label}</span>`}
-                  ${c.hint ? html`<span class="hint">${c.hint}</span>` : ''}
-                </li>`;
-            })}
+            ${repeat(
+              results,
+              (c) => c.id,
+              (c, i) => {
+                const head = c.section !== section ? html`<li class="head" role="presentation">${c.section}</li>` : '';
+                section = c.section;
+                return html`${head}
+                  <li
+                    role="option"
+                    aria-selected=${i === this.active}
+                    class="${i === this.active ? 'active' : ''} ${c.detail ? 'two' : ''}"
+                    @pointermove=${() => (this.active = i)}
+                    @click=${() => this.pick(c)}
+                  >
+                    <span class="ic" style=${c.color ? `--ic: ${c.color}` : ''}>${icon(c.icon ?? 'file')}</span>
+                    ${
+                      c.detail
+                        ? html`<span class="text"
+                            ><span class="label">${c.label}</span
+                            ><span class="detail"
+                              >${markParts(c.detail.text, c.detail.marks).map((p) => (p.mark ? html`<mark>${p.text}</mark>` : p.text))}</span
+                            ></span
+                          >`
+                        : html`<span class="label">${c.label}</span>`
+                    }
+                    ${c.hint ? html`<span class="hint">${c.hint}</span>` : ''}
+                  </li>`;
+              },
+            )}
           </ul>
         </div>
       </div>
     `;
   }
 
-  static styles = [base, css`
-    .backdrop { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: center; align-items: flex-start; padding-top: 14vh; background: light-dark(rgb(0 0 0 / .18), rgb(0 0 0 / .45)); backdrop-filter: blur(2px); animation: fade var(--fast) var(--ease); }
-    .panel { width: min(640px, calc(100vw - 24px)); max-height: 60vh; display: flex; flex-direction: column; background: var(--bg-elev); border-radius: 12px; box-shadow: inset 0 1px 0 var(--highlight), 0 0 0 1px color-mix(in srgb, var(--accent) 30%, var(--line-strong)), 0 4px 8px rgb(0 0 0 / .08), 0 24px 64px -8px color-mix(in srgb, var(--accent) 25%, rgb(0 0 0 / .45)); overflow: hidden; animation: pop var(--fast) var(--ease); }
-    .search { flex: none; display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px; border-bottom: 1px solid var(--line); color: var(--accent); }
-    .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 15px; color: var(--text); }
-    .search input::placeholder { color: var(--muted); }
-    kbd { font: 11px var(--font); padding: 2px 6px; box-shadow: 0 0 0 1px var(--line-strong), 0 1px 0 var(--line-strong); border-radius: var(--radius-sm); color: var(--muted); }
-    ul { list-style: none; margin: 0; padding: 6px; overflow: auto; }
-    li { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: var(--radius); cursor: pointer; color: var(--text-2); }
-    .ic { display: inline-flex; flex: none; color: var(--ic, var(--muted)); }
-    li.active { background: var(--accent-soft); color: var(--accent); box-shadow: inset 2px 0 0 var(--accent); }
-    li.active .hint, li.active .ic:not([style*='--ic']) { color: var(--accent); }
-    li.head { height: 28px; padding-top: 6px; font-size: 12px; font-weight: 500; color: var(--muted); cursor: default; }
-    li.none { color: var(--muted); cursor: default; }
-    .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .hint { font-size: 12px; color: var(--muted); }
-    li.two { height: auto; min-height: 38px; padding-block: 7px; align-items: flex-start; }
-    li.two .ic { padding-top: 1px; }
-    .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-    .detail { font-size: 12.5px; line-height: 1.45; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    mark { background: none; color: var(--accent); font-weight: 600; }
-    li.active .detail { color: var(--text-2); }
-    @keyframes fade { from { opacity: 0; } }
-    @keyframes pop { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
-    @media (max-width: 720px) { .backdrop { padding-top: 8px; } .panel { max-height: 70vh; } }
-  `];
+  static styles = [
+    base,
+    css`
+      .backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 50;
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        padding-top: 14vh;
+        background: light-dark(rgb(0 0 0 / 0.18), rgb(0 0 0 / 0.45));
+        backdrop-filter: blur(2px);
+        animation: fade var(--fast) var(--ease);
+      }
+      .panel {
+        width: min(640px, calc(100vw - 24px));
+        max-height: 60vh;
+        display: flex;
+        flex-direction: column;
+        background: var(--bg-elev);
+        border-radius: 12px;
+        box-shadow:
+          inset 0 1px 0 var(--highlight),
+          0 0 0 1px color-mix(in srgb, var(--accent) 30%, var(--line-strong)),
+          0 4px 8px rgb(0 0 0 / 0.08),
+          0 24px 64px -8px color-mix(in srgb, var(--accent) 25%, rgb(0 0 0 / 0.45));
+        overflow: hidden;
+        animation: pop var(--fast) var(--ease);
+      }
+      .search {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 52px;
+        padding: 0 16px;
+        border-bottom: 1px solid var(--line);
+        color: var(--accent);
+      }
+      .search input {
+        flex: 1;
+        min-width: 0;
+        border: 0;
+        outline: 0;
+        background: none;
+        font-size: 15px;
+        color: var(--text);
+      }
+      .search input::placeholder {
+        color: var(--muted);
+      }
+      kbd {
+        font: 11px var(--font);
+        padding: 2px 6px;
+        box-shadow:
+          0 0 0 1px var(--line-strong),
+          0 1px 0 var(--line-strong);
+        border-radius: var(--radius-sm);
+        color: var(--muted);
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 6px;
+        overflow: auto;
+      }
+      li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 38px;
+        padding: 0 10px;
+        border-radius: var(--radius);
+        cursor: pointer;
+        color: var(--text-2);
+      }
+      .ic {
+        display: inline-flex;
+        flex: none;
+        color: var(--ic, var(--muted));
+      }
+      li.active {
+        background: var(--accent-soft);
+        color: var(--accent);
+        box-shadow: inset 2px 0 0 var(--accent);
+      }
+      li.active .hint,
+      li.active .ic:not([style*='--ic']) {
+        color: var(--accent);
+      }
+      li.head {
+        height: 28px;
+        padding-top: 6px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--muted);
+        cursor: default;
+      }
+      li.none {
+        color: var(--muted);
+        cursor: default;
+      }
+      .label {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .hint {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      li.two {
+        height: auto;
+        min-height: 38px;
+        padding-block: 7px;
+        align-items: flex-start;
+      }
+      li.two .ic {
+        padding-top: 1px;
+      }
+      .text {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .detail {
+        font-size: 12.5px;
+        line-height: 1.45;
+        color: var(--muted);
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      mark {
+        background: none;
+        color: var(--accent);
+        font-weight: 600;
+      }
+      li.active .detail {
+        color: var(--text-2);
+      }
+      @keyframes fade {
+        from {
+          opacity: 0;
+        }
+      }
+      @keyframes pop {
+        from {
+          opacity: 0;
+          transform: translateY(-6px) scale(0.98);
+        }
+      }
+      @media (max-width: 720px) {
+        .backdrop {
+          padding-top: 8px;
+        }
+        .panel {
+          max-height: 70vh;
+        }
+      }
+    `,
+  ];
 }
 customElements.define('command-palette', CommandPalette);

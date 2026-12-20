@@ -21,33 +21,89 @@ function fakeRemote() {
   let config: Config = {};
   const store: NoteStore = {
     label: 'Google Drive / Notes',
-    async list() { check(); return [...files.values()].map(meta); },
-    async read(id) { check(); return get(id).content; },
+    async list() {
+      check();
+      return [...files.values()].map(meta);
+    },
+    async read(id) {
+      check();
+      return get(id).content;
+    },
     async create(name, content, folder = '') {
       check();
       const f = { id: `d${++n}`, name: name.endsWith('.md') ? name : `${name}.md`, modified: stamp(), folder, content };
       files.set(f.id, f);
       return meta(f);
     },
-    async write(id, content) { check(); const f = get(id); Object.assign(f, { content, modified: stamp() }); return meta(f); },
-    async rename(id, name) { check(); const f = get(id); Object.assign(f, { name, modified: stamp() }); return meta(f); },
-    async remove(id) { check(); get(id); files.delete(id); },
-    async folders() { check(); return []; },
-    async createFolder() { check(); },
-    async move(id, folder) { check(); const f = get(id); f.folder = folder; return meta(f); },
-    async renameFolder() { check(); },
-    async removeFolder() { check(); },
-    async getConfig() { check(); return config; },
-    async setConfig(c) { check(); config = c; },
-    async stat(id) { check(); const f = files.get(id); return f && meta(f); },
+    async write(id, content) {
+      check();
+      const f = get(id);
+      Object.assign(f, { content, modified: stamp() });
+      return meta(f);
+    },
+    async rename(id, name) {
+      check();
+      const f = get(id);
+      Object.assign(f, { name, modified: stamp() });
+      return meta(f);
+    },
+    async remove(id) {
+      check();
+      get(id);
+      files.delete(id);
+    },
+    async folders() {
+      check();
+      return [];
+    },
+    async createFolder() {
+      check();
+    },
+    async move(id, folder) {
+      check();
+      const f = get(id);
+      f.folder = folder;
+      return meta(f);
+    },
+    async renameFolder() {
+      check();
+    },
+    async removeFolder() {
+      check();
+    },
+    async getConfig() {
+      check();
+      return config;
+    },
+    async setConfig(c) {
+      check();
+      config = c;
+    },
+    async stat(id) {
+      check();
+      const f = files.get(id);
+      return f && meta(f);
+    },
   };
-  return { net, files, store, edit: (id: string, content: string) => Object.assign(get(id), { content, modified: stamp() }), config: () => config };
+  return {
+    net,
+    files,
+    store,
+    edit: (id: string, content: string) => Object.assign(get(id), { content, modified: stamp() }),
+    config: () => config,
+  };
 }
 
 function setup() {
   const remote = fakeRemote();
   const kv = new MemoryKv();
-  const make = () => new OfflineStore(remote.store, kv, () => remote.net.up, () => new Date(2026, 11, 20, 14, 5));
+  const make = () =>
+    new OfflineStore(
+      remote.store,
+      kv,
+      () => remote.net.up,
+      () => new Date(2026, 11, 20, 14, 5),
+    );
   return { ...remote, kv, make, store: make() };
 }
 

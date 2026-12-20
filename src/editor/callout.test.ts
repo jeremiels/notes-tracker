@@ -5,7 +5,11 @@ import { Markdown } from '@tiptap/markdown';
 import { Callout } from './callout';
 
 const roundTrip = (md: string) =>
-  new Editor({ extensions: [StarterKit.configure({ blockquote: false }), Callout, Markdown], content: md, contentType: 'markdown' }).getMarkdown();
+  new Editor({
+    extensions: [StarterKit.configure({ blockquote: false }), Callout, Markdown],
+    content: md,
+    contentType: 'markdown',
+  }).getMarkdown();
 
 describe('callout', () => {
   it('keeps Obsidian callouts unescaped', () => {

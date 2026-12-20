@@ -25,7 +25,11 @@ describe('wiki link node', () => {
 });
 
 describe('link suggestions', () => {
-  const notes = [{ title: 'Projet Alpha', folder: '' }, { title: 'Alphabet', folder: 'Lectures' }, { title: 'Courses', folder: '' }];
+  const notes = [
+    { title: 'Projet Alpha', folder: '' },
+    { title: 'Alphabet', folder: 'Lectures' },
+    { title: 'Courses', folder: '' },
+  ];
   it('puts title starts first and offers to create', () => {
     expect(linkItems('alp', notes).map((i) => i.label)).toEqual(['Alphabet', 'Projet Alpha', 'Créer « alp »']);
   });

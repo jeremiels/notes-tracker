@@ -95,9 +95,7 @@ export async function unzip(data: ArrayBuffer, match: (name: string) => boolean)
 export async function readHealthConnect(file: File): Promise<StepRow[]> {
   const buf = await file.arrayBuffer();
   const head = new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(16, buf.byteLength)));
-  const db = head.startsWith('SQLite format 3')
-    ? new Uint8Array(buf)
-    : await unzip(buf, (n) => n.endsWith('.db'));
+  const db = head.startsWith('SQLite format 3') ? new Uint8Array(buf) : await unzip(buf, (n) => n.endsWith('.db'));
   if (!db) throw new Error('Aucune base Health Connect dans ce .zip.');
   // sql.js (SQLite in WebAssembly) is only loaded for this import.
   const [{ default: init }, { default: wasm }] = await Promise.all([import('sql.js'), import('sql.js/dist/sql-wasm.wasm?url')]);

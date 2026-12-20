@@ -21,11 +21,15 @@ function memoryStore(seed: { name: string; folder?: string; content: string }[] 
     read: async (id) => rows.get(id)!.content,
     create: async (name, content, folder) => put(name, content, folder),
     write: async (id, content) => Object.assign(rows.get(id)!, { content }),
-    rename: async () => { throw new Error('unused'); },
+    rename: async () => {
+      throw new Error('unused');
+    },
     remove: async (id) => void rows.delete(id),
     folders: async () => [...new Set([...folders, ...[...rows.values()].map((r) => r.folder!).filter(Boolean)])].sort(),
     createFolder: async (p) => void folders.add(p),
-    move: async () => { throw new Error('unused'); },
+    move: async () => {
+      throw new Error('unused');
+    },
     renameFolder: async () => {},
     removeFolder: async () => {},
     getConfig: async () => cfg,
@@ -41,16 +45,31 @@ describe('backup', () => {
 
   it('zips notes in their folders, empty folders and settings', async () => {
     const { store } = memoryStore(
-      [{ name: 'Courses.md', content: '# Courses' }, { name: 'Client.md', folder: 'Projets/Pro', content: 'x' }],
+      [
+        { name: 'Courses.md', content: '# Courses' },
+        { name: 'Client.md', folder: 'Projets/Pro', content: 'x' },
+      ],
       { goalKmMonth: '200' },
     );
     await store.createFolder('Vide');
     const files = unzipSync(toZip(await collect(store), 'notes'));
-    expect(Object.keys(files).sort()).toEqual(['notes/.notes-tracker.json', 'notes/Courses.md', 'notes/Projets/Pro/', 'notes/Projets/Pro/Client.md', 'notes/Vide/']);
+    expect(Object.keys(files).sort()).toEqual([
+      'notes/.notes-tracker.json',
+      'notes/Courses.md',
+      'notes/Projets/Pro/',
+      'notes/Projets/Pro/Client.md',
+      'notes/Vide/',
+    ]);
   });
 
   it('round-trips into an empty store', async () => {
-    const { store } = memoryStore([{ name: 'Été 🌞.md', folder: 'A/B', content: 'accents é à ✓' }, { name: 'Racine.md', content: 'r' }], { goalKmYear: '3000' });
+    const { store } = memoryStore(
+      [
+        { name: 'Été 🌞.md', folder: 'A/B', content: 'accents é à ✓' },
+        { name: 'Racine.md', content: 'r' },
+      ],
+      { goalKmYear: '3000' },
+    );
     await store.createFolder('Vide');
     const backup = fromZip(toZip(await collect(store)));
     const target = memoryStore();
@@ -58,14 +77,33 @@ describe('backup', () => {
     expect(p.added).toHaveLength(2);
     await restore(target.store, backup, p);
     const copy = await collect(target.store);
-    expect(copy.notes.map((n) => [n.folder, n.name, n.content]).sort()).toEqual([['', 'Racine.md', 'r'], ['A/B', 'Été 🌞.md', 'accents é à ✓']]);
+    expect(copy.notes.map((n) => [n.folder, n.name, n.content]).sort()).toEqual([
+      ['', 'Racine.md', 'r'],
+      ['A/B', 'Été 🌞.md', 'accents é à ✓'],
+    ]);
     expect(copy.folders).toContain('Vide');
     expect(copy.config).toEqual({ goalKmYear: '3000' });
   });
 
   it('replaces changed notes, skips identical ones, deletes nothing, keeps current settings', async () => {
-    const backup = fromZip(toZip({ notes: [{ folder: '', name: 'A.md', content: 'new' }, { folder: '', name: 'B.md', content: 'same' }], folders: [], config: { k: 'old', other: '1' } }));
-    const { store, rows } = memoryStore([{ name: 'a.md', content: 'old' }, { name: 'B.md', content: 'same' }, { name: 'Seule.md', content: 's' }], { k: 'mine' });
+    const backup = fromZip(
+      toZip({
+        notes: [
+          { folder: '', name: 'A.md', content: 'new' },
+          { folder: '', name: 'B.md', content: 'same' },
+        ],
+        folders: [],
+        config: { k: 'old', other: '1' },
+      }),
+    );
+    const { store, rows } = memoryStore(
+      [
+        { name: 'a.md', content: 'old' },
+        { name: 'B.md', content: 'same' },
+        { name: 'Seule.md', content: 's' },
+      ],
+      { k: 'mine' },
+    );
     const p = await plan(store, backup);
     expect([p.added.length, p.replaced.length, p.same]).toEqual([0, 1, 1]);
     await restore(store, backup, p);

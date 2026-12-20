@@ -103,7 +103,11 @@ interface NavEvent extends Event {
   readonly formData: FormData | null;
   readonly info: unknown;
   readonly signal: AbortSignal;
-  intercept(options?: { handler?: () => Promise<void>; focusReset?: 'manual' | 'after-transition'; scroll?: 'manual' | 'after-transition' }): void;
+  intercept(options?: {
+    handler?: () => Promise<void>;
+    focusReset?: 'manual' | 'after-transition';
+    scroll?: 'manual' | 'after-transition';
+  }): void;
 }
 interface Nav extends EventTarget {
   navigate(url: string, options?: { history?: 'push' | 'replace' | 'auto'; info?: unknown }): { finished: Promise<unknown> };

@@ -167,7 +167,8 @@ export class OfflineStore extends EventTarget implements NoteStore {
   }
 
   private announce(detail: SyncedDetail) {
-    if (Object.keys(detail.remapped).length || detail.conflicts.length) this.dispatchEvent(new CustomEvent<SyncedDetail>('synced', { detail }));
+    if (Object.keys(detail.remapped).length || detail.conflicts.length)
+      this.dispatchEvent(new CustomEvent<SyncedDetail>('synced', { detail }));
   }
 
   /** A note now known by another id: its body, its list entry and the queued changes follow. */
@@ -195,7 +196,8 @@ export class OfflineStore extends EventTarget implements NoteStore {
       case 'write': {
         const local = this.notes.get(op.id);
         const md = await content(op.id);
-        const recreate = async () => this.remap(op.id, await this.inner.create(local?.name ?? 'Sans titre', md, local?.folder ?? ''), detail);
+        const recreate = async () =>
+          this.remap(op.id, await this.inner.create(local?.name ?? 'Sans titre', md, local?.folder ?? ''), detail);
         if (op.base && this.inner.stat) {
           const remote = await this.inner.stat(op.id);
           if (!remote) return recreate();
@@ -324,7 +326,12 @@ export class OfflineStore extends EventTarget implements NoteStore {
       }
     }
     // Any failure: the text must not be lost, it waits on the device.
-    const meta: NoteMeta = { id: `${TEMP}${crypto.randomUUID()}`, name: name.toLowerCase().endsWith('.md') ? name : `${name}.md`, modified: this.now().toISOString(), folder };
+    const meta: NoteMeta = {
+      id: `${TEMP}${crypto.randomUUID()}`,
+      name: name.toLowerCase().endsWith('.md') ? name : `${name}.md`,
+      modified: this.now().toISOString(),
+      folder,
+    };
     this.notes.set(meta.id, meta);
     await this.kv.set(this.body(meta.id), content);
     this.enqueue({ kind: 'create', id: meta.id, name, folder });
@@ -349,7 +356,8 @@ export class OfflineStore extends EventTarget implements NoteStore {
         this.failed(e);
       }
     }
-    if (!this.queuedFor(id).some((op) => op.kind === 'create' || op.kind === 'write')) this.enqueue({ kind: 'write', id, base: known?.modified });
+    if (!this.queuedFor(id).some((op) => op.kind === 'create' || op.kind === 'write'))
+      this.enqueue({ kind: 'write', id, base: known?.modified });
     this.notes.set(id, { id, name: known?.name ?? `${id}.md`, folder: known?.folder ?? '', modified: this.now().toISOString() });
     await this.save();
     this.pendingStatus();

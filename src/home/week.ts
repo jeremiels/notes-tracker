@@ -27,7 +27,13 @@ const fmt = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 
  * The week (Monday to Sunday) holding `day`, with the tasks of both spaces
  * the sport entries and the cultural events (on each of their days) of each day, timed items first.
  */
-export function weekAgenda(day: string, tasks: Task[], trackers: Tracker[], spaceOf: (noteId: string) => Space, events: CulturalEvent[] = []): WeekDay[] {
+export function weekAgenda(
+  day: string,
+  tasks: Task[],
+  trackers: Tracker[],
+  spaceOf: (noteId: string) => Space,
+  events: CulturalEvent[] = [],
+): WeekDay[] {
   const start = weekStart(day);
   const days: WeekDay[] = Array.from({ length: 7 }, (_, i) => ({ date: addDays(start, i), items: [] }));
   const byDate = new Map(days.map((d) => [d.date, d.items]));
@@ -38,8 +44,11 @@ export function weekAgenda(day: string, tasks: Task[], trackers: Tracker[], spac
   for (const tr of trackers) {
     for (const e of tr.entries) {
       byDate.get(e.date)?.push({
-        key: `${tr.noteId}:${e.date}:${e.value}`, text: `${title(tr.noteName)} · ${fmt(e.value)} ${tr.unit}`,
-        space: 'perso', done: true, noteId: tr.noteId,
+        key: `${tr.noteId}:${e.date}:${e.value}`,
+        text: `${title(tr.noteName)} · ${fmt(e.value)} ${tr.unit}`,
+        space: 'perso',
+        done: true,
+        noteId: tr.noteId,
       });
     }
   }

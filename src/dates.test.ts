@@ -14,13 +14,17 @@ describe('French dates in files', () => {
   });
 
   it('rewrites the dates of data notes, not links', () => {
-    expect(frListDates('veille::\n\n- 2026-12-18 https://a.fr/2026-12-18 @lu 2026-12-19\n- 2026-12-17 12 Suunto'))
-      .toBe('veille::\n\n- 18-12-2026 https://a.fr/2026-12-18 @lu 19-12-2026\n- 17-12-2026 12 Suunto');
+    expect(frListDates('veille::\n\n- 2026-12-18 https://a.fr/2026-12-18 @lu 2026-12-19\n- 2026-12-17 12 Suunto')).toBe(
+      'veille::\n\n- 18-12-2026 https://a.fr/2026-12-18 @lu 19-12-2026\n- 17-12-2026 12 Suunto',
+    );
   });
 
   it('still reads data notes written with ISO dates', () => {
     expect(parseInbox('inbox::\n\n- 2026-12-19 19:02 Idée')[0]).toEqual({ added: '2026-12-19 19:02', text: 'Idée' });
-    expect(parseVeille('veille::\n\n- 2026-12-18 https://a.fr ✅ 2026-12-19')[0]).toMatchObject({ added: '2026-12-18', read: '2026-12-19' });
+    expect(parseVeille('veille::\n\n- 2026-12-18 https://a.fr ✅ 2026-12-19')[0]).toMatchObject({
+      added: '2026-12-18',
+      read: '2026-12-19',
+    });
     expect(parseTracker('t', 'T.md', 'suivi:: km\n\n- 2026-12-18 32 sortie')!.entries[0]).toMatchObject({ date: '2026-12-18', value: 32 });
   });
 });

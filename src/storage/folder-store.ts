@@ -108,7 +108,12 @@ export class FolderStore implements NoteStore {
         if (h.kind === 'directory') await walk(h as Dir, `${prefix}${h.name}/`);
         else if (h.name.toLowerCase().endsWith('.md')) {
           const f = await (h as FileSystemFileHandle).getFile();
-          out.push({ id: `${prefix}${h.name}`, name: h.name, modified: new Date(f.lastModified).toISOString(), folder: prefix.slice(0, -1) });
+          out.push({
+            id: `${prefix}${h.name}`,
+            name: h.name,
+            modified: new Date(f.lastModified).toISOString(),
+            folder: prefix.slice(0, -1),
+          });
         }
       }
     };
@@ -185,7 +190,10 @@ export class FolderStore implements NoteStore {
     const to = joinPath(parentPath(path), cleanName(name));
     if (to === path) return;
     const parent = await this.folderHandle(parentPath(path));
-    const taken = await parent.getDirectoryHandle(cleanName(name)).then(() => true, () => false);
+    const taken = await parent.getDirectoryHandle(cleanName(name)).then(
+      () => true,
+      () => false,
+    );
     if (taken) throw new Error('Un dossier porte déjà ce nom');
     const copy = async (from: Dir, into: FileSystemDirectoryHandle) => {
       for await (const h of from.values()) {

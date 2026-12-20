@@ -44,7 +44,10 @@ export class Reminders {
     for (const t of tasks) {
       const at = reminderTime(t, leadMinutes);
       if (at === undefined || at <= now || at - now > HORIZON) continue;
-      this.timers.set(t.key, window.setTimeout(() => void this.ring(t), at - now));
+      this.timers.set(
+        t.key,
+        window.setTimeout(() => void this.ring(t), at - now),
+      );
     }
   }
 
@@ -60,6 +63,7 @@ export class Reminders {
     // Android only shows notifications through the service worker.
     const reg = await navigator.serviceWorker.getRegistration();
     if (reg) await reg.showNotification(t.text, options);
+    // oxlint-disable-next-line no-new -- the notification shows itself
     else new Notification(t.text, options);
   }
 }

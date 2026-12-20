@@ -16,7 +16,9 @@ export async function fetchPreview(url: string, fetcher: typeof fetch = fetch): 
   const local = localPreview(url);
   if (youtubeId(url)) {
     // YouTube pages are heavy and often a consent wall; its oEmbed endpoint gives the title.
-    const r = await fetcher(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(TIMEOUT) });
+    const r = await fetcher(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`, {
+      signal: AbortSignal.timeout(TIMEOUT),
+    });
     const j = r.ok ? ((await r.json()) as { title?: string; author_name?: string }) : {};
     return clean({ ...local, title: j.title, description: j.author_name ? `YouTube · ${j.author_name}` : undefined });
   }

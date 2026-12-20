@@ -43,7 +43,9 @@ describe('appendEntry', () => {
   });
   it('appends after the last line of the section, in the same list', () => {
     const md = '# Jour\n\n## Notes\n\n- Une idée, un moment\n\n## Bilan\n\nBien.\n';
-    expect(appendEntry(md, '- [ ] Appeler @20-12-2026')).toBe('# Jour\n\n## Notes\n\n- Une idée, un moment\n- [ ] Appeler @20-12-2026\n\n## Bilan\n\nBien.\n');
+    expect(appendEntry(md, '- [ ] Appeler @20-12-2026')).toBe(
+      '# Jour\n\n## Notes\n\n- Une idée, un moment\n- [ ] Appeler @20-12-2026\n\n## Bilan\n\nBien.\n',
+    );
   });
   it('replaces an empty bullet and leaves a blank line after a paragraph', () => {
     expect(appendEntry('## Journal\n\n- \n', '- Idée')).toBe('## Journal\n\n- Idée\n');
@@ -53,8 +55,9 @@ describe('appendEntry', () => {
     expect(appendEntry('## Journal\n\n### Matin\n\n- a\n\n## Bilan\n', '- b')).toBe('## Journal\n\n### Matin\n\n- a\n- b\n\n## Bilan\n');
   });
   it('adds a Journal section when there is none', () => {
-    expect(appendEntry('---\nmodele: journal\n---\n## Priorités\n\n- [ ] a\n\n## Bilan\n', '- b'))
-      .toBe('---\nmodele: journal\n---\n## Priorités\n\n- [ ] a\n\n## Journal\n\n- b\n\n## Bilan\n');
+    expect(appendEntry('---\nmodele: journal\n---\n## Priorités\n\n- [ ] a\n\n## Bilan\n', '- b')).toBe(
+      '---\nmodele: journal\n---\n## Priorités\n\n- [ ] a\n\n## Journal\n\n- b\n\n## Bilan\n',
+    );
     expect(appendEntry('Texte', '- b')).toBe('Texte\n\n## Journal\n\n- b\n');
     expect(appendEntry('---\nmodele: journal\n---\n', '- b')).toBe('---\nmodele: journal\n---\n## Journal\n\n- b\n');
   });

@@ -49,8 +49,10 @@ export function monthName(ym: string, space: Space): string {
 
 /** Markdown of a new monthly log: its properties and the three empty sections. */
 export function monthBody(ym: string, space: Space): string {
-  return frontmatter([['modele', MONTH_TEMPLATE], ['mois', ym], ...(space === 'pro' ? [['espace', 'pro'] as [string, string]] : [])])
-    + ORDER.map((s) => `## ${HEADINGS[s]}\n\n`).join('');
+  return (
+    frontmatter([['modele', MONTH_TEMPLATE], ['mois', ym], ...(space === 'pro' ? [['espace', 'pro'] as [string, string]] : [])]) +
+    ORDER.map((s) => `## ${HEADINGS[s]}\n\n`).join('')
+  );
 }
 
 /** The month ("2026-12") of a monthly log, undefined for any other note. */
@@ -113,7 +115,9 @@ export function parseMonth(noteId: string, noteName: string, md: string): MonthL
 function ensureSection(lines: string[], section: Section): { start: number; end: number } {
   const found = sectionRange(lines, section);
   if (found) return found;
-  const after = ORDER.slice(ORDER.indexOf(section) + 1).map((s) => sectionRange(lines, s)).find(Boolean);
+  const after = ORDER.slice(ORDER.indexOf(section) + 1)
+    .map((s) => sectionRange(lines, s))
+    .find(Boolean);
   // Before the next known section's heading, else at the end.
   let at = after ? after.start - 1 : lines.length;
   if (!after) while (at > 0 && !lines[at - 1].trim()) at--;
@@ -174,7 +178,10 @@ export function setDayText(md: string, day: string, text: string): string {
 /** Takes the given lines off (a month's open tasks once carried over to the next one). */
 export function removeLines(md: string, lines: number[]): string {
   const drop = new Set(lines);
-  return md.split('\n').filter((_, i) => !drop.has(i)).join('\n');
+  return md
+    .split('\n')
+    .filter((_, i) => !drop.has(i))
+    .join('\n');
 }
 
 /** The raw text of the task lines, for carrying them over as they are written (tags and dates kept). */

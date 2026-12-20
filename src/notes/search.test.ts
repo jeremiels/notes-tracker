@@ -5,7 +5,9 @@ const doc = (id: string, title: string, md: string, tags: string[] = []): Search
 
 describe('searchText', () => {
   it('drops Markdown syntax and keeps front matter values', () => {
-    expect(searchText('---\nicon: 🏠\nlieu: Lyon\n---\n# Titre\n- [ ] **Appeler** [[Anna|Anna B]]\n[site](https://x.fr)')).toBe('Lyon\nTitre\nAppeler Anna B\nsite');
+    expect(searchText('---\nicon: 🏠\nlieu: Lyon\n---\n# Titre\n- [ ] **Appeler** [[Anna|Anna B]]\n[site](https://x.fr)')).toBe(
+      'Lyon\nTitre\nAppeler Anna B\nsite',
+    );
   });
 });
 

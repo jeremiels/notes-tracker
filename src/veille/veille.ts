@@ -75,7 +75,11 @@ export const hostname = (url: string) => {
 };
 
 const unescape = (s: string) => s.replace(/\\(.)/g, '$1');
-const escapeTitle = (s: string) => s.replace(/\s+/g, ' ').trim().replace(/([\\[\]])/g, '\\$1');
+const escapeTitle = (s: string) =>
+  s
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/([\\[\]])/g, '\\$1');
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 interface Located {
@@ -158,7 +162,12 @@ export function updateBookmark(markdown: string, url: string, change: (b: Bookma
 
 /** Adds what a preview found, keeping a title the user wrote. */
 export const withPreview = (markdown: string, url: string, p: Preview) =>
-  updateBookmark(markdown, url, (b) => ({ ...b, title: b.title ?? p.title, image: p.image ?? b.image, description: b.description ?? p.description }));
+  updateBookmark(markdown, url, (b) => ({
+    ...b,
+    title: b.title ?? p.title,
+    image: p.image ?? b.image,
+    description: b.description ?? p.description,
+  }));
 
 export const setRead = (markdown: string, url: string, day: string | undefined) =>
   updateBookmark(markdown, url, (b) => ({ ...b, read: day }));

@@ -27,7 +27,7 @@ describe('TaskIndex and spaces', () => {
   index.set(meta('Journal'), 'Matinée calme #vie\n');
   index.set(meta('Pas'), '---\nespace: pro\n---\nsuivi:: pas\n- 2026-12-18 9000\n');
 
-  it('reads each note\'s space; trackers stay perso', () => {
+  it("reads each note's space; trackers stay perso", () => {
     expect(index.space('Réunion')).toBe('pro');
     expect(index.space('Journal')).toBe('perso');
     expect(index.space('Pas')).toBe('perso');
@@ -70,7 +70,7 @@ describe('TaskIndex and daily notes', () => {
   index.set(meta('Ancien journal'), '---\nmodele: journal\ndate: 2026-12-19\n---\n');
   index.set(meta('Réunion'), '---\nmodele: meeting\ndate: 2026-12-18\n---\n');
 
-  it('finds each space\'s daily notes by their date property', () => {
+  it("finds each space's daily notes by their date property", () => {
     expect(Object.fromEntries(index.dailyNotes('perso'))).toEqual({ '2026-12-19': 'Ancien journal', '2026-12-20': '20-12-2026' });
     expect(Object.fromEntries(index.dailyNotes('pro'))).toEqual({ '2026-12-20': '20-12-2026 pro' });
   });
@@ -78,10 +78,13 @@ describe('TaskIndex and daily notes', () => {
 
 describe('TaskIndex and monthly logs', () => {
   const index = new TaskIndex();
-  index.set(meta('Décembre 2026'), '---\nmodele: mois\nmois: 2026-12\n---\n## Objectifs\n\n- [ ] Lire deux livres\n\n## Tâches\n\n- [ ] Passeport\n\n## Calendrier\n\n- 05-12-2026 Dîner\n');
+  index.set(
+    meta('Décembre 2026'),
+    '---\nmodele: mois\nmois: 2026-12\n---\n## Objectifs\n\n- [ ] Lire deux livres\n\n## Tâches\n\n- [ ] Passeport\n\n## Calendrier\n\n- 05-12-2026 Dîner\n',
+  );
   index.set(meta('Décembre 2026 pro'), '---\nmodele: mois\nmois: 2026-12\nespace: pro\n---\n## Tâches\n\n- [ ] Budget\n');
 
-  it('finds each space\'s monthly log by its month', () => {
+  it("finds each space's monthly log by its month", () => {
     expect([...index.monthlyNotes('perso')]).toEqual([['2026-12', 'Décembre 2026']]);
     expect([...index.monthlyNotes('pro')]).toEqual([['2026-12', 'Décembre 2026 pro']]);
     expect(index.monthLog('Décembre 2026')?.days.get('2026-12-05')).toBe('Dîner');

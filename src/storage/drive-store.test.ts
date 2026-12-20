@@ -2,7 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DriveStore } from './drive-store';
 
 const FOLDER = 'application/vnd.google-apps.folder';
-interface F { id: string; name: string; mimeType: string; parents: string[]; modifiedTime: string; trashed?: boolean }
+interface F {
+  id: string;
+  name: string;
+  mimeType: string;
+  parents: string[];
+  modifiedTime: string;
+  trashed?: boolean;
+}
 
 /** A tiny in-memory Drive answering the queries the store sends. */
 function fakeDrive(files: F[]) {
@@ -14,7 +21,8 @@ function fakeDrive(files: F[]) {
     const q = u.searchParams.get('q');
     if (q) {
       const live = files.filter((f) => !f.trashed);
-      if (q.includes("'root' in parents")) return ok({ files: live.filter((f) => f.parents.includes('root') && q.includes(`name='${f.name}'`)) });
+      if (q.includes("'root' in parents"))
+        return ok({ files: live.filter((f) => f.parents.includes('root') && q.includes(`name='${f.name}'`)) });
       const parents = [...q.matchAll(/'([^']+)' in parents/g)].map((m) => m[1]);
       return ok({ files: live.filter((f) => f.parents.some((p) => parents.includes(p))) });
     }
@@ -36,7 +44,13 @@ function fakeDrive(files: F[]) {
   return calls;
 }
 
-const file = (id: string, name: string, parent: string, mimeType = 'text/markdown'): F => ({ id, name, mimeType, parents: [parent], modifiedTime: '2026-12-19T10:00:00Z' });
+const file = (id: string, name: string, parent: string, mimeType = 'text/markdown'): F => ({
+  id,
+  name,
+  mimeType,
+  parents: [parent],
+  modifiedTime: '2026-12-19T10:00:00Z',
+});
 
 afterEach(() => vi.unstubAllGlobals());
 

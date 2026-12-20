@@ -72,12 +72,14 @@ export function appendEntry(markdown: string, line: string): string {
     while (before.length > start && !before[before.length - 1].trim()) before.pop();
     const after = lines.slice(at);
     const section = [...(before.length > start ? [''] : []), '## Journal', '', line];
-    return [...before, ...section, ...(after.length ? ['', ...after] : ['']) ].join('\n');
+    return [...before, ...section, ...(after.length ? ['', ...after] : [''])].join('\n');
   }
   let end = headings.findIndex((m, i) => i > h && m !== null && m[1].length <= 2);
   if (end < 0) end = lines.length;
   const body = lines.slice(h + 1, end);
-  const trim = () => { while (body.length && !body[body.length - 1].trim()) body.pop(); };
+  const trim = () => {
+    while (body.length && !body[body.length - 1].trim()) body.pop();
+  };
   trim();
   if (body.length && EMPTY_BULLET.test(body[body.length - 1])) body.pop();
   trim();

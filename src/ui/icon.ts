@@ -8,12 +8,13 @@ import {
   Bookmark, BookmarkCheck, ExternalLink, Play, RotateCw, Undo2, Briefcase, ChevronLeft,
   Folder, FolderOpen, FolderPlus, FolderInput, Pencil, Download, ArchiveRestore,
   Zap, CalendarOff, FilePlus, ListTodo, SkipForward, CalendarClock, CalendarCheck,
-  Star, Heart, Lightbulb, Flag, Music, Camera, Plane, Globe, Leaf, Coffee, Dumbbell, Bike, Mountain, Utensils, ShoppingCart, Wallet, ChartLine, Brain, Wrench, Laptop, Smartphone, Gamepad2, Gift, GraduationCap, Trophy, Sparkles, Info, TriangleAlert, Ban, CircleCheck, CircleHelp, SquareCheck, Quote, Palette, PawPrint,
+  Star, Heart, Lightbulb, Flag, Music, Camera, Plane, Globe, Leaf, Coffee, Dumbbell, Bike, Mountain, Utensils, ShoppingCart, Wallet, ChartLine, Brain, Wrench, Laptop, Smartphone, Gamepad2, Gift, GraduationCap, Trophy, Sparkles, Info, TriangleAlert, Ban, CircleCheck, CircleHelp, SquareCheck, Quote, Palette, PawPrint, Milestone,
   type IconNode,
 } from 'lucide';
 
 /** Lucide icons used by the app. Imported one by one so the bundle only holds these. */
 const ICONS = {
+  milestone: Milestone,
   activity: Activity,
   calendar: CalendarDays,
   check: Check,

@@ -129,6 +129,34 @@ habitude:: 5 par semaine
 
 L'objectif s'écrit `5 par semaine`, `12 par mois`, `tous les jours`, ou rien.
 
+## Programmes
+
+La page **Programmes** (dans les deux espaces) suit un plan sur plusieurs semaines, découpé en phases : préparer un talk, un semi-marathon, une certification.
+
+- **Nouveau programme** : un nom, le premier jour, un objectif, et si tu veux un plan déjà écrit (collé, ou importé depuis un fichier `.md`). Sans plan, le programme démarre avec quatre semaines vides. La note est rangée dans le dossier `Programmes`.
+- Chaque programme montre ses semaines en bande, regroupées par phase et remplies au fil des cases cochées. Un clic sur une semaine affiche ses étapes ; par défaut, c'est la semaine en cours.
+- Sur l'accueil, la carte **Cette semaine** montre les étapes de la semaine en cours de chaque programme (la semaine 1 avant le départ), à cocher d'un clic. Seulement des comptes, aucun jugement sur le rythme.
+- Le programme reste une note ordinaire, visible parmi les notes : tout le reste du texte (routine, ressources, checklists) y a sa place.
+
+```md
+---
+modele: programme
+debut: 2026-12-22
+fin: 2027-03-12
+objectif: Donner un talk de 35 minutes au DevFest Nantes
+---
+## Phase 1 · Fondations
+
+Installer la routine, mesurer ton point de départ.
+
+### Semaine 1 (allégée)
+
+- [ ] Regarder « How to Speak »
+- [x] Vidéo point zéro
+```
+
+Les semaines sont les titres (ou lignes en gras) qui commencent par `Semaine 3` ou `S3`, leurs dates viennent de `debut` : la semaine 1 commence ce jour-là, la semaine 2 sept jours plus tard. Les phases sont les titres qui commencent par `Phase`. Les cases d'un programme sont des étapes, pas des tâches : elles restent hors des vues Tâches, sauf si elles portent une date (`@15-01-2027`).
+
 ## Suivi sport
 
 Un suivi est une note normale qui contient une ligne `suivi::` (l'unité), un objectif par jour optionnel et des entrées datées :

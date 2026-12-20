@@ -59,7 +59,7 @@ export class Reminders {
   private async ring(t: Task) {
     this.timers.delete(t.key);
     const body = [t.time ? `À ${t.time}` : '', title(t.noteName)].filter(Boolean).join(' · ');
-    const options: NotificationOptions = { body, tag: t.key, icon: '/icon.svg', badge: '/icon.svg', data: { noteId: t.noteId } };
+    const options: NotificationOptions = { body, tag: t.key, icon: '/icon-192.png', badge: '/badge-96.png', data: { noteId: t.noteId } };
     // Android only shows notifications through the service worker.
     const reg = await navigator.serviceWorker.getRegistration();
     if (reg) await reg.showNotification(t.text, options);

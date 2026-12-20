@@ -39,27 +39,38 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'POST' || url.pathname !== '/share-target') return;
   event.respondWith(
     (async () => {
-      const form = await event.request.formData();
-      const files = form.getAll('file').filter((f) => f instanceof File && f.size > 0);
-      if (files.length) {
-        await save('files', files);
-        return Response.redirect('/?shared=1', 303);
+      // Whatever fails (a form the browser can't read, IndexedDB full), the app opens and says so,
+      // rather than the browser's error page.
+      try {
+        return await receive(event.request);
+      } catch {
+        return Response.redirect('/?shared=error', 303);
       }
-      const link = sharedLink(form);
-      if (link) {
-        await save('links', [link]);
-        return Response.redirect('/?shared=link', 303);
-      }
-      // Text without a link (a note app, a message, a selection): an idea for the Inbox.
-      const text = [form.get('title'), form.get('text')]
-        .map((v) => String(v || '').trim())
-        .filter(Boolean)
-        .join('\n');
-      if (text) await save('texts', [text]);
-      return Response.redirect('/?shared=text', 303);
     })(),
   );
 });
+
+/** Keeps what was shared for the app to pick up, and sends the app to it. */
+async function receive(request) {
+  const form = await request.formData();
+  const files = form.getAll('file').filter((f) => f instanceof File && f.size > 0);
+  if (files.length) {
+    await save('files', files);
+    return Response.redirect('/?shared=1', 303);
+  }
+  const link = sharedLink(form);
+  if (link) {
+    await save('links', [link]);
+    return Response.redirect('/?shared=link', 303);
+  }
+  // Text without a link (a note app, a message, a selection): an idea for the Inbox.
+  const text = [form.get('title'), form.get('text')]
+    .map((v) => String(v || '').trim())
+    .filter(Boolean)
+    .join('\n');
+  if (text) await save('texts', [text]);
+  return Response.redirect('/?shared=text', 303);
+}
 
 // A click on a task reminder (see src/tasks/reminders.ts): focus the app and open the note,
 // or start the app on it if it is closed.
@@ -70,7 +81,8 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      const app = windows[0];
+      // The window in use, if there are several (a tab and the installed app).
+      const app = windows.find((w) => w.focused) ?? windows.find((w) => w.visibilityState === 'visible') ?? windows[0];
       if (app) {
         await app.focus();
         // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Client.postMessage has no targetOrigin

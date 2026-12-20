@@ -98,6 +98,7 @@ const SYNC_DELAY = 5000;
 const REFRESH_EVERY = 30_000;
 const TOAST_DELAY = 8000;
 const NOTICE_DELAY = 4000;
+const ACTION_NOTICE_DELAY = 10_000;
 
 /** "20-12-2026 à 14h05" */
 const lastBackupLabel = (iso: string) => {
@@ -788,6 +789,9 @@ export class AppShell extends LitElement {
   private syncUrl(replace?: boolean) {
     if (!this.routed || this.applying || this.blocker) return;
     const { path, key } = this.route;
+    // The tab, the history menu and screen readers say which page this is.
+    const page = this.current ? title(this.current.name) : this.view === 'home' || this.view === 'note' ? '' : VIEW_LABELS[this.view];
+    document.title = page ? `${page} · Notes` : 'Notes';
     const push = replace === undefined ? key !== this.routeKey : !replace;
     this.routeKey = key;
     this.router.go(path, !push);
@@ -798,6 +802,7 @@ export class AppShell extends LitElement {
     const shared = new URLSearchParams(location.search).get('shared');
     if (!shared) return;
     this.router.go(location.pathname, true);
+    if (shared === 'error') return void (this.error = 'Le partage n’a pas pu être reçu. Réessaie depuis l’autre app.');
     if (shared === 'text') {
       const texts = (await this.run(takeSharedTexts)) ?? [];
       await this.showView('capture');
@@ -2262,7 +2267,9 @@ export class AppShell extends LitElement {
 
   private renderTabbar() {
     const tab = (label: string, name: IconName, active: boolean, run: () => void) =>
-      html`<button class=${active ? 'active' : ''} @click=${run} aria-label=${label}>${icon(name)}<span>${label}</span></button>`;
+      html`<button class=${active ? 'active' : ''} aria-current=${active ? 'page' : nothing} @click=${run} aria-label=${label}>
+        ${icon(name)}<span>${label}</span>
+      </button>`;
     const onView = (v: View) => !this.menu && !this.current && this.view === v;
     return html`<nav class="tabbar" aria-label="Navigation">
       ${tab('Accueil', 'home', onView('home'), () => void this.showView('home'))}
@@ -2291,7 +2298,8 @@ export class AppShell extends LitElement {
     }
     if (changed.has('notice') && this.notice) {
       clearTimeout(this.noticeTimer);
-      this.noticeTimer = window.setTimeout(() => (this.notice = undefined), NOTICE_DELAY);
+      // A notice with an action (« Annuler », « Recharger ») stays long enough to be used.
+      this.noticeTimer = window.setTimeout(() => (this.notice = undefined), this.notice.action ? ACTION_NOTICE_DELAY : NOTICE_DELAY);
     }
   }
 
@@ -2610,7 +2618,11 @@ export class AppShell extends LitElement {
 
   private renderSidebar() {
     const navItem = (v: View, name: IconName) =>
-      html` <button class="item ${this.view === v && !this.current ? 'active' : ''}" @click=${() => this.showView(v)}>
+      html` <button
+        class="item ${this.view === v && !this.current ? 'active' : ''}"
+        aria-current=${this.view === v && !this.current ? 'page' : nothing}
+        @click=${() => this.showView(v)}
+      >
         ${icon(name)}<span class="label">${VIEW_LABELS[v]}</span>
         ${this.count(v) ? html`<span class="count">${this.count(v)}</span>` : nothing}
       </button>`;
@@ -2643,11 +2655,20 @@ export class AppShell extends LitElement {
         </button>
         <nav>
           ${navItem('home', 'home')} ${navItem('capture', 'inbox')}
-          <button class="item ${isTaskTab(this.view) && !this.current ? 'active' : ''}" @click=${() => this.showTasks()}>
+          <button
+            class="item ${isTaskTab(this.view) && !this.current ? 'active' : ''}"
+            aria-current=${isTaskTab(this.view) && !this.current ? 'page' : nothing}
+            @click=${() => this.showTasks()}
+          >
             ${icon('list-todo')}<span class="label">Tâches</span>
             ${this.count('today') ? html`<span class="count hot">${this.count('today')}</span>` : nothing}
           </button>
-          <button class="item ${this.journalTab ? 'active' : ''}" @click=${() => this.showJournal()} title=${`Note du jour (${DAILY_KEY})`}>
+          <button
+            class="item ${this.journalTab ? 'active' : ''}"
+            aria-current=${this.journalTab ? 'page' : nothing}
+            @click=${() => this.showJournal()}
+            title=${`Note du jour (${DAILY_KEY})`}
+          >
             ${icon('notebook')}<span class="label">Journal</span>
           </button>
         </nav>
@@ -2736,7 +2757,11 @@ export class AppShell extends LitElement {
                 </button>`
               : nothing
           }
-          <button class="item ${this.view === 'settings' && !this.current ? 'active' : ''}" @click=${() => this.showView('settings')}>
+          <button
+            class="item ${this.view === 'settings' && !this.current ? 'active' : ''}"
+            aria-current=${this.view === 'settings' && !this.current ? 'page' : nothing}
+            @click=${() => this.showView('settings')}
+          >
             ${icon('settings')}<span class="label">Réglages</span>
           </button>
           <small class="store">${this.blocker ? 'Stockage non ouvert' : this.store.label}</small>
@@ -3076,40 +3101,43 @@ export class AppShell extends LitElement {
         ${this.renderTopbar()}
         <div class="scroll">${this.renderMain()}</div>
       </main>
-      ${
-        this.error
-          ? html`<div class="toast" role="alert">
-              ${icon('alert')}<span>${this.error}</span>
-              <button class="icon-btn small" @click=${() => (this.error = '')} aria-label="Fermer">${icon('x')}</button>
-            </div>`
-          : this.notice
-            ? html`<div class="toast notice" role="status">
-                ${icon('check')}<span>${this.notice.text}</span>
-                ${
-                  this.notice.action
-                    ? html`<button
-                        class="link"
-                        @click=${() => {
-                          this.notice?.run?.();
-                          this.notice = undefined;
-                        }}
-                      >
-                        ${this.notice.action}
-                      </button>`
-                    : nothing
-                }
-                <button class="icon-btn small" @click=${() => (this.notice = undefined)} aria-label="Fermer">${icon('x')}</button>
+      <!-- Kept in the page even when empty: screen readers only announce changes inside a live region they already know. -->
+      <div class="live" aria-live="polite">
+        ${
+          this.error
+            ? html`<div class="toast" role="alert">
+                ${icon('alert')}<span>${this.error}</span>
+                <button class="icon-btn small" @click=${() => (this.error = '')} aria-label="Fermer">${icon('x')}</button>
               </div>`
-            : this.backupDue && !this.blocker
-              ? html`<div class="toast notice backup-due" role="status">
-                  ${icon('download')}<span>${reminderText(settings.lastBackup)}</span>
-                  <button class="link" ?disabled=${!!this.backupBusy} @click=${this.backupNow}>
-                    ${this.backupBusy ? 'Sauvegarde…' : 'Sauvegarder'}
-                  </button>
-                  <button class="link muted" @click=${this.backupLater}>Plus tard</button>
+            : this.notice
+              ? html`<div class="toast notice">
+                  ${icon('check')}<span>${this.notice.text}</span>
+                  ${
+                    this.notice.action
+                      ? html`<button
+                          class="link"
+                          @click=${() => {
+                            this.notice?.run?.();
+                            this.notice = undefined;
+                          }}
+                        >
+                          ${this.notice.action}
+                        </button>`
+                      : nothing
+                  }
+                  <button class="icon-btn small" @click=${() => (this.notice = undefined)} aria-label="Fermer">${icon('x')}</button>
                 </div>`
-              : nothing
-      }
+              : this.backupDue && !this.blocker
+                ? html`<div class="toast notice backup-due">
+                    ${icon('download')}<span>${reminderText(settings.lastBackup)}</span>
+                    <button class="link" ?disabled=${!!this.backupBusy} @click=${this.backupNow}>
+                      ${this.backupBusy ? 'Sauvegarde…' : 'Sauvegarder'}
+                    </button>
+                    <button class="link muted" @click=${this.backupLater}>Plus tard</button>
+                  </div>`
+                : nothing
+        }
+      </div>
       ${this.current || this.blocker ? nothing : html`<button class="fab" @click=${() => this.openCapture()} aria-label="Capture rapide">${icon('zap')}</button>`}
       ${this.renderTabbar()}
       <command-palette .commands=${this.commands} .search=${this.searchCommands}></command-palette>
@@ -3710,6 +3738,13 @@ export class AppShell extends LitElement {
       .queue.syncing .icon {
         animation: spin 1s linear infinite;
       }
+      /* Reduced motion: the color says it is saving, the icon stays still. */
+      @media (prefers-reduced-motion: reduce) {
+        .status.saving .icon,
+        .queue.syncing .icon {
+          animation: none;
+        }
+      }
       @keyframes spin {
         to {
           transform: rotate(360deg);
@@ -4219,6 +4254,10 @@ export class AppShell extends LitElement {
       }
 
       /* Toast */
+      /* The live region holds no box of its own (the toasts are fixed), so it takes no grid cell. */
+      .live {
+        position: fixed;
+      }
       .toast {
         position: fixed;
         right: 16px;

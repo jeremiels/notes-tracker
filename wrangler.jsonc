@@ -12,6 +12,9 @@
     "not_found_handling": "single-page-application",
   },
   "observability": { "enabled": true },
+  // /api/preview: 30 previews a minute per visitor IP (see worker/index.ts). Period: 10 or 60 s only.
+  // namespace_id is any number unique in the Cloudflare account.
+  "ratelimits": [{ "name": "PREVIEW_LIMITER", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }],
   // Needed by `npx wrangler preview`, which Workers Builds runs for pull requests.
   "previews": {},
 }

@@ -121,7 +121,7 @@ export const TEMPLATES: Template[] = [
     hue: AMBER,
     hint: 'La note du jour',
     fields: [date('date', 'Date'), { key: 'humeur', label: 'Humeur', type: 'select', icon: 'smile', options: MOOD }],
-    name: (d) => isoDay(d),
+    name: (d) => frDay(isoDay(d)),
     body(d) {
       return note(this, [['date', isoDay(d)], ['humeur', '']], [
         '## Priorités du jour', '', `- [ ] Priorité 1 @${frDay(isoDay(d))}`, '',

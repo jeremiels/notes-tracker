@@ -35,8 +35,8 @@ describe('templates', () => {
     expect(getProps(templateById('weekly')!.body(day)).get('debut')).toBe('2026-12-14');
   });
 
-  it('journal is named after the day', () => {
-    expect(templateById('journal')!.name(day)).toBe('2026-12-19');
+  it('journal is named after the day, in French', () => {
+    expect(templateById('journal')!.name(day)).toBe('19-12-2026');
   });
 
   it('weekly review targets the Sunday', () => {

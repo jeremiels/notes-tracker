@@ -47,6 +47,7 @@ function weekNumber(day: string): number {
  *  - `open-note` noteId
  *  - `toggle` { task, done }
  *  - `new-note`
+ *  - `open-daily` ISO day (the daily note of that day, made on first open)
  *  - `show-view` view name ('today', 'sport', 'veille')
  *  - `set-goals` Goals
  *  - `add-link` { url } (reading list)
@@ -69,6 +70,8 @@ export class HomeView extends LitElement {
     spaceOf: { attribute: false },
     weekShift: { state: true },
     events: { attribute: false },
+    dailyNotes: { attribute: false },
+    dailyKey: { attribute: false },
     bookmarks: { attribute: false },
     loadingLinks: { attribute: false },
   };
@@ -80,6 +83,10 @@ export class HomeView extends LitElement {
   declare weekShift: number;
   /** Cultural events, shown on their days in the week calendar. */
   declare events: CulturalEvent[];
+  /** The active space's daily notes by ISO day, marked in the week calendar. */
+  declare dailyNotes: Map<string, string>;
+  /** Keyboard shortcut of the daily note, shown in its button's tooltip. */
+  declare dailyKey: string;
   /** The reading list of the active space, newest first. */
   declare bookmarks: Bookmark[];
   /** Links whose preview is being fetched. */
@@ -113,6 +120,8 @@ export class HomeView extends LitElement {
     this.spaceOf = () => 'perso';
     this.weekShift = 0;
     this.events = [];
+    this.dailyNotes = new Map();
+    this.dailyKey = '';
     this.bookmarks = [];
     this.loadingLinks = new Set();
     this.editGoal = false;
@@ -154,6 +163,7 @@ export class HomeView extends LitElement {
         </div>
         <div class="head-actions">
           ${this.space === 'perso' ? html`<button class="btn" @click=${() => this.emit('show-view', 'sport')}>${icon('upload')}Importer une activité</button>` : nothing}
+          <button class="btn" @click=${() => this.emit('open-daily', today)} title=${this.dailyKey ? `Note du jour (${this.dailyKey})` : 'Note du jour'}>${icon('notebook')}Note du jour</button>
           <button class="btn primary" @click=${() => this.emit('new-note')}>${icon('compose')}Nouvelle note</button>
         </div>
       </header>`;
@@ -371,8 +381,12 @@ export class HomeView extends LitElement {
           ${days.map((d) => {
             const date = new Date(`${d.date}T12:00:00`);
             const name = `${cap(date.toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', ''))} ${date.getDate()}`;
+            const daily = this.dailyNotes.has(d.date);
+            const long = date.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
             return html`<div class="day ${d.date === today ? 'today' : ''} ${d.date < today ? 'past' : ''}">
-              <p class="d-name">${name}${d.date === today ? html` <span>· auj.</span>` : nothing}</p>
+              <button class="d-name ${daily ? 'has-daily' : ''}" @click=${() => this.emit('open-daily', d.date)}
+                title=${daily ? `Ouvrir la note du ${long}` : `Écrire la note du ${long}`}>
+                <span class="d-label">${name}${d.date === today ? html` <span>· auj.</span>` : nothing}</span>${icon('notebook')}</button>
               <ul>${d.items.slice(0, MAX).map(item)}</ul>
               ${d.items.length > MAX ? html`<p class="d-more">+ ${d.items.length - MAX}</p>` : nothing}
             </div>`;
@@ -493,9 +507,14 @@ export class HomeView extends LitElement {
     .days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
     .day { min-width: 0; padding: 6px; margin: -6px 0; border-radius: var(--radius); }
     .day.today { background: var(--accent-softer); }
-    .d-name { margin: 0 0 .35rem; font-size: .75rem; color: var(--muted); }
+    /* Day name: opens the day's note; its notebook shows when the note exists, on hover otherwise. */
+    .d-name { display: flex; align-items: center; gap: .3rem; width: calc(100% + .5rem); margin: -.2rem -.25rem .15rem; padding: .2rem .25rem; border: 0; border-radius: var(--radius); background: none; font: inherit; font-size: .75rem; color: var(--muted); text-align: left; cursor: pointer; }
+    .d-name:hover { background: var(--hover); color: var(--text); }
     .day.today .d-name { color: var(--accent); font-weight: 650; }
-    .d-name span { font-weight: 500; }
+    .d-label span { font-weight: 500; }
+    .d-name .icon { width: 13px; height: 13px; margin-left: auto; flex: none; opacity: 0; }
+    .d-name:hover .icon, .d-name:focus-visible .icon { opacity: .55; }
+    .d-name.has-daily .icon { opacity: 1; color: var(--accent); }
     .day ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
     .ev { display: flex; gap: .35rem; width: 100%; padding: .3rem .45rem; border: 1px solid transparent; border-radius: var(--radius); background: color-mix(in srgb, var(--c) 13%, transparent); color: color-mix(in srgb, var(--c) 82%, var(--text)); font: inherit; font-size: .76rem; line-height: 1.3; text-align: left; cursor: pointer; }
     .ev:hover { background: color-mix(in srgb, var(--c) 20%, transparent); }

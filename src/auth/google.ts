@@ -81,7 +81,7 @@ export class GoogleAuth {
 
   /** Sets the scopes for the enabled features. A change needs a new consent. */
   setScopes(scopes: string[]) {
-    const next = [...scopes].sort().join(' ');
+    const next = scopes.toSorted().join(' ');
     if (next === this.scopes) return;
     this.scopes = next;
     this.client = undefined;

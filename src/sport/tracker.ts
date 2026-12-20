@@ -90,6 +90,6 @@ export function mergeDaily(markdown: string, entries: Entry[]): string {
     return !m || !replaced.has(`${toIsoDay(m[1])}\n${m[3].trim()}`);
   });
   let md = kept.join('\n');
-  for (const e of [...entries].sort((a, b) => a.date.localeCompare(b.date))) md = addEntry(md, e);
+  for (const e of entries.toSorted((a, b) => a.date.localeCompare(b.date))) md = addEntry(md, e);
   return md;
 }

@@ -54,14 +54,17 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
  * Fires `toggle` (detail: { task, done }), `open-note` (detail: noteId), and `review` (« Faire le point » on overdue tasks).
  */
 export class TaskList extends LitElement {
-  static properties = { tasks: { attribute: false }, view: {} };
+  static properties = { tasks: { attribute: false }, view: {}, bare: { type: Boolean } };
   declare tasks: Task[];
   declare view: TaskView;
+  /** Inside the « Tâches » page, which shows the title and the tabs itself. */
+  declare bare: boolean;
 
   constructor() {
     super();
     this.tasks = [];
     this.view = 'today';
+    this.bare = false;
   }
 
   private emit(name: string, detail: unknown) {
@@ -127,7 +130,7 @@ export class TaskList extends LitElement {
     const open = groups.reduce((n, [, ts]) => n + ts.filter((t) => !t.done).length, 0);
     let first = true;
     return html`
-      <h1 class="page-title">${VIEWS[this.view]}${open ? html`<span class="total">${open}</span>` : ''}</h1>
+      ${this.bare ? '' : html`<h1 class="page-title">${VIEWS[this.view]}${open ? html`<span class="total">${open}</span>` : ''}</h1>`}
       ${groups.length
         ? ''
         : html`<div class="empty">

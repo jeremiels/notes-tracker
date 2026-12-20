@@ -9,6 +9,9 @@ const REMINDERS = 'nt.reminders';
 const LEAD = 'nt.reminderLead';
 const PREVIEWS = 'nt.linkPreviews';
 const LAST_BACKUP = 'nt.lastBackup';
+const HIDDEN = 'nt.hiddenCollections';
+const TASK_TAB = 'nt.taskTab';
+const JOURNAL_TAB = 'nt.journalTab';
 
 export const settings = {
   get storage(): StorageMode {
@@ -52,5 +55,31 @@ export const settings = {
   },
   set lastBackup(v: string | undefined) {
     if (v) localStorage.setItem(LAST_BACKUP, v);
+  },
+  /** Collections (Habitudes, Sport…) left out of the sidebar on this device. They stay in Ctrl K. */
+  get hiddenCollections(): Set<string> {
+    try {
+      const v: unknown = JSON.parse(localStorage.getItem(HIDDEN) ?? '[]');
+      return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+    } catch {
+      return new Set();
+    }
+  },
+  set hiddenCollections(v: Set<string>) {
+    localStorage.setItem(HIDDEN, JSON.stringify([...v]));
+  },
+  /** The « Tâches » tab last shown, reopened from the sidebar. */
+  get taskTab(): string {
+    return localStorage.getItem(TASK_TAB) ?? 'today';
+  },
+  set taskTab(v: string) {
+    localStorage.setItem(TASK_TAB, v);
+  },
+  /** The « Journal » tab last shown: the daily note or the month. */
+  get journalTab(): 'day' | 'month' {
+    return localStorage.getItem(JOURNAL_TAB) === 'month' ? 'month' : 'day';
+  },
+  set journalTab(v: 'day' | 'month') {
+    localStorage.setItem(JOURNAL_TAB, v);
   },
 };

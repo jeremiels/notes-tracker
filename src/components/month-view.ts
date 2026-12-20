@@ -63,6 +63,12 @@ export class MonthView extends LitElement {
     this.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true }));
   }
 
+  /** Shows another month; the page's URL follows (`month-change`). */
+  private go(month: string) {
+    this.month = month;
+    this.emit('month-change', month);
+  }
+
   private setDay(day: string, input: HTMLInputElement, current: string) {
     const text = input.value.replace(/\s+/g, ' ').trim();
     if (text !== current) this.emit('set-day', { month: this.month, day, text });
@@ -136,9 +142,9 @@ export class MonthView extends LitElement {
       <div class="head">
         <h1 class="page-title">${cap(monthLabel(this.month))}</h1>
         <span class="nav">
-          ${this.month === thisMonth ? nothing : html`<button class="link" @click=${() => (this.month = thisMonth)}>Revenir à ce mois</button>`}
-          <button class="icon-btn" aria-label="Mois précédent" @click=${() => (this.month = shiftMonth(this.month, -1))}>${icon('chevron-left')}</button>
-          <button class="icon-btn" aria-label="Mois suivant" @click=${() => (this.month = shiftMonth(this.month, 1))}>${icon('chevron')}</button>
+          ${this.month === thisMonth ? nothing : html`<button class="link" @click=${() => this.go(thisMonth)}>Revenir à ce mois</button>`}
+          <button class="icon-btn" aria-label="Mois précédent" @click=${() => this.go(shiftMonth(this.month, -1))}>${icon('chevron-left')}</button>
+          <button class="icon-btn" aria-label="Mois suivant" @click=${() => this.go(shiftMonth(this.month, 1))}>${icon('chevron')}</button>
         </span>
       </div>
 

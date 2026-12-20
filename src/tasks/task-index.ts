@@ -11,6 +11,7 @@ import { title } from '../storage/types';
 import { isVeille, parseVeille, type Bookmark } from '../veille/veille';
 import { parseEvent, type CulturalEvent } from '../events/events';
 import { isInbox, parseInbox, type Idea } from '../inbox/inbox';
+import { parseHabit, type Habit } from '../habits/habits';
 import { journalDay } from '../journal/daily';
 
 /** A note that links to another one, with the lines the links sit on. */
@@ -22,7 +23,7 @@ export interface Backlink {
 
 /** Tasks, sport trackers, templates, wiki links, tags, searchable text and previews of every note, re-reading only notes whose modified date changed. */
 export class TaskIndex {
-  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; event?: CulturalEvent; veille?: Bookmark[]; inbox?: Idea[]; taskDoc?: boolean; journal?: string; template?: string; space: Space; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
+  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; event?: CulturalEvent; veille?: Bookmark[]; inbox?: Idea[]; habit?: Habit; taskDoc?: boolean; journal?: string; template?: string; space: Space; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
 
   get all(): Task[] {
     return [...this.byNote.values()].flatMap((n) => n.tasks);
@@ -35,6 +36,16 @@ export class TaskIndex {
   /** Cultural events: notes made from the « Événement » template. */
   get events(): CulturalEvent[] {
     return [...this.byNote.values()].flatMap((n) => (n.event ? [n.event] : []));
+  }
+
+  /** Habits of the space (`habitude::`), by name. */
+  habits(space: Space = 'perso'): Habit[] {
+    return [...this.byNote.values()].flatMap((n) => (n.habit && n.space === space ? [n.habit] : [])).sort((a, b) => a.noteName.localeCompare(b.noteName));
+  }
+
+  /** Whether the note is a habit: it lives on the Habitudes page, not among the notes. */
+  isHabit(noteId: string): boolean {
+    return !!this.byNote.get(noteId)?.habit;
   }
 
   /** Whether the note is a sport tracker (`suivi::`): it lives on the Sport page, not among the notes. */
@@ -92,15 +103,15 @@ export class TaskIndex {
     return !!this.byNote.get(noteId)?.veille;
   }
 
-  /** Sport trackers, the reading list and the Inbox are data, shown on their own pages, not among the notes. */
+  /** Sport trackers, habits, the reading list and the Inbox are data, shown on their own pages, not among the notes. */
   isData(noteId: string): boolean {
     const n = this.byNote.get(noteId);
-    return !!(n?.tracker || n?.veille || n?.inbox || n?.taskDoc);
+    return !!(n?.tracker || n?.veille || n?.inbox || n?.habit || n?.taskDoc);
   }
 
-  /** Every note but trackers, the reading list, the Inbox and the « Tâches » notes. */
+  /** Every note but trackers, habits, the reading list, the Inbox and the « Tâches » notes. */
   private get prose() {
-    return [...this.byNote].filter(([, n]) => !n.tracker && !n.veille && !n.inbox && !n.taskDoc);
+    return [...this.byNote].filter(([, n]) => !n.tracker && !n.veille && !n.inbox && !n.habit && !n.taskDoc);
   }
 
   /** The space's daily notes by ISO day (journal notes with a `date:`), the first by name when a day has several. */
@@ -170,6 +181,7 @@ export class TaskIndex {
       tracker: parseTracker(note.id, note.name, markdown),
       veille: isVeille(markdown) ? parseVeille(markdown) : undefined,
       inbox: isInbox(markdown) ? parseInbox(markdown) : undefined,
+      habit: parseHabit(note.id, note.name, markdown),
       taskDoc: getProps(markdown).get('role') === 'taches' || undefined,
       event: parseEvent(note.id, note.name, markdown),
       journal: journalDay(markdown),

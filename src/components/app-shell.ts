@@ -5,6 +5,7 @@ import { settings, type StorageMode } from '../settings';
 import { getTheme, setTheme, type Theme } from '../theme';
 import { DriveStore } from '../storage/drive-store';
 import { LocalStore } from '../storage/local-store';
+import { OfflineStore, type SyncStatus, type SyncedDetail } from '../storage/offline-store';
 import { cleanName, folderOf, title, type NoteMeta, type NoteStore } from '../storage/types';
 import { backupName, collect, fromZip, plan, restore, toZip, type Backup, type RestorePlan } from '../storage/backup';
 import { autoBackupSettings, BackupFolder, isDue, KEEP, reminderText, snoozed, snoozeEnd, type BackupFrequency } from '../storage/auto-backup';
@@ -79,6 +80,9 @@ const lastBackupLabel = (iso: string) => {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${frDay(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`)} à ${d.getHours()}h${pad(d.getMinutes())}`;
 };
+
+/** While changes wait for Drive, how often they are sent again. */
+const RETRY_DELAY = 60e3;
 /** Icons of the pages whose data notes are edited as raw text. */
 const DATA_ICONS = { habits: 'calendar-check', sport: 'activity', veille: 'bookmark', capture: 'inbox' } satisfies Record<string, IconName>;
 const VIEW_LABELS: Record<View, string> = { home: 'Accueil', capture: 'Inbox', today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', review: 'Faire le point', month: 'Mois', habits: 'Habitudes', sport: 'Sport', events: 'Événements', veille: 'Veille', settings: 'Réglages' };
@@ -119,6 +123,7 @@ export class AppShell extends LitElement {
     pendingRestore: { state: true },
     backupFolder: { state: true },
     backupDue: { state: true },
+    syncStatus: { state: true },
   };
   /** Every folder path of the notes folder, empty ones included. */
   declare folders: string[];
@@ -167,6 +172,9 @@ export class AppShell extends LitElement {
   /** A backup is due and can't be written on its own: the reminder shows. */
   declare backupDue: boolean;
   declare blocker?: Blocker;
+  /** Drive only: changes kept on the device until Drive gets them (see storage/offline-store.ts). */
+  declare syncStatus?: SyncStatus;
+  private retryTimer?: number;
   /** Mobile only: whether the sidebar is shown instead of the main pane. */
   declare menu: boolean;
   /** Light / dark / follow the system. */
@@ -235,6 +243,9 @@ export class AppShell extends LitElement {
     addEventListener('pointerdown', this.closePopovers);
     addEventListener('keydown', this.onKey);
     navigator.serviceWorker?.addEventListener('message', this.onWorkerMessage);
+    addEventListener('online', this.onOnline);
+    document.addEventListener('visibilitychange', this.onOnline);
+    this.retryTimer = window.setInterval(() => this.syncStatus?.pending && void this.sendQueued(), RETRY_DELAY);
     // Reminders are planned 24 h ahead: re-plan every hour.
     this.reminderTimer = window.setInterval(() => {
       this.scheduleReminders();
@@ -318,6 +329,60 @@ export class AppShell extends LitElement {
   }
 
   /** A click on a reminder notification opens its note (see share-target-sw.js). */
+  /** Back online, or back to the app: queued Drive changes go out, the calendar catches up. */
+  private onOnline = () => {
+    if (document.visibilityState === 'hidden' || !navigator.onLine) return;
+    if (this.syncStatus?.pending) void this.sendQueued();
+    this.scheduleSync(0);
+  };
+
+  private async sendQueued() {
+    if (this.store instanceof OfflineStore) await this.store.sync();
+  }
+
+  private onSyncStatus = (e: Event) => {
+    this.syncStatus = (e as CustomEvent<SyncStatus>).detail;
+  };
+
+  /** Notes created offline now have their Drive id; changes made elsewhere meanwhile became copies. */
+  private onSynced = async (e: Event) => {
+    const { remapped, conflicts } = (e as CustomEvent<SyncedDetail>).detail;
+    if (this.draft && remapped[this.draft.id]) this.draft = { ...this.draft, id: remapped[this.draft.id] };
+    const current = this.current && (remapped[this.current.id] ?? this.current.id);
+    if (Object.keys(remapped).length || conflicts.length) await this.refresh();
+    if (current) this.current = this.notes.find((n) => n.id === current) ?? this.current;
+    // The open note now holds the other device's text: show it, so the next save doesn't overwrite it.
+    if (current && !this.draft && conflicts.some((c) => c.id === current)) {
+      const md = await this.run(() => this.store.read(current));
+      if (md !== undefined && this.current?.id === current) this.content = md;
+    }
+    if (conflicts.length) {
+      const copy = conflicts[0].copy;
+      this.notice = {
+        text: conflicts.length === 1
+          ? `Note modifiée ailleurs entre-temps : ta version est dans « ${title(copy)} »`
+          : `${conflicts.length} notes modifiées ailleurs entre-temps : tes versions sont dans des copies « (conflit …) »`,
+        action: 'Ouvrir',
+        run: () => void this.openById(this.notes.find((n) => n.name === copy)?.id ?? ''),
+      };
+    }
+  };
+
+  private watchStore(store: OfflineStore) {
+    this.unwatchStore();
+    store.addEventListener('status', this.onSyncStatus);
+    store.addEventListener('synced', this.onSynced);
+    this.syncStatus = store.status;
+    return store;
+  }
+
+  private unwatchStore() {
+    if (!(this.store instanceof OfflineStore)) return;
+    this.store.removeEventListener('status', this.onSyncStatus);
+    this.store.removeEventListener('synced', this.onSynced);
+    this.syncStatus = undefined;
+  }
+
   private onWorkerMessage = (e: MessageEvent) => {
     if (e.data?.type === 'open-note') void this.openById(e.data.noteId);
   };
@@ -358,6 +423,10 @@ export class AppShell extends LitElement {
     removeEventListener('keydown', this.onKey);
     navigator.serviceWorker?.removeEventListener('message', this.onWorkerMessage);
     document.removeEventListener('visibilitychange', this.onVisible);
+    removeEventListener('online', this.onOnline);
+    document.removeEventListener('visibilitychange', this.onOnline);
+    clearInterval(this.retryTimer);
+    this.unwatchStore();
     clearInterval(this.reminderTimer);
     this.reminders.clear();
   }
@@ -398,9 +467,14 @@ export class AppShell extends LitElement {
       this.signedIn = (await this.run(() => (interactive ? this.auth.signIn() : this.auth.getToken()))) !== undefined;
     }
     const signIn = { text: 'Connecte-toi à Google pour ouvrir tes notes Drive.', action: 'Se connecter', run: () => this.openStore(true) };
+    this.unwatchStore();
     if (mode === 'drive') {
-      if (!this.signedIn) return void (this.blocker = signIn);
-      this.store = new DriveStore(this.auth.getToken, import.meta.env.VITE_NOTES_FOLDER || 'Notes');
+      const drive = new DriveStore(this.auth.getToken, import.meta.env.VITE_NOTES_FOLDER || 'Notes');
+      // Offline (or Google unreachable): the notes kept on this device open anyway, changes wait for Drive.
+      const offline = !this.signedIn && this.auth.remembered && (await OfflineStore.hasCache(drive.label));
+      if (!this.signedIn && !offline) return void (this.blocker = signIn);
+      if (offline) this.error = '';
+      this.store = this.watchStore(new OfflineStore(drive));
     } else if (mode === 'folder') {
       const store = picked ?? (await this.run(() => FolderStore.restore().then((r) => r.store ?? r)));
       if (store instanceof FolderStore) this.store = store;
@@ -687,6 +761,7 @@ export class AppShell extends LitElement {
 
   private async syncCalendar() {
     if (!this.indexReady || !this.signedIn || !settings.calendar) return;
+    if (!navigator.onLine) return void (this.syncState = 'Agenda : pas de réseau');
     this.syncState = 'Synchronisation de l’agenda…';
     const r = await this.run(() => this.calendar.sync(this.store, this.index.all));
     this.syncState = r
@@ -1339,7 +1414,7 @@ export class AppShell extends LitElement {
             ? html`<p class="sub">${this.store.label} · <button class="link" @click=${this.pickFolder}>Changer de dossier</button></p>`
             : nothing}
           ${option('drive', 'Google Drive', google
-            ? 'Fichiers .md dans un dossier Drive, accessibles depuis le PC et le mobile.'
+            ? 'Fichiers .md dans un dossier Drive, accessibles depuis le PC et le mobile. Sans réseau, tes notes restent lisibles et tes modifications attendent sur l’appareil.'
             : 'Nécessite un Client ID Google (voir README).', !google)}
         </div>
         <p class="hint">Changer de stockage ne déplace pas les notes existantes : exporte un .zip ici, puis restaure-le dans le nouveau stockage.</p>
@@ -1792,6 +1867,7 @@ export class AppShell extends LitElement {
               ></note-tree>`}
         </div>
         <footer>
+          ${this.renderQueue()}
           ${this.signedIn && settings.calendar
             ? html`<button class="item" @click=${() => this.syncCalendar()} title="Synchroniser maintenant">
                 ${icon('sync')}<span class="label">${this.syncState || 'Synchroniser l’agenda'}</span>
@@ -1809,6 +1885,26 @@ export class AppShell extends LitElement {
     `;
   }
 
+  /** What waits for Drive, with a button to send it now. Hidden when everything is on Drive. */
+  private renderQueue() {
+    const s = this.syncStatus;
+    if (!s || (s.state === 'ok' && !s.pending)) return nothing;
+    const n = s.pending;
+    const changes = `${n} modification${n > 1 ? 's' : ''}`;
+    const label = {
+      ok: 'À jour',
+      syncing: `Envoi de ${changes} à Drive…`,
+      offline: n ? `Hors ligne · ${n} en attente` : 'Hors ligne',
+      error: `${n} en attente · Réessayer`,
+    }[s.state];
+    const hint = s.state === 'error'
+      ? `Drive a refusé : ${s.error ?? 'erreur inconnue'}. Tes modifications sont gardées sur cet appareil.`
+      : 'Tes modifications sont gardées sur cet appareil et envoyées à Drive dès que le réseau revient.';
+    return html`<button class="item queue ${s.state}" @click=${() => this.sendQueued()} title=${hint}>
+      ${icon(s.state === 'syncing' ? 'loader' : 'cloud-off')}<span class="label">${label}</span>
+    </button>`;
+  }
+
   private renderTopbar() {
     const menuBtn = html`<button class="icon-btn back" @click=${async () => { await this.flush(); this.menu = true; }} aria-label="Menu">${icon('panel')}</button>`;
     if (this.current && !this.blocker) {
@@ -1818,6 +1914,9 @@ export class AppShell extends LitElement {
         saving: { name: 'loader', label: 'Enregistrement…' },
         error: { name: 'cloud-off', label: 'Non enregistré' },
       }[this.save] as { name: IconName; label: string };
+      // Saved, but only on this device until Drive gets it.
+      const local = this.save === 'saved' && !!this.syncStatus?.pending;
+      if (local) Object.assign(save, { name: 'cloud-off', label: 'Sur l’appareil' });
       return html`
         <div class="topbar">
           ${menuBtn}
@@ -1832,7 +1931,7 @@ export class AppShell extends LitElement {
               ? html`<button class="crumb-link" @click=${() => this.showView('events')}>Événements</button><span class="sep">/</span><span class="crumb">${this.noteIcon(EVENT_TEMPLATE)}${title(this.current.name)}</span>`
               : html`<span class="muted">Notes</span>${ancestors(folderOf(this.current)).map((f) => html`<span class="sep">/</span><button class="crumb-link" @click=${() => this.revealFolder(f)}>${baseName(f)}</button>`)}<span class="sep">/</span><span class="crumb">${this.noteIcon(getTemplateId(this.content))}${title(this.current.name)}</span>`}
           </nav>
-          <span class="status ${this.save}" title=${save.label}>${icon(save.name)}<span>${save.label}</span></span>
+          <span class="status ${local ? 'local' : this.save}" title=${local ? 'Enregistré sur cet appareil, envoyé à Drive dès que le réseau revient' : save.label}>${icon(save.name)}<span>${save.label}</span></span>
           <div class="more">
             <button class="icon-btn" @click=${this.toggleMore} aria-label="Plus d'actions" aria-expanded=${this.more}>${icon('more')}</button>
             ${this.more
@@ -2127,6 +2226,9 @@ export class AppShell extends LitElement {
     .status.saving { color: var(--accent); }
     .status.saving .icon { animation: spin 1s linear infinite; }
     .status.error { color: var(--danger); }
+    .status.local { color: var(--warning, var(--muted)); }
+    .queue.offline, .queue.error { color: var(--danger); }
+    .queue.syncing .icon { animation: spin 1s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
     .more { position: relative; }
     .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 200px; padding: 4px; background: var(--bg-elev); border-radius: 8px; box-shadow: var(--shadow-pop); animation: pop var(--fast) var(--ease); }

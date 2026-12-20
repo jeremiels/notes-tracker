@@ -13,6 +13,7 @@ import { parseEvent, type CulturalEvent } from '../events/events';
 import { isInbox, parseInbox, type Idea } from '../inbox/inbox';
 import { parseHabit, type Habit } from '../habits/habits';
 import { journalDay } from '../journal/daily';
+import { logMonth, parseMonth, type MonthLog } from '../journal/monthly';
 
 /** A note that links to another one, with the lines the links sit on. */
 export interface Backlink {
@@ -23,7 +24,7 @@ export interface Backlink {
 
 /** Tasks, sport trackers, templates, wiki links, tags, searchable text and previews of every note, re-reading only notes whose modified date changed. */
 export class TaskIndex {
-  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; event?: CulturalEvent; veille?: Bookmark[]; inbox?: Idea[]; habit?: Habit; taskDoc?: boolean; journal?: string; template?: string; space: Space; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
+  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; event?: CulturalEvent; veille?: Bookmark[]; inbox?: Idea[]; habit?: Habit; taskDoc?: boolean; journal?: string; month?: MonthLog & { ym: string }; template?: string; space: Space; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
 
   get all(): Task[] {
     return [...this.byNote.values()].flatMap((n) => n.tasks);
@@ -122,6 +123,19 @@ export class TaskIndex {
     return out;
   }
 
+  /** The space's monthly logs by month ("2026-12"), the first by name when a month has several. */
+  monthlyNotes(space: Space = 'perso'): Map<string, string> {
+    const out = new Map<string, string>();
+    const docs = this.prose.filter(([, n]) => n.month && n.space === space).sort(([, a], [, b]) => a.name.localeCompare(b.name));
+    for (const [id, n] of docs) if (!out.has(n.month!.ym)) out.set(n.month!.ym, id);
+    return out;
+  }
+
+  /** Goals, tasks and calendar lines of a monthly log. */
+  monthLog(noteId: string): MonthLog | undefined {
+    return this.byNote.get(noteId)?.month;
+  }
+
   /** Id of the template the note was made from, if any. */
   template(noteId: string): string | undefined {
     return this.byNote.get(noteId)?.template;
@@ -175,9 +189,14 @@ export class TaskIndex {
 
   /** Updates the index from known content (after an edit), without a read. */
   set(note: NoteMeta, markdown: string) {
+    const ym = logMonth(markdown);
+    const month = ym ? { ym, ...parseMonth(note.id, note.name, markdown) } : undefined;
+    // A monthly log's goals are checkboxes, not tasks: they stay out of the task views.
+    const goals = new Set(month?.goals.map((g) => g.line));
     this.byNote.set(note.id, {
       modified: note.modified,
-      tasks: parseTasks(note.id, note.name, markdown),
+      tasks: parseTasks(note.id, note.name, markdown).filter((t) => !goals.has(t.line)),
+      month,
       tracker: parseTracker(note.id, note.name, markdown),
       veille: isVeille(markdown) ? parseVeille(markdown) : undefined,
       inbox: isInbox(markdown) ? parseInbox(markdown) : undefined,

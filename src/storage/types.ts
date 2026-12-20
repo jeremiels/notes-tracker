@@ -29,6 +29,8 @@ export interface NoteStore {
   /** Small JSON settings shared across devices (e.g. the Google Calendar id). */
   getConfig(): Promise<Config>;
   setConfig(config: Config): Promise<void>;
+  /** The note as it is now on the backend, undefined if it was deleted (only network stores: spots changes made elsewhere). */
+  stat?(id: string): Promise<NoteMeta | undefined>;
 }
 
 export type Config = Record<string, string>;

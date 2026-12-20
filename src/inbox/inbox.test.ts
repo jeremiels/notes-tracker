@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addIdea, ideaToNote, ideaToTask, isInbox, parseInbox, removeIdea, stamp } from './inbox';
+import { addIdea, appendLine, ideaToNote, isInbox, parseInbox, removeIdea, stamp, taskLine } from './inbox';
 import { parseTasks } from '../tasks/parse';
 
 const doc = `inbox::
@@ -39,10 +39,13 @@ describe('inbox document', () => {
     expect(addIdea(doc, { added: '2026-12-20 10:00', text: ' \n ' })).toBe(doc);
   });
 
-  it('turns an idea into a task the task list picks up', () => {
-    const md = ideaToTask(doc, { added: '2026-12-19 08:15', text: "Idée d'article\navec une deuxième ligne" });
-    expect(parseInbox(md)).toHaveLength(1);
-    expect(parseTasks('n', 'Inbox.md', md).map((t) => t.text)).toEqual(["Idée d'article avec une deuxième ligne", 'Réserver le train']);
+  it('turns an idea into a dated task line the task list picks up', () => {
+    const idea = { added: '2026-12-19 08:15', text: "Idée d'article\navec une deuxième ligne" };
+    expect(taskLine(idea)).toBe("- [ ] Idée d'article avec une deuxième ligne");
+    const md = appendLine('# Tâches\n\n- [ ] Autre\n\n', taskLine(idea, '2026-12-21'));
+    expect(md).toBe("# Tâches\n\n- [ ] Autre\n- [ ] Idée d'article avec une deuxième ligne 📅 2026-12-21\n");
+    expect(parseTasks('n', 'Tâches.md', md)[1]).toMatchObject({ text: "Idée d'article avec une deuxième ligne", date: '2026-12-21' });
+    expect(appendLine('', '- [ ] Une')).toBe('- [ ] Une\n');
   });
 
   it('makes a note title from the first line', () => {

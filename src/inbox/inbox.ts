@@ -9,8 +9,9 @@
  *     avec une deuxième ligne, indentée
  *   - [ ] Réserver le train
  *
- * An idea turned into a task becomes a plain `- [ ]` line: it leaves the Inbox
- * list and shows among the tasks (« Sans date »), like any task in a note.
+ * An idea turned into a task leaves the Inbox: it becomes a `- [ ]` line, with
+ * its date if one is picked, at the end of the space's « Tâches » note. A `- [ ]`
+ * line written in the Inbox by hand is a task too, not an idea.
  */
 export interface Idea {
   /** Local date and time it was captured, "2026-12-19 19:02". */
@@ -100,9 +101,15 @@ function replace(markdown: string, idea: Idea, by: string[]): string {
 
 export const removeIdea = (markdown: string, idea: Idea) => replace(markdown, idea, []);
 
-/** Turns the idea into an open task, in place: `- [ ] text` (several lines become one). */
-export const ideaToTask = (markdown: string, idea: Idea) =>
-  replace(markdown, idea, [`- [ ] ${idea.text.replace(/\s*\n\s*/g, ' ')}`]);
+/** The idea as an open task line, on one line, with its date if given: `- [ ] text 📅 2026-12-21`. */
+export const taskLine = (idea: Idea, date?: string) =>
+  `- [ ] ${idea.text.replace(/\s*\n\s*/g, ' ')}${date ? ` 📅 ${date}` : ''}`;
+
+/** Adds a line at the end of a note (the « Tâches » note), after its last non-empty line. */
+export function appendLine(markdown: string, line: string): string {
+  const body = markdown.replace(/\s+$/, '');
+  return body ? `${body}\n${line}\n` : `${line}\n`;
+}
 
 /** A note from an idea: its first line as the title, the rest as the body. */
 export function ideaToNote(idea: Idea): { name: string; body: string } {

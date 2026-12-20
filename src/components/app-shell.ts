@@ -26,7 +26,7 @@ import { takeSharedFiles, takeSharedLinks, takeSharedTexts } from '../share/shar
 import './inbox-view';
 import './quick-capture';
 import { CAPTURE_KEY, isCaptureKey, type QuickCapture } from './quick-capture';
-import { addIdea, ideaToNote, ideaToTask, newInbox, removeIdea, stamp, type Idea } from '../inbox/inbox';
+import { addIdea, appendLine, ideaToNote, newInbox, taskLine, removeIdea, stamp, type Idea } from '../inbox/inbox';
 import './veille-view';
 import { addBookmark, cleanUrl, newVeille, removeBookmark, setRead, urlKey, withPreview, type Bookmark } from '../veille/veille';
 import { fetchPreview, type PreviewMode } from '../veille/preview';
@@ -249,10 +249,32 @@ export class AppShell extends LitElement {
     await this.open(note);
   }
 
-  private async ideaToTask(idea: Idea) {
-    if (await this.editInbox((md) => ideaToTask(md, idea))) {
-      this.notice = { text: 'Tâche ajoutée, sans date', action: 'Voir', run: () => void this.showView('inbox') };
-    }
+  /**
+   * An idea becomes a task (dated if a day was picked) at the end of the space's « Tâches » note
+   * (« Tâches pro »), created at the root on the first one. The task is written before the idea leaves the Inbox.
+   */
+  private async ideaToTask(idea: Idea, date?: string) {
+    const space = this.space;
+    const name = space === 'pro' ? 'Tâches pro' : 'Tâches';
+    const found = this.notes
+      .filter((n) => title(n.name) === name && !this.index.isData(n.id) && this.index.space(n.id) === space)
+      .sort((a, b) => folderOf(a).length - folderOf(b).length)[0];
+    if (found && this.current?.id === found.id) await this.flush();
+    const meta = await this.run(async () => {
+      const md = appendLine(found ? await this.store.read(found.id) : setSpace('', space), taskLine(idea, date));
+      const meta = found ? await this.store.write(found.id, md) : await this.store.create(uniqueName(name, this.takenNames()), md);
+      this.index.set(meta, md);
+      if (this.current?.id === meta.id) this.content = md;
+      return meta;
+    });
+    if (!meta) return;
+    this.notes = [meta, ...this.notes.filter((n) => n.id !== meta.id)];
+    this.syncIndex();
+    await this.editInbox((md) => removeIdea(md, idea), space);
+    const today = isoDay();
+    const view: View = !date ? 'inbox' : date <= today ? 'today' : 'upcoming';
+    const when = !date ? 'sans date' : date === today ? 'pour aujourd’hui' : `pour le ${new Date(`${date}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}`;
+    this.notice = { text: `Tâche ajoutée à « ${title(meta.name)} », ${when}`, action: 'Voir', run: () => void this.showView(view) };
   }
 
   /** A click on a reminder notification opens its note (see share-target-sw.js). */
@@ -1559,7 +1581,7 @@ export class AppShell extends LitElement {
         .noteId=${this.index.inboxId(this.space)}
         @add-idea=${(e: CustomEvent<string>) => this.captureIdea(e.detail, false)}
         @idea-to-note=${(e: CustomEvent<Idea>) => this.ideaToNote(e.detail)}
-        @idea-to-task=${(e: CustomEvent<Idea>) => this.ideaToTask(e.detail)}
+        @idea-to-task=${(e: CustomEvent<{ idea: Idea; date?: string }>) => this.ideaToTask(e.detail.idea, e.detail.date)}
         @remove-idea=${(e: CustomEvent<Idea>) => this.editInbox((md) => removeIdea(md, e.detail))}
         @restore-idea=${(e: CustomEvent<Idea>) => this.editInbox((md) => addIdea(md, e.detail))}
         @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}

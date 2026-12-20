@@ -16,6 +16,7 @@ interface TokenResponse {
 }
 interface TokenClient {
   callback: (r: TokenResponse) => void;
+  error_callback?: (e: { type: string; message?: string }) => void;
   requestAccessToken(o?: { prompt?: string; login_hint?: string }): void;
 }
 declare global {
@@ -23,7 +24,12 @@ declare global {
     google?: {
       accounts: {
         oauth2: {
-          initTokenClient(c: { client_id: string; scope: string; callback: (r: TokenResponse) => void }): TokenClient;
+          initTokenClient(c: {
+            client_id: string;
+            scope: string;
+            callback: (r: TokenResponse) => void;
+            error_callback?: (e: { type: string; message?: string }) => void;
+          }): TokenClient;
           revoke(token: string, done?: () => void): void;
         };
       };
@@ -32,6 +38,7 @@ declare global {
 }
 
 const SIGNED_IN = 'nt.signedIn';
+const RECONNECT = 'Connexion Google expirée : clique sur « Se reconnecter à Google ».';
 /** The last token, kept across reloads until it expires, so opening the app doesn't go back to Google. */
 const TOKEN = 'nt.googleToken';
 /** The account's email, passed as login_hint so Google doesn't ask to choose an account again. */
@@ -102,6 +109,7 @@ export class GoogleAuth {
       client_id: this.clientId,
       scope: this.scopes,
       callback: () => {},
+      error_callback: () => {},
     });
     return new Promise((resolve, reject) => {
       this.client!.callback = (r) => {
@@ -113,20 +121,39 @@ export class GoogleAuth {
         if (!localStorage.getItem(HINT)) void this.rememberAccount(r.access_token);
         resolve(r.access_token);
       };
+      // Popup blocked (no click to open it) or closed: fail now instead of waiting forever.
+      this.client!.error_callback = (e) => reject(new Error(e.type === 'popup_closed' ? 'Connexion Google annulée' : RECONNECT));
       const hint = localStorage.getItem(HINT);
       this.client!.requestAccessToken({ prompt, ...(hint ? { login_hint: hint } : {}) });
     });
   }
 
+  /** From a click, so the browser lets Google's window open. */
   signIn() {
-    return this.request('consent');
+    this.blocked = false;
+    return this.request('');
   }
 
-  /** Returns a valid token, refreshing it without a prompt when possible. */
+  /**
+   * Returns a valid token. Without one, asks Google once without a click: if the browser blocks
+   * that window, later calls fail at once (no more windows) until « Se reconnecter » is clicked.
+   */
   getToken = async (): Promise<string> => {
     if (this.token && Date.now() < this.expires) return this.token;
-    return this.request('');
+    if (this.blocked) throw new Error(RECONNECT);
+    try {
+      return await this.request('');
+    } catch (e) {
+      this.blocked = true;
+      this.onBlocked?.();
+      throw e;
+    }
   };
+
+  /** True once a token couldn't be renewed without a click. */
+  blocked = false;
+  /** Called when that happens, so the app can offer « Se reconnecter à Google ». */
+  onBlocked?: () => void;
 
   /** Reads the account's email (Drive scope only: Calendar alone can't tell it). */
   private async rememberAccount(token: string) {
@@ -146,6 +173,7 @@ export class GoogleAuth {
     if (this.token) window.google?.accounts.oauth2.revoke(this.token);
     this.token = undefined;
     this.expires = 0;
+    this.blocked = false;
     for (const k of [SIGNED_IN, TOKEN, HINT]) localStorage.removeItem(k);
   }
 }

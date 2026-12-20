@@ -272,6 +272,7 @@ export class AppShell extends LitElement {
     addEventListener('keydown', this.onKey);
     navigator.serviceWorker?.addEventListener('message', this.onWorkerMessage);
     addEventListener('online', this.onOnline);
+    this.auth.onBlocked = () => (this.signedIn = false);
     document.addEventListener('visibilitychange', this.onOnline);
     this.retryTimer = window.setInterval(() => this.syncStatus?.pending && void this.sendQueued(), RETRY_DELAY);
     // Reminders are planned 24 h ahead: re-plan every hour.
@@ -371,6 +372,15 @@ export class AppShell extends LitElement {
     await this.refresh();
   };
   private lastRefresh = 0;
+
+  /** « Se reconnecter à Google » (a click, so Google's window can open): then queued changes go out and notes are read again. */
+  private async reconnect() {
+    if ((await this.run(() => this.auth.signIn())) === undefined) return;
+    this.signedIn = true;
+    if (this.blocker) return this.openStore();
+    await this.sendQueued();
+    await this.refresh();
+  }
 
   private async sendQueued() {
     if (this.store instanceof OfflineStore) await this.store.sync();
@@ -2016,6 +2026,11 @@ export class AppShell extends LitElement {
         </div>
         <footer>
           ${this.renderQueue()}
+          ${this.auth.configured && this.auth.needed && this.auth.remembered && !this.signedIn && !this.blocker
+            ? html`<button class="item queue error" @click=${() => this.reconnect()} title="Google demande de confirmer ton compte. En attendant, tes notes gardées sur cet appareil restent lisibles.">
+                ${icon('cloud-off')}<span class="label">Se reconnecter à Google</span>
+              </button>`
+            : nothing}
           ${this.signedIn && settings.calendar
             ? html`<button class="item" @click=${() => this.syncCalendar()} title="Synchroniser maintenant">
                 ${icon('sync')}<span class="label">${this.syncState || 'Synchroniser l’agenda'}</span>

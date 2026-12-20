@@ -46,6 +46,8 @@ describe('inbox document', () => {
     expect(md).toBe("# Tâches\n\n- [ ] Autre\n- [ ] Idée d'article avec une deuxième ligne @21-12-2026\n");
     expect(parseTasks('n', 'Tâches.md', md)[1]).toMatchObject({ text: "Idée d'article avec une deuxième ligne", date: '2026-12-21' });
     expect(appendLine('', '- [ ] Une')).toBe('- [ ] Une\n');
+    expect(taskLine({ text: '- [ ] Rappeler Anna ' }, '2026-12-21')).toBe('- [ ] Rappeler Anna @21-12-2026');
+    expect(taskLine({ text: 'Rappeler Anna @22-12-2026 10:00' }, '2026-12-21')).toBe('- [ ] Rappeler Anna @22-12-2026 10:00');
   });
 
   it('makes a note title from the first line', () => {

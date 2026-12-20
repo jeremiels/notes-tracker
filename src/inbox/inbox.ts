@@ -104,9 +104,16 @@ function replace(markdown: string, idea: Idea, by: string[]): string {
 
 export const removeIdea = (markdown: string, idea: Idea) => replace(markdown, idea, []);
 
-/** The idea as an open task line, on one line, with its date (ISO, written in French) if given: `- [ ] text @21-12-2026`. */
-export const taskLine = (idea: Idea, date?: string) =>
-  `- [ ] ${idea.text.replace(/\s*\n\s*/g, ' ')}${date ? ` @${frDay(date)}` : ''}`;
+/**
+ * The idea (or a task typed on the « Tâches » page) as an open task line, on one line, with its date
+ * (ISO, written in French) if given: `- [ ] text @21-12-2026`. A leading checkbox typed by hand is dropped,
+ * and a text that already holds its own date (`@22-12-2026`) keeps it rather than get a second one.
+ */
+export function taskLine(item: { text: string }, date?: string): string {
+  const text = item.text.replace(/\s*\n\s*/g, ' ').trim().replace(/^[-*+]\s+\[[ xX]?\]\s*/, '');
+  const dated = new RegExp(String.raw`@${DAY}`).test(text);
+  return `- [ ] ${text}${date && !dated ? ` @${frDay(date)}` : ''}`;
+}
 
 /** A new « Tâches » note: a front matter key keeps it out of the notes list (see task-index.ts). */
 export const TASK_DOC = '---\nrole: taches\n---\n';

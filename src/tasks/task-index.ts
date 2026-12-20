@@ -16,6 +16,12 @@ import { journalDay } from '../journal/daily';
 import { logMonth, parseMonth, type MonthLog } from '../journal/monthly';
 import { parseProgram, stepLines, type Program } from '../programs/programs';
 
+/** Lets input and rendering run before the next piece of work (scheduler.yield where it exists). */
+const yieldToMain = (): Promise<void> => {
+  const s = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
+  return s?.yield ? s.yield() : new Promise((resolve) => setTimeout(resolve, 0));
+};
+
 /** A note that links to another one, with the lines the links sit on. */
 export interface Backlink {
   noteId: string;
@@ -312,8 +318,16 @@ export class TaskIndex {
     for (const id of this.byNote.keys()) if (!ids.has(id)) this.delete(id);
     const stale = notes.filter((n) => this.byNote.get(n.id)?.modified !== n.modified);
     const queue = [...stale];
+    // Parsing hundreds of notes in one go blocks the page: the main thread gets a turn every ~40 ms.
+    let slice = performance.now();
     const worker = async () => {
-      for (let n = queue.shift(); n; n = queue.shift()) this.set(n, await store.read(n.id));
+      for (let n = queue.shift(); n; n = queue.shift()) {
+        this.set(n, await store.read(n.id));
+        if (performance.now() - slice > 40) {
+          await yieldToMain();
+          slice = performance.now();
+        }
+      }
     };
     await Promise.all(Array.from({ length: 4 }, worker));
   }

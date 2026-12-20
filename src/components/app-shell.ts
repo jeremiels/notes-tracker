@@ -148,6 +148,10 @@ const TAB_DATES: Record<TaskTab, () => string> = {
   review: () => isoDay(),
 };
 const isTaskTab = (v: string): v is TaskTab => (TASK_TABS as readonly string[]).includes(v);
+/** Runs `fn` when the browser is idle (within 5 s), or soon where requestIdleCallback is missing (Safari). */
+const whenIdle = (fn: () => void) =>
+  'requestIdleCallback' in globalThis ? requestIdleCallback(fn, { timeout: 5000 }) : setTimeout(fn, 1000);
+
 /** Pages listed under « Collections » in the sidebar. Each can be hidden in Réglages; Sport and Événements are perso only. */
 const COLLECTIONS: { view: 'habits' | 'programs' | 'sport' | 'events' | 'veille'; icon: IconName; persoOnly?: boolean }[] = [
   { view: 'habits', icon: 'calendar-check' },
@@ -347,7 +351,8 @@ export class AppShell extends LitElement {
       .then(() => this.importShared())
       .then(() => this.openFromUrl())
       .then(() => this.startRouting())
-      .then(() => this.checkBackup());
+      // The launch backup reads every note and zips them: once the page is idle, not while it opens.
+      .then(() => whenIdle(() => void this.checkBackup()));
   }
 
   /** Started from the app icon's « Capturer » shortcut (`/?capture`, `&text=` to fill it in): the box opens at once, before the notes load. */

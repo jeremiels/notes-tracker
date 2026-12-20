@@ -227,6 +227,28 @@ describe('OfflineStore', () => {
     await expect(store.list()).rejects.toThrow('pas encore été chargées');
   });
 
+  it('reads a note from Drive only when it changed since the kept copy', async () => {
+    const { store, files, edit, make } = setup();
+    const note = await store.create('Courses', 'pain');
+    let reads = 0;
+    expect(files.has(note.id)).toBe(true);
+    await store.list();
+    expect(await store.read(note.id)).toBe('pain');
+    // Same modified date as the kept copy: no download, even after the app restarts.
+    const again = make();
+    const inner = (again as unknown as { inner: NoteStore }).inner;
+    const original = inner.read.bind(inner);
+    inner.read = async (id) => (reads++, original(id));
+    await again.list();
+    expect(await again.read(note.id)).toBe('pain');
+    expect(reads).toBe(0);
+    // Changed on another device: the list brings a new date, so the text is read again.
+    edit(note.id, 'pain, beurre');
+    await again.list();
+    expect(await again.read(note.id)).toBe('pain, beurre');
+    expect(reads).toBe(1);
+  });
+
   it('names conflict copies with a French date', () => {
     expect(conflictName('Courses.md', new Date(2026, 0, 3, 9, 7))).toBe('Courses (conflit 03-01-2026 09h07)');
   });

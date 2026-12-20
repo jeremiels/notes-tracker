@@ -30,8 +30,16 @@ export const backupName = (d = new Date()) =>
 /** Reads every note of the store. */
 export async function collect(store: NoteStore): Promise<Backup> {
   const metas = await store.list();
+  // A few reads at a time (one by one took a round trip per note on Drive), kept in the list's order.
   const notes: BackupNote[] = [];
-  for (const m of metas) notes.push({ folder: folderOf(m), name: ensureMd(m.name), content: await store.read(m.id) });
+  let next = 0;
+  const worker = async () => {
+    for (let i = next++; i < metas.length; i = next++) {
+      const m = metas[i];
+      notes[i] = { folder: folderOf(m), name: ensureMd(m.name), content: await store.read(m.id) };
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, worker));
   return { notes, folders: await store.folders(), config: await store.getConfig() };
 }
 

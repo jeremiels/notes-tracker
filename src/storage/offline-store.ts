@@ -96,6 +96,8 @@ export class OfflineStore extends EventTarget implements NoteStore {
 
   private key = (k: string) => `${this.label}|${k}`;
   private body = (id: string) => this.key(`body:${id}`);
+  /** The Drive modified date of the kept text, when it was read from Drive: the same date in the list means the same text. */
+  private seen = (id: string) => this.key(`seen:${id}`);
   private resolve = (id: string) => this.aliases[id] ?? id;
 
   private async load() {
@@ -273,8 +275,10 @@ export class OfflineStore extends EventTarget implements NoteStore {
   /** Forgets the kept text of notes no longer on Drive. */
   private async prune(notes: NoteMeta[]) {
     const ids = new Set(notes.map((n) => n.id));
-    for (const k of await this.kv.keys(this.key('body:'))) {
-      if (!ids.has(k.slice(this.key('body:').length))) await this.kv.del(k);
+    for (const prefix of [this.key('body:'), this.key('seen:')]) {
+      for (const k of await this.kv.keys(prefix)) {
+        if (!ids.has(k.slice(prefix.length))) await this.kv.del(k);
+      }
     }
   }
 
@@ -298,9 +302,16 @@ export class OfflineStore extends EventTarget implements NoteStore {
     const id = this.resolve(callerId);
     const changed = this.queuedFor(id).some((op) => op.kind === 'create' || op.kind === 'write');
     if (!changed && this.online()) {
+      // Unchanged on Drive since it was read: the kept copy, without a download (every note is read at launch).
+      const modified = this.notes.get(id)?.modified;
+      if (modified && (await this.kv.get<string>(this.seen(id))) === modified) {
+        const kept = await this.kv.get<string>(this.body(id));
+        if (kept !== undefined) return kept;
+      }
       try {
         const md = await this.inner.read(id);
         await this.kv.set(this.body(id), md);
+        if (modified) await this.kv.set(this.seen(id), modified);
         return md;
       } catch (e) {
         if (notFound(e)) throw e;

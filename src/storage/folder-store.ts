@@ -101,24 +101,25 @@ export class FolderStore implements NoteStore {
   }
 
   async list() {
-    const out: NoteMeta[] = [];
-    const walk = async (dir: Dir, prefix: string) => {
+    // Files and subfolders are read side by side (one at a time took a round trip per note), in folder order.
+    const walk = async (dir: Dir, prefix: string): Promise<NoteMeta[]> => {
+      const parts: Promise<NoteMeta[]>[] = [];
       for await (const h of dir.values()) {
         if (h.name.startsWith('.')) continue;
-        if (h.kind === 'directory') await walk(h as Dir, `${prefix}${h.name}/`);
+        if (h.kind === 'directory') parts.push(walk(h as Dir, `${prefix}${h.name}/`));
         else if (h.name.toLowerCase().endsWith('.md')) {
-          const f = await (h as FileSystemFileHandle).getFile();
-          out.push({
-            id: `${prefix}${h.name}`,
-            name: h.name,
-            modified: new Date(f.lastModified).toISOString(),
-            folder: prefix.slice(0, -1),
-          });
+          parts.push(
+            (h as FileSystemFileHandle)
+              .getFile()
+              .then((f) => [
+                { id: `${prefix}${h.name}`, name: h.name, modified: new Date(f.lastModified).toISOString(), folder: prefix.slice(0, -1) },
+              ]),
+          );
         }
       }
+      return (await Promise.all(parts)).flat();
     };
-    await walk(this.dir, '');
-    return out;
+    return walk(this.dir, '');
   }
 
   async read(id: string) {

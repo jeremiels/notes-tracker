@@ -4,14 +4,16 @@
  *
  *   veille::
  *
- *   - 2026-12-19 [Titre de l'article](https://exemple.com/article)
+ *   - 19-12-2026 [Titre de l'article](https://exemple.com/article)
  *     ![](https://exemple.com/og.jpg)
  *     > Courte description.
- *   - 2026-12-18 https://exemple.com/autre @lu 2026-12-19
+ *   - 18-12-2026 https://exemple.com/autre @lu 19-12-2026
  *
  * The date is when the link was saved; `@lu date` marks it read (the older `✅ date` is still read). The image and
  * description lines are optional: a link stays saved without a preview.
  */
+import { DAY, frDay, toIsoDay } from '../dates';
+
 export interface Bookmark {
   url: string;
   title?: string;
@@ -26,8 +28,8 @@ export interface Bookmark {
 export type Preview = Pick<Bookmark, 'title' | 'image' | 'description'>;
 
 const MARK = /^\s*veille::/im;
-const ITEM = /^[-*+]\s+(\d{4}-\d{2}-\d{2})\s+(?:\[((?:\\.|[^\]\\])*)\]\((?:<([^>]+)>|(\S+?))\)|(\S+))(.*)$/;
-const READ = /(?:✅\uFE0F?|@lu)\s*(\d{4}-\d{2}-\d{2})/u;
+const ITEM = new RegExp(String.raw`^[-*+]\s+(${DAY})\s+(?:\[((?:\\.|[^\]\\])*)\]\((?:<([^>]+)>|(\S+?))\)|(\S+))(.*)$`);
+const READ = new RegExp(String.raw`(?:✅\uFE0F?|@lu)\s*(${DAY})`, 'u');
 const IMAGE = /^\s+!\[[^\]]*\]\((?:<([^>]+)>|(\S+))\)\s*$/;
 const DESC = /^\s+>\s?(.*)$/;
 
@@ -91,10 +93,10 @@ function locate(markdown: string): Located[] {
     const url = cleanUrl(m[3] ?? m[4] ?? m[5]);
     if (!url) continue;
     const rest = m[6];
-    const item: Bookmark = { url, added: m[1] };
+    const item: Bookmark = { url, added: toIsoDay(m[1]) };
     if (m[2] !== undefined && unescape(m[2]).trim()) item.title = unescape(m[2]).trim();
     const read = READ.exec(rest);
-    if (read) item.read = read[1];
+    if (read) item.read = toIsoDay(read[1]);
     let j = i + 1;
     for (; j < lines.length; j++) {
       const img = IMAGE.exec(lines[j]);
@@ -118,7 +120,7 @@ const dest = (url: string) => (/[()]/.test(url) ? `<${url}>` : url);
 
 export function formatItem(b: Bookmark): string[] {
   const link = b.title ? `[${escapeTitle(b.title)}](${dest(b.url)})` : b.url;
-  const lines = [`- ${b.added} ${link}${b.read ? ` @lu ${b.read}` : ''}`];
+  const lines = [`- ${frDay(b.added)} ${link}${b.read ? ` @lu ${frDay(b.read)}` : ''}`];
   if (b.image) lines.push(`  ![](${dest(b.image)})`);
   if (b.description) lines.push(`  > ${oneLine(b.description)}`);
   return lines;

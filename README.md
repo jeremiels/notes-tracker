@@ -90,6 +90,7 @@ Une tâche est une case à cocher Markdown dans n'importe quelle note, avec des 
 ```
 
 - Date : `@JJ-MM-AAAA` (`/` accepté aussi), heure `HH:MM` optionnelle. Une date `@AAAA-MM-JJ` est aussi lue, et réécrite en `@JJ-MM-AAAA` à l'ouverture de la note. Tags : `#tag`.
+- Partout dans les fichiers (tâches, Inbox, Veille, suivis sport), les dates s'écrivent `JJ-MM-AAAA`. Seules les propriétés en haut des notes (front matter) gardent `AAAA-MM-JJ`, le format qu'Obsidian exige pour ses propriétés de type date ; l'app les affiche en toutes lettres.
 - Les repères à émoji du plugin Obsidian Tasks (`📅` `🔁` `⏰` `✅`) sont encore lus, et réécrits en texte (`@date`, `@règle`, `@rappel`, `@fait`) à l'ouverture de la note. Le plugin Obsidian Tasks ne reconnaît pas ces repères en texte, mais Obsidian les affiche normalement.
 - Vues **Aujourd'hui** (en retard + du jour), **À venir**, **Sans date**. Cocher dans une vue modifie le fichier `.md`.
 
@@ -116,9 +117,9 @@ Un suivi est une note normale qui contient une ligne `suivi::` (l'unité), un ob
 suivi:: reps
 objectif:: 100
 
-- 2026-12-18 60
-- 2026-12-18 40 le soir
-- 2026-12-17 80
+- 18-12-2026 60
+- 18-12-2026 40 le soir
+- 17-12-2026 80
 ```
 
 La vue **Sport** montre pour chaque suivi le total du jour face à l'objectif, un graphique sur 30 jours, les totaux 7 et 30 jours, et un formulaire d'ajout rapide (valeur, commentaire, date). Les entrées d'un même jour s'additionnent ; la virgule décimale est acceptée (`5,2`). Le bouton « Nouveau suivi » crée la note.
@@ -155,8 +156,8 @@ Les idées sont dans une note Markdown `Inbox` (`Inbox pro` dans l'espace pro), 
 ```markdown
 inbox::
 
-- 2026-12-19 19:02 Appeler le garage pour les pneus
-- 2026-12-19 08:15 Idée d'article : les carnets de terrain
+- 19-12-2026 19:02 Appeler le garage pour les pneus
+- 19-12-2026 08:15 Idée d'article : les carnets de terrain
   photos, croquis, une page par sortie
 ```
 
@@ -171,10 +172,10 @@ La vue **Veille** garde les liens à lire ou regarder plus tard : colle un lien 
 ```md
 veille::
 
-- 2026-12-19 [Titre de l'article](https://exemple.com/article)
+- 19-12-2026 [Titre de l'article](https://exemple.com/article)
   ![](https://exemple.com/og.jpg)
   > Courte description.
-- 2026-12-18 https://exemple.com/autre @lu 2026-12-19
+- 18-12-2026 https://exemple.com/autre @lu 19-12-2026
 ```
 
 **Aperçus et CORS.** Un navigateur ne peut pas lire le HTML d'un autre site, donc l'aperçu passe par un serveur. Réglages › *Veille : aperçus des liens* :

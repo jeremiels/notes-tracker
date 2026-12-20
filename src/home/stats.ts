@@ -121,7 +121,7 @@ export function excerpt(markdown: string, max = 140): string {
       .replace(/\p{Extended_Pictographic}\uFE0F?/gu, '')
       .replace(/\s+/g, ' ')
       .trim();
-    if (!line || /^[\w-]+::/.test(line) || /^-{3,}$/.test(line) || /^\d{4}-\d{2}-\d{2}\s+-?\d/.test(line)) continue;
+    if (!line || /^[\w-]+::/.test(line) || /^-{3,}$/.test(line) || /^(?:\d{4}-\d{2}-\d{2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})\s+-?\d/.test(line)) continue;
     return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
   }
   return '';

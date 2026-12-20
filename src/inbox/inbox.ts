@@ -4,8 +4,8 @@
  *
  *   inbox::
  *
- *   - 2026-12-19 19:02 Appeler le garage pour les pneus
- *   - 2026-12-19 08:15 Idée d'article : les carnets de terrain
+ *   - 19-12-2026 19:02 Appeler le garage pour les pneus
+ *   - 19-12-2026 08:15 Idée d'article : les carnets de terrain
  *     avec une deuxième ligne, indentée
  *   - [ ] Réserver le train
  *
@@ -13,16 +13,16 @@
  * its date if one is picked, at the end of the space's « Tâches » note. A `- [ ]`
  * line written in the Inbox by hand is a task too, not an idea.
  */
-import { frDay } from '../tasks/parse';
+import { DAY, frDay, toIsoDay } from '../dates';
 
 export interface Idea {
-  /** Local date and time it was captured, "2026-12-19 19:02". */
+  /** Local date and time it was captured, ISO inside: "2026-12-19 19:02" (written `19-12-2026 19:02`). */
   added: string;
   text: string;
 }
 
 const MARK = /^\s*inbox::/im;
-const ITEM = /^[-*+]\s+(\d{4}-\d{2}-\d{2} \d{2}:\d{2})\s+(.*)$/;
+const ITEM = new RegExp(String.raw`^[-*+]\s+(${DAY}) (\d{2}:\d{2})\s+(.*)$`);
 const MORE = /^ {2,}(\S.*)$/;
 
 export const isInbox = (markdown: string) => MARK.test(markdown);
@@ -52,14 +52,14 @@ function locate(markdown: string): Located[] {
   for (let i = 0; i < lines.length; i++) {
     const m = ITEM.exec(lines[i]);
     if (!m) continue;
-    const text = [m[2].trim()];
+    const text = [m[3].trim()];
     let j = i + 1;
     for (; j < lines.length; j++) {
       const more = MORE.exec(lines[j]);
       if (!more || /^\s*[-*+]\s/.test(lines[j])) break;
       text.push(more[1].trim());
     }
-    const idea = { added: m[1], text: cleanIdea(text.join('\n')) };
+    const idea = { added: `${toIsoDay(m[1])} ${m[2]}`, text: cleanIdea(text.join('\n')) };
     if (idea.text) out.push({ idea, start: i, end: j });
     i = j - 1;
   }
@@ -70,7 +70,8 @@ export const parseInbox = (markdown: string): Idea[] => locate(markdown).map((l)
 
 export function formatIdea(idea: Idea): string[] {
   const [first, ...rest] = cleanIdea(idea.text).split('\n');
-  return [`- ${idea.added} ${first}`, ...rest.map((l) => `  ${l}`)];
+  const [day, time] = idea.added.split(' ');
+  return [`- ${frDay(day)} ${time} ${first}`, ...rest.map((l) => `  ${l}`)];
 }
 
 /** Adds an idea in date order (newest first): a new one goes on top, an undone removal back in its place. */

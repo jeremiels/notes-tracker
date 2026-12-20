@@ -12,6 +12,7 @@ import './note-tree';
 import type { NoteTree } from './note-tree';
 import { CalendarSync } from '../calendar/calendar-sync';
 import { cleanTaskMarkers, completeTask, isoDay, recurAfterEdit, type Task } from '../tasks/parse';
+import { frListDates } from '../dates';
 import { Reminders } from '../tasks/reminders';
 import { TaskIndex } from '../tasks/task-index';
 import './note-editor';
@@ -477,7 +478,7 @@ export class AppShell extends LitElement {
     const note = this.notes.find((n) => n.id === tracker.noteId);
     if (!note) return;
     const meta = await this.run(async () => {
-      const md = addEntry(await this.store.read(note.id), entry);
+      const md = frListDates(addEntry(await this.store.read(note.id), entry));
       const meta = await this.store.write(note.id, md);
       this.index.set(meta, md);
       return meta;
@@ -502,7 +503,7 @@ export class AppShell extends LitElement {
     const { trackerId, entries } = e.detail;
     const meta = await this.run(async () => {
       if (trackerId) {
-        const md = mergeDaily(await this.store.read(trackerId), entries);
+        const md = frListDates(mergeDaily(await this.store.read(trackerId), entries));
         const meta = await this.store.write(trackerId, md);
         this.index.set(meta, md);
         return meta;
@@ -536,7 +537,7 @@ export class AppShell extends LitElement {
       const id = find();
       if (id && this.current?.id === id) await this.flush();
       const meta = await this.run(async () => {
-        const md = change(id ? await this.store.read(id) : setSpace(fresh(), space));
+        const md = frListDates(change(id ? await this.store.read(id) : setSpace(fresh(), space)));
         const meta = id ? await this.store.write(id, md) : await this.store.create(uniqueName(name, this.takenNames()), md);
         this.index.set(meta, md);
         if (this.current?.id === meta.id) {
@@ -665,8 +666,8 @@ export class AppShell extends LitElement {
     this.view = 'note';
     this.menu = false;
     this.expand(folderOf(note));
-    // Old emoji task markers (📅 🔁 ⏰ ✅) are rewritten in plain text, and saved, when the note is opened.
-    const clean = cleanTaskMarkers(text);
+    // Old emoji task markers (📅 🔁 ⏰ ✅) and ISO dates are rewritten (plain text, French dates), and saved, when the note is opened.
+    const clean = this.index.isData(note.id) ? frListDates(cleanTaskMarkers(text)) : cleanTaskMarkers(text);
     if (clean !== text) this.onChange(new CustomEvent('change', { detail: clean }));
   }
 
@@ -1540,15 +1541,15 @@ export class AppShell extends LitElement {
       const kind = this.editingData;
       const raw = {
         sport: {
-          hint: html`Document du suivi, en texte brut : <code>suivi::</code> (unité), <code>objectif::</code> (par jour), puis une ligne <code>- AAAA-MM-JJ valeur commentaire</code> par entrée.`,
+          hint: html`Document du suivi, en texte brut : <code>suivi::</code> (unité), <code>objectif::</code> (par jour), puis une ligne <code>- JJ-MM-AAAA valeur commentaire</code> par entrée.`,
           label: 'Contenu du suivi', back: 'Retour au sport',
         },
         veille: {
-          hint: html`Document de la veille, en texte brut : <code>veille::</code>, puis une ligne <code>- AAAA-MM-JJ [titre](lien)</code> par lien (<code>@lu AAAA-MM-JJ</code> s’il est lu), suivie si besoin de <code>![](image)</code> et <code>&gt; description</code>.`,
+          hint: html`Document de la veille, en texte brut : <code>veille::</code>, puis une ligne <code>- JJ-MM-AAAA [titre](lien)</code> par lien (<code>@lu JJ-MM-AAAA</code> s’il est lu), suivie si besoin de <code>![](image)</code> et <code>&gt; description</code>.`,
           label: 'Contenu de la veille', back: 'Retour à la veille',
         },
         capture: {
-          hint: html`Document de l’Inbox, en texte brut : <code>inbox::</code>, puis une ligne <code>- AAAA-MM-JJ HH:MM idée</code> par idée (lignes suivantes indentées de deux espaces). Une ligne <code>- [ ] …</code> est une tâche.`,
+          hint: html`Document de l’Inbox, en texte brut : <code>inbox::</code>, puis une ligne <code>- JJ-MM-AAAA HH:MM idée</code> par idée (lignes suivantes indentées de deux espaces). Une ligne <code>- [ ] …</code> est une tâche.`,
           label: 'Contenu de l’Inbox', back: 'Retour à l’Inbox',
         },
       }[kind];

@@ -404,6 +404,7 @@ export class AppShell extends LitElement {
       void this.checkBackup();
     }, 3600e3);
     document.addEventListener('visibilitychange', this.onVisible);
+    if (settings.reminders && Reminders.granted) void this.startPush();
     this.router.start();
     this.ready = this.openStore();
     void this.ready
@@ -612,6 +613,13 @@ export class AppShell extends LitElement {
     await this.openById(id);
   }
 
+  /** Reminders with the app closed: the push subscription is checked at launch (renewed if the server key changed). */
+  private async startPush() {
+    await this.reminders.startPush();
+    this.scheduleReminders();
+    this.requestUpdate();
+  }
+
   private scheduleReminders() {
     if (settings.reminders) this.reminders.schedule(this.index.all, settings.reminderLead);
     else this.reminders.clear();
@@ -623,6 +631,8 @@ export class AppShell extends LitElement {
       on = false;
     }
     settings.reminders = on;
+    if (on) await this.reminders.startPush();
+    else await this.reminders.stopPush();
     this.scheduleReminders();
     this.requestUpdate();
   }
@@ -2003,7 +2013,13 @@ export class AppShell extends LitElement {
             />
             <span
               ><b>Notifications pour les tâches à heure fixe</b
-              ><small>Sur cet appareil, sans compte. L'app doit être ouverte, même en arrière-plan.</small></span
+              ><small
+                >${
+                  settings.reminders && this.reminders.closedApp
+                    ? "Sur cet appareil, même app fermée. Le serveur de l'app ne reçoit que l'heure des rappels, jamais leur texte."
+                    : "Sur cet appareil, sans compte. L'app doit être ouverte, même en arrière-plan."
+                }</small
+              ></span
             >
           </label>
           ${

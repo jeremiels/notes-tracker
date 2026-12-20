@@ -24,7 +24,7 @@ La copie des tâches vers **Google Agenda** est une case à cocher séparée, d�
 
 ## Déployer sur Cloudflare
 
-L'app est déployée comme **Worker Cloudflare** (`wrangler.jsonc`) : les fichiers de `dist/` sont servis comme fichiers statiques, et le petit script `worker/index.ts` répond à `/api/preview` (aperçu des liens de la Veille). C'est gratuit et en HTTPS, ce qu'exige une PWA installable. Aucun compte Google n'est nécessaire : sans Client ID, l'app garde les notes dans le navigateur.
+L'app est déployée comme **Worker Cloudflare** (`wrangler.jsonc`) : les fichiers de `dist/` sont servis comme fichiers statiques, et le petit script `worker/index.ts` répond à `/api/preview` (aperçu des liens de la Veille) et à `/api/push` (rappels app fermée). C'est gratuit et en HTTPS, ce qu'exige une PWA installable. Aucun compte Google n'est nécessaire : sans Client ID, l'app garde les notes dans le navigateur.
 
 En ligne : https://notes-tracker.jeremie-ls.workers.dev
 
@@ -33,6 +33,8 @@ Mise en place (déjà faite, pour mémoire) : tableau de bord Cloudflare → **W
 Le dépôt fournit le reste : `.node-version` (Node 22 pour le build) et `public/_headers` (cache long pour `/assets/*`, service worker et manifeste toujours revérifiés pour que les mises à jour arrivent, en-têtes de sécurité).
 
 **Installer sur Android** : ouvre l'URL dans Chrome, menu ⋮ → **Installer l'application**. L'app apparaît alors dans la feuille de partage (fichiers `.fit`, liens).
+
+**Rappels app fermée (optionnel, une fois)** : `npm run vapid` affiche une clé (JSON sur une ligne). Ajoute-la comme secret du Worker : `npx wrangler secret put VAPID_PRIVATE_KEY` (colle la ligne), ou tableau de bord → Worker `notes-tracker` → **Settings → Variables and secrets** → type **Secret**, nom `VAPID_PRIVATE_KEY`. Contrairement aux variables `VITE_…`, celle-ci est lue au runtime : pas besoin de rebuild. Le Durable Object `PushScheduler` est créé par le déploiement (`migrations` de `wrangler.jsonc`), rien à créer à la main. Changer de clé désabonne les appareils, qui se réabonnent à la prochaine ouverture de l'app. Pour tester en local : `npx wrangler dev --var "VAPID_PRIVATE_KEY:$(npm run -s vapid)"`.
 
 **Google (optionnel)** : ajoute l'URL du site aux origines JavaScript autorisées du Client ID, puis dans Cloudflare, Worker `notes-tracker` → **Settings → Build → Variables and secrets**, ajoute `VITE_GOOGLE_CLIENT_ID` (et `VITE_NOTES_FOLDER` si besoin), et relance un build. Ces variables sont lues au build : les « Variables and secrets » du runtime ne servent pas ici.
 
@@ -127,7 +129,8 @@ Une tâche est une case à cocher Markdown dans n'importe quelle note, avec des 
 
 - `@` suivi d'une règle en français ou dans l'anglais du plugin Obsidian Tasks : `tous les jours`, `tous les 3 jours`, `chaque semaine`, `tous les lundis`, `lundi et jeudi`, `en semaine`, `tous les 2 mois`, `chaque année` (ou `every day`, `every week on Monday`…). Le menu `/` propose « Tâche récurrente ».
 - Cocher une tâche récurrente (dans une vue ou dans la note) ajoute `@fait date` et crée au-dessus la prochaine occurrence. La prochaine date suit la règle à partir de la date de la tâche, sans jamais tomber dans le passé.
-- **Rappels** (Réglages, désactivés par défaut) : une notification à l'heure de la tâche, ou quelques minutes avant, ou à l'heure d'un `@rappel HH:MM` (`@rappel JJ-MM-AAAA HH:MM` pour un autre jour). Tout se passe sur l'appareil, sans serveur : l'app doit être ouverte, même en arrière-plan. Un clic sur la notification ouvre la note.
+- **Rappels** (Réglages, désactivés par défaut) : une notification à l'heure de la tâche, ou quelques minutes avant, ou à l'heure d'un `@rappel HH:MM` (`@rappel JJ-MM-AAAA HH:MM` pour un autre jour). Un clic sur la notification ouvre la note.
+- **Même app fermée** (si la clé VAPID est configurée sur le Worker, voir « Déployer ») : l'app s'abonne aux notifications push du navigateur et envoie au Worker **seulement les heures** des rappels des 30 prochains jours, jamais leur texte. À chaque heure, le Worker (un Durable Object et son alarme, `worker/push.ts`) envoie une notification push vide ; le service worker de l'app se réveille, lit sur l'appareil quels rappels sont dus et les affiche. Les minuteries de la page restent actives : le premier des deux affiche le rappel, une seule fois. Sur iPhone, il faut avoir ajouté l'app à l'écran d'accueil. Sans clé, ou en `npm run dev`, les rappels ne sonnent que l'app ouverte, comme avant. Les rappels sont recalculés à chaque ouverture : une tâche ajoutée sur un autre appareil sonne ici après une ouverture de l'app ici.
 
 ## Google Agenda
 

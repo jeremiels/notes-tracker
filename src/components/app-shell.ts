@@ -22,7 +22,7 @@ import {
 import { ancestors, baseName, buildTree, joinPath, parentPath, rebase, within, type FolderNode } from '../notes/folders';
 import './note-tree';
 import type { NoteTree } from './note-tree';
-import { CalendarSync } from '../calendar/calendar-sync';
+import { CalendarSync, calendarSignature } from '../calendar/calendar-sync';
 import {
   abandonTask,
   cleanTaskMarkers,
@@ -79,7 +79,7 @@ import type { Goals } from './home-view';
 import { addEntry, mergeDaily, newTracker, type Entry, type Tracker } from '../sport/tracker';
 import { icon, iconUrl, isIconName, PAGE_ICONS, type IconName } from '../ui/icon';
 import { base } from '../ui/base';
-import { getIcon, getProps, getTemplateId, setIcon, setProp, visibleProps, type PropValue } from '../notes/frontmatter';
+import { getIcon, getProps, getTemplateId, setIcon, setProp, splitFrontmatter, visibleProps, type PropValue } from '../notes/frontmatter';
 import { TEMPLATES, previewBlocks, templateById, uniqueName, type Field, type Template } from '../notes/templates';
 import './note-properties';
 import './rapid-log';
@@ -846,7 +846,7 @@ export class AppShell extends LitElement {
 
   private syncIndex() {
     this.tasks = this.index.all;
-    this.trackers = this.index.trackers.sort((a, b) => a.noteName.localeCompare(b.noteName));
+    this.trackers = this.index.trackers;
     this.bookmarks = this.index.bookmarks(this.space);
     this.habits = this.index.habits(this.space);
     this.ideas = this.index.ideas(this.space);
@@ -1038,8 +1038,13 @@ export class AppShell extends LitElement {
   }
 
   /** Pushes dated tasks to Google Calendar, debounced. Only once every note is indexed. */
+  /** The tasks as last sent to the calendar (see calendarSignature). */
+  private syncedTasks = '';
+
   private scheduleSync(delay = SYNC_DELAY) {
     if (!this.signedIn || !settings.calendar) return;
+    // After a local edit (a delay): no dated task changed, nothing to send. A sync re-reads every Drive note first.
+    if (delay && this.syncedTasks === calendarSignature(this.index.all)) return;
     clearTimeout(this.syncTimer);
     this.syncTimer = window.setTimeout(() => void this.syncCalendar(), delay);
   }
@@ -1053,7 +1058,9 @@ export class AppShell extends LitElement {
       await this.flush();
       if (!(await this.reloadNotes())) return void (this.syncState = 'Agenda non synchronisé');
     }
-    const r = await this.run(() => this.calendar.sync(this.store, this.index.all));
+    const tasks = this.index.all;
+    const r = await this.run(() => this.calendar.sync(this.store, tasks));
+    if (r) this.syncedTasks = calendarSignature(tasks);
     this.syncState = r
       ? `Agenda à jour ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
       : 'Agenda non synchronisé';
@@ -1969,8 +1976,36 @@ export class AppShell extends LitElement {
     return this.shadowRoot?.querySelector<CommandPalette>('command-palette');
   }
 
+  private memos = new Map<string, { deps: unknown[]; value: unknown }>();
+
+  /**
+   * `make()`, run again only when one of `deps` changed (compared by identity). The shell
+   * renders on every keystroke: lists derived from every note are rebuilt only when they change,
+   * and the same array back means the child view doesn't re-render either.
+   */
+  private memo<T>(key: string, deps: unknown[], make: () => T): T {
+    const m = this.memos.get(key);
+    if (m && m.deps.length === deps.length && m.deps.every((d, i) => Object.is(d, deps[i]))) return m.value as T;
+    const value = make();
+    this.memos.set(key, { deps, value });
+    return value;
+  }
+
+  /** The open note's front matter: what its properties, icon, template and space are read from. */
+  private get front(): string {
+    return this.memo('front', [this.content], () => splitFrontmatter(this.content).front);
+  }
+
   /** What the Ctrl+K palette offers: actions, notes, then open tasks. */
   private get commands(): Command[] {
+    return this.memo(
+      'commands',
+      [this.space, this.current, this.view, this.front, this.signedIn, settings.calendar, this.proseNotes, this.index.version, this.tasks],
+      () => this.buildCommands(),
+    );
+  }
+
+  private buildCommands(): Command[] {
     const nav = (v: View, i: IconName): Command => ({
       id: `view:${v}`,
       label: VIEW_LABELS[v],
@@ -2284,6 +2319,10 @@ export class AppShell extends LitElement {
 
   /** The open note's properties: its template's fields, then any other front matter key as text. */
   private get fields(): Field[] {
+    return this.memo('fields', [this.front], () => this.buildFields());
+  }
+
+  private buildFields(): Field[] {
     const props = visibleProps(this.content);
     const own = this.template?.fields ?? [];
     const extra = [...props.keys()]
@@ -2293,7 +2332,7 @@ export class AppShell extends LitElement {
   }
 
   private get template() {
-    return templateById(getTemplateId(this.content) ?? '');
+    return this.memo('template', [this.front], () => templateById(getTemplateId(this.content) ?? ''));
   }
 
   private onProp(e: CustomEvent<{ key: string; value: PropValue }>) {
@@ -2385,17 +2424,35 @@ export class AppShell extends LitElement {
   private get visibleNotes(): NoteMeta[] {
     const f = this.tagFilter;
     const notes = this.spaceNotes;
-    return f ? notes.filter((n) => hasTag(this.index.tags(n.id), f)) : notes;
+    return this.memo('visibleNotes', [notes, f, this.index.version], () =>
+      f ? notes.filter((n) => hasTag(this.index.tags(n.id), f)) : notes,
+    );
   }
 
   /** The sidebar's folders and notes. Empty folders show in both spaces, but not while a tag filters the list. */
   private get tree(): FolderNode {
-    return buildTree(this.visibleNotes, this.folders, this.notes, !this.tagFilter);
+    const visible = this.visibleNotes;
+    return this.memo('tree', [visible, this.folders, this.notes, this.tagFilter], () =>
+      buildTree(visible, this.folders, this.notes, !this.tagFilter),
+    );
+  }
+
+  /** A note's icon in the sidebar tree; a new function only when templates may have changed, so the tree re-renders then. */
+  private get treeGlyph() {
+    return this.memo('treeGlyph', [this.index.version], () => (id: string) => this.noteIcon(this.index.template(id)));
+  }
+
+  /** Lookups handed to views; new functions only when the index changed, so the views re-render then and only then. */
+  private get indexFns() {
+    return this.memo('indexFns', [this.index.version], () => ({
+      spaceOf: (id: string) => this.index.space(id),
+      excerpt: (id: string) => this.index.excerpt(id),
+    }));
   }
 
   /** Folders holding at least one note, hidden ones (sport trackers…) included: they can't be deleted. */
   private get usedFolders(): Set<string> {
-    return new Set(this.notes.flatMap((n) => ancestors(folderOf(n))));
+    return this.memo('usedFolders', [this.notes], () => new Set(this.notes.flatMap((n) => ancestors(folderOf(n)))));
   }
 
   private async newRootFolder() {
@@ -2406,12 +2463,17 @@ export class AppShell extends LitElement {
 
   /** Notes of the active space. */
   private get spaceNotes(): NoteMeta[] {
-    return this.proseNotes.filter((n) => this.index.space(n.id) === this.space);
+    const prose = this.proseNotes;
+    return this.memo('spaceNotes', [prose, this.space, this.index.version], () =>
+      prose.filter((n) => this.index.space(n.id) === this.space),
+    );
   }
 
   /** Tasks of the active space (the home calendar shows both). */
   private get spaceTasks(): Task[] {
-    return this.tasks.filter((t) => this.index.space(t.noteId) === this.space);
+    return this.memo('spaceTasks', [this.tasks, this.space, this.index.version], () =>
+      this.tasks.filter((t) => this.index.space(t.noteId) === this.space),
+    );
   }
 
   /** Shows the other space: its notes, tasks, tags and home, in its color. */
@@ -2595,7 +2657,7 @@ export class AppShell extends LitElement {
                   .currentId=${this.current?.id}
                   .open=${this.openFolders}
                   .used=${this.usedFolders}
-                  .glyph=${(id: string) => this.noteIcon(this.index.template(id))}
+                  .glyph=${this.treeGlyph}
                   .emptyText=${this.tagFilter ? 'Aucune note avec ce tag' : 'Aucune note'}
                   @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
                   @toggle-folder=${(e: CustomEvent<string>) => this.toggleFolder(e.detail)}
@@ -2923,7 +2985,7 @@ export class AppShell extends LitElement {
           .tasks=${this.spaceTasks}
           .allTasks=${this.tasks}
           .space=${this.space}
-          .spaceOf=${(id: string) => this.index.space(id)}
+          .spaceOf=${this.indexFns.spaceOf}
           .events=${this.events}
           .dailyNotes=${this.index.dailyNotes(this.space)}
           .dailyKey=${DAILY_KEY}
@@ -2937,8 +2999,8 @@ export class AppShell extends LitElement {
           .loadingLinks=${this.previewing}
           @add-link=${(e: CustomEvent<{ url: string }>) => this.addLink(e.detail.url)}
           @set-goals=${this.setGoals}
-          .noteIcon=${(id: string) => this.noteIcon(this.index.template(id))}
-          .excerpt=${(id: string) => this.index.excerpt(id)}
+          .noteIcon=${this.treeGlyph}
+          .excerpt=${this.indexFns.excerpt}
           @toggle=${this.toggleTask}
           @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
           @new-note=${() => this.create()}

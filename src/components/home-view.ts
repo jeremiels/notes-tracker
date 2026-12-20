@@ -1,5 +1,6 @@
 import { LitElement, css, html, nothing, svg, type TemplateResult } from 'lit';
 import { live } from 'lit/directives/live.js';
+import { frDate } from '../dates';
 import { base } from '../ui/base';
 import { icon } from '../ui/icon';
 import { title, type NoteMeta } from '../storage/types';
@@ -39,8 +40,8 @@ const TASKS = 6;
 const LINKS = 4;
 
 const fmt = (n: number, digits = 1) => n.toLocaleString('fr-FR', { maximumFractionDigits: digits });
-const longDay = (d: Date) => d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
-const shortDay = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+const longDay = (d: Date) => frDate({ weekday: 'long', day: 'numeric', month: 'long' }).format(d);
+const shortDay = (d: string) => frDate({ day: 'numeric', month: 'short' }).format(new Date(`${d}T12:00:00`));
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const plural = (n: number, one: string, many = `${one}s`) => `${fmt(n, 0)} ${n > 1 ? many : one}`;
 
@@ -322,7 +323,7 @@ export class HomeView extends LitElement {
               title=${`${shortDay(d.date)} : ${fmt(d.total, 0)} pas`}
             >
               <i style="height: ${Math.max(4, (d.total / top) * 100)}%"></i
-              ><small>${new Date(`${d.date}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'narrow' })}</small></span
+              ><small>${frDate({ weekday: 'narrow' }).format(new Date(`${d.date}T12:00:00`))}</small></span
             >`,
         )}
       </div>
@@ -504,9 +505,9 @@ export class HomeView extends LitElement {
       <div class="days">
         ${days.map((d) => {
           const date = new Date(`${d.date}T12:00:00`);
-          const name = `${cap(date.toLocaleDateString('fr-FR', { weekday: 'short' }).replace('.', ''))} ${date.getDate()}`;
+          const name = `${cap(frDate({ weekday: 'short' }).format(date).replace('.', ''))} ${date.getDate()}`;
           const daily = this.dailyNotes.has(d.date);
-          const long = date.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+          const long = frDate({ weekday: 'long', day: 'numeric', month: 'long' }).format(date);
           return html`<div class="day ${d.date === today ? 'today' : ''} ${d.date < today ? 'past' : ''}">
             <button
               class="d-name ${daily ? 'has-daily' : ''}"
@@ -529,8 +530,7 @@ export class HomeView extends LitElement {
   private renderHabits(today: string) {
     const start = weekStart(today);
     const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
-    const dayLabel = (d: string) =>
-      new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+    const dayLabel = (d: string) => frDate({ weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${d}T12:00:00`));
     const left = this.habits.filter((h) => !h.done.has(today)).length;
     return html` <article class="card habits">
       <p class="label">
@@ -662,7 +662,7 @@ export class HomeView extends LitElement {
 
   /** One square per day over six months, darker with more kilometers. */
   private renderHeatmap(trackers: Tracker[], today: string, km: ReturnType<typeof distanceSummary>) {
-    const totals = totalsByDay(trackers);
+    const totals = this.distance(today).totals;
     return html` <article class="card heat">
       <p class="label">
         ${icon('flame')}Régularité
@@ -671,7 +671,7 @@ export class HomeView extends LitElement {
           ${fmt(totals.size ? [...totals.values()].reduce((a, b) => a + b, 0) : 0, 0)} km au total</span
         >
       </p>
-      ${this.heatGrid(totals, today, HEAT_WEEKS.wide, 'wide')} ${this.heatGrid(totals, today, HEAT_WEEKS.narrow, 'narrow')}
+      ${this.heatGrids(trackers, totals, today)}
       <div class="legend">
         <span class="read"
           >${this.hoverDay ? html`<b>${fmt(this.hoverDay.total)} km</b> · ${cap(longDay(new Date(`${this.hoverDay.date}T12:00:00`)))}` : html`&nbsp;`}</span
@@ -679,6 +679,17 @@ export class HomeView extends LitElement {
         <span class="scale">Moins ${[0, 1, 2, 3, 4].map((l) => html`<i class="cell l${l}"></i>`)} Plus</span>
       </div>
     </article>`;
+  }
+
+  private heatCache?: { trackers: Tracker[]; today: string; grids: TemplateResult };
+
+  /** Both grids (wide and narrow screens), built again only when the trackers or the day change, not on hover. */
+  private heatGrids(trackers: Tracker[], totals: Map<string, number>, today: string) {
+    const c = this.heatCache;
+    if (c?.trackers === trackers && c.today === today) return c.grids;
+    const grids = html`${this.heatGrid(totals, today, HEAT_WEEKS.wide, 'wide')} ${this.heatGrid(totals, today, HEAT_WEEKS.narrow, 'narrow')}`;
+    this.heatCache = { trackers, today, grids };
+    return grids;
   }
 
   private heatGrid(totals: Map<string, number>, today: string, weeks: number, cls: string) {
@@ -704,7 +715,7 @@ export class HomeView extends LitElement {
         const month = week[0]!.date.slice(0, 7);
         const label =
           month !== lastMonth && week[0]!.date.slice(8) <= '07'
-            ? svg`<text class="month" x=${L + w * (C + G)} y="10">${new Date(`${month}-15`).toLocaleDateString('fr-FR', { month: 'short' })}</text>`
+            ? svg`<text class="month" x=${L + w * (C + G)} y="10">${frDate({ month: 'short' }).format(new Date(`${month}-15`))}</text>`
             : '';
         lastMonth = month;
         return svg`${label}${week.map((c, d) =>
@@ -717,10 +728,27 @@ export class HomeView extends LitElement {
     </svg>`;
   }
 
-  render() {
-    const today = isoDay();
+  private distanceCache?: {
+    source: Tracker[];
+    today: string;
+    trackers: Tracker[];
+    km?: ReturnType<typeof distanceSummary>;
+    totals: Map<string, number>;
+  };
+
+  /** The sport figures of the page, computed again only when the trackers or the day change (not on hover). */
+  private distance(today: string) {
+    const c = this.distanceCache;
+    if (c?.source === this.trackers && c.today === today) return c;
     const trackers = homeDistance(this.trackers);
     const km = trackers.length ? distanceSummary(trackers, today, WEEKS) : undefined;
+    this.distanceCache = { source: this.trackers, today, trackers, km, totals: totalsByDay(trackers) };
+    return this.distanceCache;
+  }
+
+  render() {
+    const today = isoDay();
+    const { trackers, km } = this.distance(today);
     return html` ${this.renderHead(today, km)}
       <div class="grid">
         ${this.renderWeek(today)}

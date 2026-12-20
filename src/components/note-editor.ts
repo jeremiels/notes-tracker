@@ -42,6 +42,8 @@ export class NoteEditor extends LitElement {
   private editor?: Editor;
   /** Front matter of the current note, put back in front of the body on each change. */
   private front = '';
+  /** The Markdown last sent in a `change` event: when it comes back as `markdown`, the editor already shows it. */
+  private emitted?: string;
 
   constructor() {
     super();
@@ -86,7 +88,10 @@ export class NoteEditor extends LitElement {
       ],
       content: body,
       contentType: 'markdown',
-      onUpdate: ({ editor }) => this.dispatchEvent(new CustomEvent('change', { detail: this.front + editor.getMarkdown() })),
+      onUpdate: ({ editor }) => {
+        this.emitted = this.front + editor.getMarkdown();
+        this.dispatchEvent(new CustomEvent('change', { detail: this.emitted }));
+      },
     });
   }
 
@@ -101,11 +106,14 @@ export class NoteEditor extends LitElement {
     if (changed.has('noteId') && changed.get('noteId') !== undefined) {
       const { front, body } = splitFrontmatter(this.markdown);
       this.front = front;
+      this.emitted = this.markdown;
       return replaceDoc(this.editor, body);
     }
-    if (!changed.has('markdown') || this.markdown === this.full) return;
+    // Serializing the document is the costly part of a keystroke: skip it when `markdown` is our own echo.
+    if (!changed.has('markdown') || this.markdown === this.emitted || this.markdown === this.full) return;
     const { front, body } = splitFrontmatter(this.markdown);
     this.front = front;
+    this.emitted = this.markdown;
     if (body !== this.editor.getMarkdown()) {
       this.editor.commands.setContent(body, { contentType: 'markdown', emitUpdate: false });
     }

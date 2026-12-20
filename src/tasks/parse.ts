@@ -160,6 +160,8 @@ export function completeTask(markdown: string, line: number, done: boolean, toda
  * returns the Markdown with its next occurrence added, as `completeTask` does from the task lists.
  */
 export function recurAfterEdit(before: string, after: string, today = isoDay()): string | undefined {
+  // Runs on every keystroke: most edits check no box, and need no parsing.
+  if (checkedCount(after) <= checkedCount(before)) return undefined;
   const old = new Map(parseTasks('', '', before).map((t) => [t.line, t]));
   for (const t of parseTasks('', '', after)) {
     const was = old.get(t.line);
@@ -169,6 +171,9 @@ export function recurAfterEdit(before: string, after: string, today = isoDay()):
   }
   return undefined;
 }
+
+const CHECKED = /^\s*[-*+]\s+\[[xX]\]\s/gm;
+const checkedCount = (markdown: string) => markdown.match(CHECKED)?.length ?? 0;
 
 const isStruck = (body: string) => /^~~.+~~$/.test(body.trim());
 

@@ -59,6 +59,9 @@ export function filterCommands(commands: Command[], query: string, limit = 50): 
   );
 }
 
+/** Pause in typing before the full-text search runs. */
+const SEARCH_DELAY = 120;
+
 /**
  * Linear-style command palette (Ctrl/⌘ K). Set `commands`, call `show()`.
  * `search`, if set, adds results computed from the query (full-text matches), after the commands.
@@ -70,13 +73,17 @@ export class CommandPalette extends LitElement {
     search: { attribute: false },
     open: { state: true },
     query: { state: true },
+    searched: { state: true },
     active: { state: true },
   };
   declare commands: Command[];
   declare search?: (query: string) => Command[];
-  private cache?: { query: string; commands: Command[]; search?: unknown; results: Command[] };
+  private cache?: { query: string; searched: string; commands: Command[]; search?: unknown; results: Command[] };
   declare open: boolean;
   declare query: string;
+  /** The query the full-text search last ran on: it follows `query` once typing pauses (it reads every note). */
+  declare searched: string;
+  private searchTimer?: number;
   declare active: number;
   private opener?: Element | null;
 
@@ -85,12 +92,14 @@ export class CommandPalette extends LitElement {
     this.commands = [];
     this.open = false;
     this.query = '';
+    this.searched = '';
     this.active = 0;
   }
 
   async show() {
     this.opener = document.activeElement;
     this.query = '';
+    this.searched = '';
     this.active = 0;
     this.open = true;
     await this.updateComplete;
@@ -105,12 +114,16 @@ export class CommandPalette extends LitElement {
 
   private get results() {
     const c = this.cache;
-    if (c && c.query === this.query && c.commands === this.commands && c.search === this.search) return c.results;
+    if (c && c.query === this.query && c.searched === this.searched && c.commands === this.commands && c.search === this.search)
+      return c.results;
     const found = filterCommands(this.commands, this.query);
     const shown = new Set(found.map((r) => r.target).filter(Boolean));
-    const extra = this.query.trim().length > 1 ? (this.search?.(this.query) ?? []).filter((r) => !r.target || !shown.has(r.target)) : [];
+    const extra =
+      this.query.trim().length > 1 && this.searched.trim().length > 1
+        ? (this.search?.(this.searched) ?? []).filter((r) => !r.target || !shown.has(r.target))
+        : [];
     const results = [...found, ...extra];
-    this.cache = { query: this.query, commands: this.commands, search: this.search, results };
+    this.cache = { query: this.query, searched: this.searched, commands: this.commands, search: this.search, results };
     return results;
   }
 
@@ -149,6 +162,8 @@ export class CommandPalette extends LitElement {
               @input=${(e: Event) => {
                 this.query = (e.target as HTMLInputElement).value;
                 this.active = 0;
+                clearTimeout(this.searchTimer);
+                this.searchTimer = window.setTimeout(() => (this.searched = this.query), SEARCH_DELAY);
               }}
               @keydown=${this.onKey}
               role="combobox"

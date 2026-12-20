@@ -1,5 +1,5 @@
 import { afterEach, assert, test, vi } from 'vitest';
-import { CalendarSync, toEvent } from './calendar-sync';
+import { CalendarSync, calendarSignature, toEvent } from './calendar-sync';
 import { parseTasks } from '../tasks/parse';
 import type { Config, NoteStore } from '../storage/types';
 
@@ -45,4 +45,13 @@ test('sync creates, updates and deletes only its own events', async () => {
     'DELETE /calendars/cal1/events/e2',
     'POST /calendars/cal1/events',
   ]);
+});
+
+test('calendarSignature changes only with what the calendar shows', () => {
+  const sig = (text: string) => calendarSignature(parseTasks('n1', 'Note.md', text));
+  const base = sig('- [ ] Appeler Anna @20-12-2026\n- [ ] Sans date\n\nDu texte');
+  assert.equal(sig('- [ ] Appeler Anna @20-12-2026\n- [ ] Sans date\n\nDu texte modifié'), base);
+  assert.equal(sig('- [ ] Appeler Anna @20-12-2026\n- [ ] Sans date, renommée\n\nDu texte'), base);
+  assert.notEqual(sig('- [ ] Appeler Anna @21-12-2026\n- [ ] Sans date\n\nDu texte'), base);
+  assert.notEqual(sig('- [x] Appeler Anna @20-12-2026\n- [ ] Sans date\n\nDu texte'), base);
 });

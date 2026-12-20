@@ -49,6 +49,16 @@ export function toEvent(t: Task): Omit<CalEvent, 'id'> {
   };
 }
 
+/** What the calendar shows of the tasks: when it is unchanged after an edit, there is nothing to sync. */
+export function calendarSignature(tasks: Task[]): string {
+  return JSON.stringify(
+    tasks
+      .filter((t) => t.date)
+      .map((t) => [t.key, toEvent(t)] as const)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+}
+
 const same = (a: Omit<CalEvent, 'id'>, b: CalEvent) =>
   a.summary === b.summary &&
   a.description === b.description &&

@@ -808,7 +808,8 @@ export class HomeView extends LitElement {
         justify-content: space-between;
         gap: 1rem 2rem;
         flex-wrap: wrap;
-        margin: 2.25rem 0 1.5rem;
+        /* The same top as every page title (.page-title). */
+        margin: 2rem 0 1.5rem;
       }
       .eyebrow {
         margin: 0 0 0.5rem;
@@ -1233,6 +1234,7 @@ export class HomeView extends LitElement {
         padding: 2px;
         border-radius: 7px;
         background: var(--hover);
+        --seg-pill-radius: 5px;
       }
       .seg button {
         min-height: 22px;
@@ -1245,11 +1247,10 @@ export class HomeView extends LitElement {
         font-size: 0.75rem;
         font-weight: 550;
         cursor: pointer;
+        transition: color var(--fast) var(--ease);
       }
       .seg button.on {
-        background: var(--bg-elev);
         color: var(--text);
-        box-shadow: var(--shadow-sm);
       }
       .g-km {
         border: 0;
@@ -1511,11 +1512,15 @@ export class HomeView extends LitElement {
       .n-go {
         color: var(--muted);
         opacity: 0;
-        transition: opacity var(--fast) var(--ease);
+        translate: -3px 3px;
+        transition:
+          opacity var(--fast) var(--ease),
+          translate var(--medium) var(--ease);
       }
       .recent button:hover .n-go,
       .recent button:focus-visible .n-go {
         opacity: 1;
+        translate: 0 0;
         color: var(--accent);
       }
 

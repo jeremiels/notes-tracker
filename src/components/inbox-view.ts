@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { base } from '../ui/base';
+import { liveAfterFirstPaint } from '../ui/motion';
 import { icon } from '../ui/icon';
 import { cleanIdea, stamp, type Idea } from '../inbox/inbox';
 import { isoDay } from '../tasks/parse';
@@ -212,6 +213,10 @@ export class InboxView extends LitElement {
     `;
   }
 
+  firstUpdated() {
+    liveAfterFirstPaint(this);
+  }
+
   static styles = [
     base,
     css`
@@ -275,7 +280,7 @@ export class InboxView extends LitElement {
         color: var(--muted);
       }
       kbd {
-        font: 11px var(--font);
+        font: 0.79rem var(--font);
         padding: 1px 5px;
         box-shadow:
           0 0 0 1px var(--line-strong),
@@ -514,6 +519,16 @@ export class InboxView extends LitElement {
           margin: 0.3rem 0 0 -0.5rem;
           opacity: 1;
           visibility: visible;
+        }
+      }
+      /* An item added while the list is on screen slides in. */
+      :host([data-live]) .idea {
+        transition:
+          opacity var(--medium) var(--ease),
+          translate var(--medium) var(--ease);
+        @starting-style {
+          opacity: 0;
+          translate: 0 6px;
         }
       }
     `,

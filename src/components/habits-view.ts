@@ -348,7 +348,7 @@ export class HabitsView extends LitElement {
       }
       tbody td,
       tbody th {
-        height: 42px;
+        min-height: 42px;
       }
 
       .box {

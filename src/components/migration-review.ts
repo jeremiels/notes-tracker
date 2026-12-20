@@ -214,6 +214,8 @@ export class MigrationReview extends LitElement {
     css`
       :host {
         display: block;
+        /* Its layout follows the width it gets, not the window's. */
+        container-type: inline-size;
       }
       .page-title small {
         font-size: 0.55em;
@@ -340,7 +342,7 @@ export class MigrationReview extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 0.3rem;
-        height: 28px;
+        min-height: 28px;
         padding: 0 0.55rem;
         border: 0;
         border-radius: var(--radius-sm);
@@ -384,7 +386,7 @@ export class MigrationReview extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 0.35rem;
-        height: 28px;
+        min-height: 28px;
         padding: 0 0.65rem;
         border: 0;
         border-radius: 999px;
@@ -450,7 +452,7 @@ export class MigrationReview extends LitElement {
         margin-top: 0.4rem;
         font-size: 0.85rem;
       }
-      @media (max-width: 720px) {
+      @container (width < 600px) {
         .task {
           grid-template-columns: 16px 1fr;
         }

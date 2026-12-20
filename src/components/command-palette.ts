@@ -2,6 +2,7 @@ import { LitElement, css, html, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { icon, type IconName } from '../ui/icon';
 import { base } from '../ui/base';
+import { motionEnd } from '../ui/motion';
 
 export interface Command {
   id: string;
@@ -72,6 +73,7 @@ export class CommandPalette extends LitElement {
     commands: { attribute: false },
     search: { attribute: false },
     open: { state: true },
+    closing: { state: true },
     query: { state: true },
     searched: { state: true },
     active: { state: true },
@@ -80,6 +82,8 @@ export class CommandPalette extends LitElement {
   declare search?: (query: string) => Command[];
   private cache?: { query: string; searched: string; commands: Command[]; search?: unknown; results: Command[] };
   declare open: boolean;
+  /** Closed, still rendered while its exit transition runs. */
+  declare closing: boolean;
   declare query: string;
   /** The query the full-text search last ran on: it follows `query` once typing pauses (it reads every note). */
   declare searched: string;
@@ -90,6 +94,7 @@ export class CommandPalette extends LitElement {
     super();
     this.commands = [];
     this.open = false;
+    this.closing = false;
     this.query = '';
     this.searched = '';
     this.active = 0;
@@ -116,9 +121,18 @@ export class CommandPalette extends LitElement {
 
   hide() {
     if (!this.open) return;
-    this.dialog?.close();
     this.open = false;
+    this.closing = true;
+    this.dialog?.close();
   }
+
+  /** Esc, a click outside or hide(): stays rendered until the exit transition ends. */
+  private onClose = async (e: Event) => {
+    this.open = false;
+    this.closing = true;
+    await motionEnd(e.currentTarget as Element);
+    if (!this.open) this.closing = false;
+  };
 
   private get results() {
     const c = this.cache;
@@ -155,13 +169,13 @@ export class CommandPalette extends LitElement {
   }
 
   render() {
-    if (!this.open) return nothing;
+    if (!this.open && !this.closing) return nothing;
     const results = this.results;
     let section = '';
     return html`
       <dialog
         aria-label="Palette de commandes"
-        @close=${() => (this.open = false)}
+        @close=${this.onClose}
         @pointerdown=${(e: Event) => e.target === e.currentTarget && this.hide()}
       >
         <div class="panel">
@@ -237,10 +251,14 @@ export class CommandPalette extends LitElement {
         max-height: none;
         margin: 0;
         border: 0;
-        padding: 14vh 0 0;
+        padding: 14dvh 0 0;
         background: none;
         color: inherit;
         overscroll-behavior: contain;
+        /* Stays shown, in the top layer, while the panel's exit runs. */
+        transition-property: display, overlay;
+        transition-duration: var(--fast);
+        transition-behavior: allow-discrete;
       }
       dialog[open] {
         display: flex;
@@ -252,11 +270,21 @@ export class CommandPalette extends LitElement {
         backdrop-filter: blur(2px);
         overflow: hidden;
         overscroll-behavior: contain;
-        animation: fade var(--fast) var(--ease);
+        opacity: 0;
+        transition-property: opacity, display, overlay;
+        transition-duration: var(--fast);
+        transition-timing-function: var(--ease);
+        transition-behavior: allow-discrete;
+      }
+      dialog[open]::backdrop {
+        opacity: 1;
+        @starting-style {
+          opacity: 0;
+        }
       }
       .panel {
         width: min(640px, calc(100vw - 24px));
-        max-height: 60vh;
+        max-height: 60dvh;
         display: flex;
         flex-direction: column;
         background: var(--bg-elev);
@@ -267,14 +295,30 @@ export class CommandPalette extends LitElement {
           0 4px 8px rgb(0 0 0 / 0.08),
           0 24px 64px -8px color-mix(in srgb, var(--accent) 25%, rgb(0 0 0 / 0.45));
         overflow: hidden;
-        animation: pop var(--fast) var(--ease);
+        /* Closed state: the exit runs to it, @starting-style below starts the entry from it. */
+        opacity: 0;
+        translate: 0 -6px;
+        scale: 0.98;
+        transition-property: opacity, translate, scale;
+        transition-duration: var(--fast);
+        transition-timing-function: var(--ease);
+      }
+      dialog[open] .panel {
+        opacity: 1;
+        translate: 0 0;
+        scale: 1;
+        @starting-style {
+          opacity: 0;
+          translate: 0 -6px;
+          scale: 0.98;
+        }
       }
       .search {
         flex: none;
         display: flex;
         align-items: center;
         gap: 10px;
-        height: 52px;
+        min-height: 52px;
         padding: 0 16px;
         border-bottom: 1px solid var(--line);
         color: var(--accent);
@@ -283,9 +327,9 @@ export class CommandPalette extends LitElement {
         flex: 1;
         min-width: 0;
         border: 0;
-        outline: 0;
+        outline: 2px solid transparent;
         background: none;
-        font-size: 15px;
+        font-size: 1.07rem;
         color: var(--text);
       }
       .search input::placeholder {
@@ -310,7 +354,7 @@ export class CommandPalette extends LitElement {
         display: flex;
         align-items: center;
         gap: 10px;
-        height: 38px;
+        min-height: 38px;
         padding: 0 10px;
         border-radius: var(--radius);
         cursor: pointer;
@@ -331,9 +375,9 @@ export class CommandPalette extends LitElement {
         color: var(--accent);
       }
       li.head {
-        height: 28px;
+        min-height: 28px;
         padding-top: 6px;
-        font-size: 12px;
+        font-size: 0.86rem;
         font-weight: 500;
         color: var(--muted);
         cursor: default;
@@ -350,7 +394,7 @@ export class CommandPalette extends LitElement {
         white-space: nowrap;
       }
       .hint {
-        font-size: 12px;
+        font-size: 0.86rem;
         color: var(--muted);
       }
       li.two {
@@ -370,7 +414,7 @@ export class CommandPalette extends LitElement {
         gap: 2px;
       }
       .detail {
-        font-size: 12.5px;
+        font-size: 0.89rem;
         line-height: 1.45;
         color: var(--muted);
         display: -webkit-box;
@@ -386,23 +430,12 @@ export class CommandPalette extends LitElement {
       li.active .detail {
         color: var(--text-2);
       }
-      @keyframes fade {
-        from {
-          opacity: 0;
-        }
-      }
-      @keyframes pop {
-        from {
-          opacity: 0;
-          transform: translateY(-6px) scale(0.98);
-        }
-      }
       @media (max-width: 720px) {
         dialog {
           padding-top: 8px;
         }
         .panel {
-          max-height: 70vh;
+          max-height: 70dvh;
         }
       }
     `,

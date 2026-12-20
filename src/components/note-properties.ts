@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { icon } from '../ui/icon';
 import { base } from '../ui/base';
+import { Popup } from '../ui/popup';
 import type { PropValue } from '../notes/frontmatter';
 import type { Field, Option } from '../notes/templates';
 
@@ -24,33 +25,18 @@ export class NoteProperties extends LitElement {
   static properties = {
     fields: { attribute: false },
     values: { attribute: false },
-    open: { state: true },
   };
 
   declare fields: Field[];
   declare values: Map<string, PropValue>;
-  /** Key of the select whose menu is open. */
-  declare open?: string;
+  /** The select whose menu is open, by field key. */
+  private menu = new Popup<string>(this, '.menu');
 
   constructor() {
     super();
     this.fields = [];
     this.values = new Map();
   }
-
-  connectedCallback() {
-    super.connectedCallback();
-    document.addEventListener('pointerdown', this.outside);
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    document.removeEventListener('pointerdown', this.outside);
-  }
-
-  private outside = (e: Event) => {
-    if (this.open && !e.composedPath().some((el) => el instanceof HTMLElement && el.classList.contains('select'))) this.open = undefined;
-  };
 
   private emit(key: string, value: PropValue) {
     this.dispatchEvent(new CustomEvent('prop-change', { detail: { key, value }, bubbles: true, composed: true }));
@@ -96,16 +82,17 @@ export class NoteProperties extends LitElement {
     const v = asText(this.values.get(f.key));
     const options = f.options ?? [];
     const pick = (value: string) => {
-      this.open = undefined;
+      this.menu.close();
       this.emit(f.key, value);
     };
     return html`<div class="value select">
       <button
         class="select-btn"
         aria-haspopup="listbox"
-        aria-expanded=${this.open === f.key}
+        aria-expanded=${this.menu.is(f.key)}
         aria-label=${f.label}
-        @click=${() => (this.open = this.open === f.key ? undefined : f.key)}
+        @pointerdown=${this.menu.press}
+        @click=${(e: Event) => this.menu.toggle(f.key, e)}
       >
         ${
           v
@@ -117,8 +104,8 @@ export class NoteProperties extends LitElement {
         }
       </button>
       ${
-        this.open === f.key
-          ? html`<div class="menu" role="listbox" @keydown=${(e: KeyboardEvent) => e.key === 'Escape' && (this.open = undefined)}>
+        this.menu.is(f.key)
+          ? html`<div class="menu popup" popover role="listbox" aria-label=${f.label} @toggle=${this.menu.toggled}>
               ${options.map(
                 (o) =>
                   html`<button role="option" aria-selected=${o.value === v} @click=${() => pick(o.value)}>
@@ -194,6 +181,8 @@ export class NoteProperties extends LitElement {
     css`
       :host {
         display: block;
+        /* Its layout follows the width it gets, not the window's. */
+        container-type: inline-size;
       }
       .props {
         margin: 6px 0 30px;
@@ -215,7 +204,7 @@ export class NoteProperties extends LitElement {
         align-items: center;
         gap: 8px;
         color: var(--muted);
-        font-size: 11px;
+        font-size: 0.79rem;
         font-weight: 500;
         letter-spacing: 0.14em;
         text-transform: uppercase;
@@ -233,7 +222,7 @@ export class NoteProperties extends LitElement {
         gap: 6px;
         padding: 0 8px;
         border-radius: var(--radius);
-        font-size: 14px;
+        font-size: 1rem;
         min-width: 0;
         transition: background var(--fast) var(--ease);
       }
@@ -242,13 +231,13 @@ export class NoteProperties extends LitElement {
       }
       .input {
         border: 0;
-        outline: 0;
+        outline: 2px solid transparent;
         background: none;
         padding: 0;
         min-width: 0;
         flex: 1;
-        height: 30px;
-        font-size: 14px;
+        min-height: 30px;
+        font-size: 1rem;
       }
       input.value {
         width: calc(100% + 8px);
@@ -290,7 +279,7 @@ export class NoteProperties extends LitElement {
       .select-btn {
         display: flex;
         align-items: center;
-        height: 30px;
+        min-height: 30px;
         padding: 0 8px;
         border: 0;
         background: none;
@@ -301,10 +290,10 @@ export class NoteProperties extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        height: 22px;
+        min-height: 22px;
         padding: 0 8px 0 7px;
         border-radius: 999px;
-        font-size: 13px;
+        font-size: 0.93rem;
         font-weight: 500;
         background: color-mix(in srgb, var(--c) 14%, transparent);
         color: color-mix(in srgb, var(--c) 75%, var(--text));
@@ -316,24 +305,18 @@ export class NoteProperties extends LitElement {
         background: var(--c);
       }
       .menu {
-        position: absolute;
-        z-index: 30;
-        top: calc(100% + 4px);
-        left: 0;
         min-width: 200px;
-        padding: 4px;
-        background: var(--bg-elev);
-        border-radius: 8px;
-        box-shadow: var(--shadow-pop);
-        display: flex;
         flex-direction: column;
         gap: 1px;
+      }
+      .menu:popover-open {
+        display: flex;
       }
       .menu button {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        height: 32px;
+        min-height: 32px;
         padding: 0 8px;
         border: 0;
         border-radius: var(--radius);
@@ -349,7 +332,7 @@ export class NoteProperties extends LitElement {
       }
       .clear {
         color: var(--muted);
-        font-size: 13px;
+        font-size: 0.93rem;
         border-top: 1px solid var(--line) !important;
       }
       .list {
@@ -360,11 +343,11 @@ export class NoteProperties extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        height: 24px;
+        min-height: 24px;
         padding: 0 4px 0 3px;
         border-radius: 999px;
         background: var(--active);
-        font-size: 13px;
+        font-size: 0.93rem;
       }
       .avatar {
         display: grid;
@@ -374,7 +357,7 @@ export class NoteProperties extends LitElement {
         border-radius: 50%;
         background: var(--accent);
         color: var(--on-accent);
-        font-size: 10px;
+        font-size: 0.71rem;
         font-weight: 600;
       }
       .chip button {
@@ -399,9 +382,9 @@ export class NoteProperties extends LitElement {
       }
       .list .input {
         min-width: 120px;
-        height: 24px;
+        min-height: 24px;
       }
-      @media (max-width: 720px) {
+      @container (width < 600px) {
         .row {
           grid-template-columns: 120px 1fr;
         }

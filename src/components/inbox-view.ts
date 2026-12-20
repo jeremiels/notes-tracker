@@ -250,7 +250,7 @@ export class InboxView extends LitElement {
         min-width: 0;
         padding: 8px 0;
         border: 0;
-        outline: 0;
+        outline: 2px solid transparent;
         resize: none;
         background: none;
         color: var(--text);
@@ -259,14 +259,14 @@ export class InboxView extends LitElement {
       }
       .add textarea:focus,
       .add textarea:focus-visible {
-        outline: none;
+        outline: 2px solid transparent;
         box-shadow: none;
       }
       .add textarea::placeholder {
         color: var(--muted);
       }
       .add .btn {
-        height: 34px;
+        min-height: 34px;
         flex: none;
       }
       .hint {
@@ -388,7 +388,7 @@ export class InboxView extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 0.3rem;
-        height: 26px;
+        min-height: 26px;
         padding: 0 0.5rem;
         border: 0;
         border-radius: var(--radius-sm);
@@ -468,7 +468,7 @@ export class InboxView extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 0.35rem;
-        height: 28px;
+        min-height: 28px;
         padding: 0 0.65rem;
         border: 0;
         border-radius: 999px;

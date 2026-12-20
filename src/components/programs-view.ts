@@ -426,7 +426,7 @@ export class ProgramsView extends LitElement {
         height: 14px;
       }
       .no-start .field {
-        height: 28px;
+        min-height: 28px;
       }
 
       /* Strip of weeks, grouped by phase. */
@@ -458,7 +458,7 @@ export class ProgramsView extends LitElement {
       .cell {
         flex: 1;
         min-width: 0;
-        height: 30px;
+        min-height: 30px;
         padding: 0;
         border: 0;
         border-radius: 5px;
@@ -603,7 +603,7 @@ export class ProgramsView extends LitElement {
           gap: 2px;
         }
         .cell {
-          height: 26px;
+          min-height: 26px;
         }
         .cell span {
           display: none;

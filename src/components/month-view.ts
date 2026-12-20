@@ -314,7 +314,7 @@ export class MonthView extends LitElement {
         gap: 0.3rem;
         flex: none;
         width: 4.2rem;
-        height: 34px;
+        min-height: 34px;
         padding: 0 0 0 4px;
         border: 0;
         background: none;
@@ -376,7 +376,7 @@ export class MonthView extends LitElement {
       .write {
         flex: 1 1 10rem;
         min-width: 8rem;
-        height: 28px;
+        min-height: 28px;
         padding: 0 0.4rem;
         border: 1px solid transparent;
         border-radius: var(--radius);
@@ -388,7 +388,7 @@ export class MonthView extends LitElement {
         background: var(--hover);
       }
       .write:focus {
-        outline: 0;
+        outline: 2px solid transparent;
         border-color: var(--accent);
         background: var(--bg-sunken);
         box-shadow: 0 0 0 3px var(--accent-soft);
@@ -404,7 +404,7 @@ export class MonthView extends LitElement {
         align-items: center;
         gap: 0.3rem;
         max-width: 100%;
-        height: 24px;
+        min-height: 24px;
         padding: 0 0.5rem;
         border: 0;
         border-radius: 999px;
@@ -533,7 +533,7 @@ export class MonthView extends LitElement {
       .add input {
         flex: 1;
         min-width: 0;
-        height: 30px;
+        min-height: 30px;
         padding: 0;
         border: 0;
         background: none;
@@ -541,7 +541,7 @@ export class MonthView extends LitElement {
         font: inherit;
       }
       .add input:focus {
-        outline: 0;
+        outline: 2px solid transparent;
       }
       .add:focus-within {
         color: var(--accent);

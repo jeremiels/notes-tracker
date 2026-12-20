@@ -143,7 +143,7 @@ export const pasteStyles = css`
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    height: 40px;
+    min-height: 40px;
     padding: 0 4px 0 12px;
     border-radius: var(--radius);
     background: var(--bg-sunken);
@@ -159,17 +159,17 @@ export const pasteStyles = css`
   .paste input {
     flex: 1;
     min-width: 0;
-    height: 100%;
+    align-self: stretch;
     border: 0;
     background: none;
-    outline: 0;
+    outline: 2px solid transparent;
     color: var(--text);
   }
   .paste input::placeholder {
     color: var(--muted);
   }
   .paste .btn {
-    height: 30px;
+    min-height: 30px;
   }
 `;
 

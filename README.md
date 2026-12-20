@@ -247,7 +247,7 @@ veille::
 
 **Aperçus et CORS.** Un navigateur ne peut pas lire le HTML d'un autre site, donc l'aperçu passe par un serveur. Réglages › _Veille : aperçus des liens_ :
 
-- **Par le serveur de l'app** (par défaut) : `/api/preview?url=…`, servi par Vite en `npm run dev` / `npm run preview`, et par le Worker Cloudflare `worker/index.ts` une fois déployé. Aucun service tiers ; seul le titre, l'image et la description sont renvoyés. Sur un hébergement statique sans ce serveur, les liens sont gardés sans aperçu.
+- **Par le serveur de l'app** (par défaut) : `/api/preview?url=…`, servi par Vite en `npm run dev` / `npm run preview`, et par le Worker Cloudflare `worker/index.ts` une fois déployé. Aucun service tiers ; seul le titre, l'image et la description sont renvoyés. Le serveur ne va chercher que des adresses web publiques (ni localhost ni réseau local) et, une fois déployé, accepte 30 aperçus par minute et par visiteur. Sur un hébergement statique sans ce serveur, les liens sont gardés sans aperçu.
 - **Par Microlink** : service externe (microlink.io) qui répond aux navigateurs, gratuit pour ~50 liens par jour. Il reçoit l'adresse des liens.
 - **Désactivés** : aucune requête.
 

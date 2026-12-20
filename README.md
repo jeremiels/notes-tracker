@@ -49,6 +49,22 @@ Tester en local avec le vrai runtime Cloudflare : `npm run cf:dev` (build puis `
 
 L'app demande le scope `drive` complet pour voir aussi les `.md` créés hors de l'app (Obsidian, Drive pour ordinateur). En mode *Testing*, Google demande de se reconnecter environ tous les 7 jours.
 
+## Adresses des pages
+
+Chaque page a sa propre adresse : les boutons Précédent et Suivant du navigateur, le bouton retour d’Android et le rechargement restent sur la bonne page, et un lien copié rouvre la même chose.
+
+| Page | Adresse |
+| --- | --- |
+| Accueil | `/` |
+| Inbox | `/inbox` |
+| Tâches | `/taches/aujourdhui`, `/taches/a-venir`, `/taches/sans-date`, `/taches/en-retard` (`/taches` : le dernier onglet) |
+| Journal | `/journal/20-12-2026` (note du jour), `/journal/mois/12-2026` (`/journal` : le dernier onglet) |
+| Collections | `/habitudes`, `/programmes`, `/sport`, `/evenements`, `/veille` |
+| Réglages | `/reglages` |
+| Une note | `/notes/Dossier/Sous-dossier/Titre` |
+
+L’espace Pro ajoute `?espace=pro` (sauf aux notes, qui ont leur espace). Le routeur (`src/router.ts`) utilise la Navigation API ; sur un navigateur qui ne l’a pas encore, il passe par l’History API. Le Worker et le service worker répondent `index.html` à toutes ces adresses.
+
 ## Liens entre notes
 
 Les liens sont ceux d'Obsidian : `[[Titre de la note]]`, `[[Titre|texte affiché]]`, `[[Titre#Section]]`, `[[Dossier/Titre]]`.

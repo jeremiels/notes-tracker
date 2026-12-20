@@ -67,6 +67,7 @@ import type { LinkTarget } from '../editor/wiki-link';
 import { hasTag, tagKey } from '../notes/tags';
 import { SPACES, SPACE_LABELS, getActiveSpace, getSpace, setActiveSpace, setSpace, type Space } from '../notes/spaces';
 import { EVENT_TEMPLATE, eventNote, type CulturalEvent, type EventFields } from '../events/events';
+import { PAGES, Router, parseRoute, routePath, type Page, type Route } from '../router';
 
 type View = 'home' | 'capture' | TaskView | 'review' | 'month' | 'habits' | 'programs' | 'sport' | 'events' | 'veille' | 'settings';
 
@@ -231,6 +232,18 @@ export class AppShell extends LitElement {
   private indexReady = false;
   private reminders = new Reminders();
   private reminderTimer?: number;
+  /** One URL per page (see router.ts): the screen follows back/forward, and the URL follows the screen. */
+  private router = new Router((url) => this.applyUrl(url));
+  /** The URL the app was opened at, read before the launch parameters (`?capture`, `?note=`…) are cleared. */
+  private startUrl = new URL(location.href);
+  /** False until the start URL is shown: the URL isn't written over before. */
+  private routed = false;
+  /** While a URL is being brought on screen, the steps in between don't go into the history. */
+  private applying = 0;
+  /** What the current history entry shows (`note:<id>`, `month:perso`, a path): a change of it is a new entry, otherwise the entry is updated. */
+  private routeKey = '';
+  /** A deep link opened while the storage waits for a click (Google sign-in, folder permission): shown once it opens. */
+  private pendingUrl?: URL;
 
   constructor() {
     super();
@@ -281,15 +294,16 @@ export class AppShell extends LitElement {
       void this.checkBackup();
     }, 3600e3);
     document.addEventListener('visibilitychange', this.onVisible);
+    this.router.start();
     this.ready = this.openStore();
-    void this.ready.then(() => this.importShared()).then(() => this.openFromUrl()).then(() => this.checkBackup());
+    void this.ready.then(() => this.importShared()).then(() => this.openFromUrl()).then(() => this.startRouting()).then(() => this.checkBackup());
   }
 
   /** Started from the app icon's « Capturer » shortcut (`/?capture`, `&text=` to fill it in): the box opens at once, before the notes load. */
   async firstUpdated() {
     const params = new URLSearchParams(location.search);
     if (!params.has('capture')) return;
-    history.replaceState(null, '', location.pathname);
+    this.router.go(location.pathname, true);
     await this.openCapture(params.get('text') ?? undefined);
   }
 
@@ -437,7 +451,7 @@ export class AppShell extends LitElement {
   private async openFromUrl() {
     const id = new URLSearchParams(location.search).get('note');
     if (!id) return;
-    history.replaceState(null, '', location.pathname);
+    this.router.go(location.pathname, true);
     await this.openById(id);
   }
 
@@ -472,6 +486,7 @@ export class AppShell extends LitElement {
     removeEventListener('online', this.onOnline);
     document.removeEventListener('visibilitychange', this.onOnline);
     clearInterval(this.retryTimer);
+    this.router.stop();
     this.unwatchStore();
     clearInterval(this.reminderTimer);
     this.reminders.clear();
@@ -541,13 +556,84 @@ export class AppShell extends LitElement {
       this.store = new LocalStore();
     }
     await this.refresh();
+    const pending = this.pendingUrl;
+    this.pendingUrl = undefined;
+    if (pending) await this.applyUrl(pending, true);
+  }
+
+  /**
+   * Shows the page of the URL the app was opened at (a deep link, a reload). A share or a reminder
+   * already chose what to show: the URL then just follows.
+   */
+  private async startRouting() {
+    if (['shared', 'note'].some((k) => this.startUrl.searchParams.has(k))) {
+      this.routed = true;
+      return this.syncUrl(true);
+    }
+    if (this.blocker) return void (this.pendingUrl = this.startUrl);
+    await this.applyUrl(this.startUrl, true);
+  }
+
+  /** Brings a URL on screen (back/forward, a link, the start URL), then writes the page's own URL in its place (« /journal » becomes today's date). */
+  private async applyUrl(url: URL, start = false) {
+    this.applying++;
+    try {
+      await this.applyRoute(parseRoute(url), start);
+    } finally {
+      this.applying--;
+    }
+    this.routed = true;
+    this.syncUrl(true);
+  }
+
+  private async applyRoute(route: Route | undefined, start: boolean) {
+    if (!route) return this.showView('home');
+    if (route.kind === 'note') {
+      const note = this.notes.find((n) => folderOf(n) === route.folder && title(n.name) === route.name);
+      if (note) return this.open(note);
+      this.notice = { text: `Note introuvable : « ${route.name} »` };
+      return this.showView('home');
+    }
+    // No `espace` in the URL: perso, except when the app is opened (the space kept on this device).
+    this.switchSpace(route.space ?? (start ? this.space : 'perso'));
+    if (route.kind === 'tasks') return this.showTasks();
+    if (route.kind === 'journal') return this.showJournal();
+    if (route.kind === 'day') return this.openDaily(route.day);
+    if (route.kind === 'month') return this.showMonth(route.month);
+    const persoOnly = COLLECTIONS.some((c) => c.view === route.page && c.persoOnly);
+    return this.showView(persoOnly && this.space === 'pro' ? 'home' : route.page);
+  }
+
+  /** The URL of what the screen shows, and what makes it a page of its own (see routeKey). */
+  private get route(): { path: string; key: string } {
+    const space = this.space;
+    if (this.current) {
+      const id = this.current.id;
+      const day = [...this.index.dailyNotes(space)].find(([, d]) => d === id)?.[0];
+      if (day) return { path: routePath({ kind: 'day', day, space }), key: `day:${space}:${day}` };
+      return { path: routePath({ kind: 'note', folder: folderOf(this.current), name: title(this.current.name) }), key: `note:${id}` };
+    }
+    // The month arrows update the entry instead of adding one per month.
+    if (this.view === 'month') return { path: routePath({ kind: 'month', month: this.shownMonth, space }), key: `month:${space}` };
+    const page: Page = this.view in PAGES ? (this.view as Page) : 'home';
+    const path = routePath({ kind: 'page', page, space });
+    return { path, key: path };
+  }
+
+  /** Writes the screen's URL: a new history entry when the page changed, the same entry otherwise (a renamed note). */
+  private syncUrl(replace?: boolean) {
+    if (!this.routed || this.applying || this.blocker) return;
+    const { path, key } = this.route;
+    const push = replace === undefined ? key !== this.routeKey : !replace;
+    this.routeKey = key;
+    this.router.go(path, !push);
   }
 
   /** Opened from the Android share sheet: .fit files go to the Sport view, a link to the reading list. */
   private async importShared() {
     const shared = new URLSearchParams(location.search).get('shared');
     if (!shared) return;
-    history.replaceState(null, '', location.pathname);
+    this.router.go(location.pathname, true);
     if (shared === 'text') {
       const texts = (await this.run(takeSharedTexts)) ?? [];
       await this.showView('capture');
@@ -1709,6 +1795,7 @@ export class AppShell extends LitElement {
   }
 
   updated(changed: Map<string, unknown>) {
+    this.syncUrl();
     if (changed.has('error') && this.error) {
       clearTimeout(this.toastTimer);
       this.toastTimer = window.setTimeout(() => (this.error = ''), TOAST_DELAY);
@@ -2181,6 +2268,7 @@ export class AppShell extends LitElement {
         @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
         @open-daily=${(e: CustomEvent<string>) => this.openDaily(e.detail)}
         @open-month=${(e: CustomEvent<string>) => this.openMonth(e.detail)}
+        @month-change=${(e: CustomEvent<string>) => { this.shownMonth = e.detail; this.syncUrl(); }}
       ></month-view></div>`;
     }
     if (this.view === 'habits') {

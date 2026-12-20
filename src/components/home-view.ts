@@ -1,4 +1,4 @@
-import { LitElement, css, html, nothing, svg, type TemplateResult } from 'lit';
+import { LitElement, css, html, nothing, svg, unsafeCSS, type TemplateResult } from 'lit';
 import { live } from 'lit/directives/live.js';
 import { frDate } from '../dates';
 import { base } from '../ui/base';
@@ -38,6 +38,8 @@ const HEAT_WEEKS = { wide: 52, narrow: 22 };
 const RECENT = 6;
 const TASKS = 6;
 const LINKS = 4;
+/** Notes that arrive within this time show at once: no placeholder flashes on a quick load. */
+const SKELETON_DELAY = 200;
 
 const fmt = (n: number, digits = 1) => n.toLocaleString('fr-FR', { maximumFractionDigits: digits });
 const longDay = (d: Date) => frDate({ weekday: 'long', day: 'numeric', month: 'long' }).format(d);
@@ -91,6 +93,7 @@ export class HomeView extends LitElement {
     loadingLinks: { attribute: false },
     habits: { attribute: false },
     programs: { attribute: false },
+    loading: { attribute: false },
   };
   /** Tasks of both spaces, for the week calendar (`tasks` holds the active space's). */
   declare allTasks: Task[];
@@ -110,6 +113,9 @@ export class HomeView extends LitElement {
   declare habits: Habit[];
   /** Programmes of the active space. */
   declare programs: Program[];
+  /** The notes aren't known yet (first visit, or a new version of the app): the cards show placeholders, not zeros. */
+  declare loading: boolean;
+  private statusTimer?: number;
   /** Links whose preview is being fetched. */
   declare loadingLinks: Set<string>;
   declare goals: Goals;
@@ -129,6 +135,7 @@ export class HomeView extends LitElement {
 
   constructor() {
     super();
+    this.loading = false;
     this.notes = [];
     this.tasks = [];
     this.trackers = [];
@@ -181,7 +188,12 @@ export class HomeView extends LitElement {
       <div>
         <p class="eyebrow">${cap(longDay(now))} · semaine ${weekNumber(today)} · espace ${SPACE_LABELS[this.space].toLowerCase()}</p>
         <h1>${this.greeting(now)}.</h1>
-        <p class="summary">
+        <p
+          class="summary ${this.loading ? 'skeleton' : ''}"
+          aria-busy=${this.loading ? 'true' : nothing}
+          aria-hidden=${this.loading ? 'true' : nothing}
+          ?inert=${this.loading}
+        >
           ${parts.join('. ')}.${
             late ? html` <button class="link review" @click=${() => this.emit('show-view', 'review')}>Faire le point</button>` : nothing
           }
@@ -746,11 +758,28 @@ export class HomeView extends LitElement {
     return this.distanceCache;
   }
 
+  protected updated(changed: Map<string, unknown>) {
+    if (!changed.has('loading')) return;
+    const status = this.renderRoot.querySelector('.status');
+    clearTimeout(this.statusTimer);
+    if (!status) return;
+    // Set after the region exists, and not at all when the notes arrive at once.
+    if (this.loading) this.statusTimer = window.setTimeout(() => (status.textContent = 'Chargement des notes…'), SKELETON_DELAY);
+    else status.textContent = '';
+  }
+
   render() {
     const today = isoDay();
     const { trackers, km } = this.distance(today);
     return html` ${this.renderHead(today, km)}
-      <div class="grid">
+      <!-- Stays in the page, empty: a live region only announces a change. -->
+      <p class="status" role="status"></p>
+      <div
+        class="grid ${this.loading ? 'skeleton' : ''}"
+        aria-busy=${this.loading ? 'true' : nothing}
+        aria-hidden=${this.loading ? 'true' : nothing}
+        ?inert=${this.loading}
+      >
         ${this.renderWeek(today)}
         ${
           this.space === 'perso'
@@ -1912,6 +1941,74 @@ export class HomeView extends LitElement {
         }
         .v-links {
           grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      /* Loading (see \`loading\`): announced once by the status line, hidden from assistive tech meanwhile. */
+      .status {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      /*
+       * Placeholders while the notes aren't known: cards keep their frame and title, what they hold
+       * becomes a block of the surface's tone. Nothing shows for the first moments, so a quick load
+       * goes straight to the real numbers, never through zeros.
+       */
+      .skeleton[aria-busy='true'] {
+        --skeleton-tone: color-mix(in oklab, var(--bg-elev), var(--text) 9%);
+        --skeleton-highlight: color-mix(in oklab, var(--bg-elev), var(--text) 3%);
+        animation: fade var(--fast) ${unsafeCSS(SKELETON_DELAY)}ms backwards;
+      }
+      .summary.skeleton[aria-busy='true'] {
+        --skeleton-tone: color-mix(in oklab, var(--bg), var(--text) 9%);
+        --skeleton-highlight: color-mix(in oklab, var(--bg), var(--text) 3%);
+        width: fit-content;
+      }
+      .summary.skeleton[aria-busy='true'],
+      .skeleton[aria-busy='true'] .card > :not(.label) {
+        color: transparent;
+        user-select: none;
+        background-color: var(--skeleton-tone);
+        border-radius: var(--radius);
+      }
+      .skeleton[aria-busy='true'] .card > :not(.label) * {
+        visibility: hidden;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .summary.skeleton[aria-busy='true'],
+        .skeleton[aria-busy='true'] .card > :not(.label) {
+          background-image: linear-gradient(110deg, transparent 40%, var(--skeleton-highlight) 50%, transparent 60%);
+          background-size: 200% 100%;
+          background-attachment: fixed;
+          animation: shimmer 1.8s linear infinite;
+        }
+        /* Both the loading container and a placeholder. */
+        .summary.skeleton[aria-busy='true'] {
+          animation:
+            fade var(--fast) ${unsafeCSS(SKELETON_DELAY)}ms backwards,
+            shimmer 1.8s linear infinite;
+        }
+      }
+      @keyframes shimmer {
+        from {
+          background-position: 100% 0;
+        }
+        to {
+          background-position: -100% 0;
+        }
+      }
+      @media (forced-colors: active) {
+        .skeleton[aria-busy='true'] {
+          --skeleton-tone: GrayText;
+          --skeleton-highlight: GrayText;
+        }
+        .summary.skeleton[aria-busy='true'],
+        .skeleton[aria-busy='true'] .card > :not(.label) {
+          forced-color-adjust: none;
         }
       }
     `,

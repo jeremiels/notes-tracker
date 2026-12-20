@@ -14,6 +14,10 @@ const linkPreview: Connect.NextHandleFunction = (req, res, next) => {
 };
 
 export default defineConfig({
+  define: {
+    // A new id per build: the note index kept between visits (storage/snapshot.ts) is rebuilt by new code.
+    'import.meta.env.VITE_BUILD_ID': JSON.stringify(Date.now().toString(36)),
+  },
   plugins: [
     {
       name: 'link-preview',

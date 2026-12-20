@@ -7,6 +7,7 @@ import { getTheme, setTheme, type Theme } from '../theme';
 import { DriveStore } from '../storage/drive-store';
 import { LocalStore } from '../storage/local-store';
 import { OfflineStore, type SyncStatus, type SyncedDetail } from '../storage/offline-store';
+import { Snapshots } from '../storage/snapshot';
 import { cleanName, folderOf, title, type NoteMeta, type NoteStore } from '../storage/types';
 import type { Backup, RestorePlan } from '../storage/backup';
 import {
@@ -100,6 +101,8 @@ const SYNC_DELAY = 5000;
 const REFRESH_EVERY = 30_000;
 const TOAST_DELAY = 8000;
 const NOTICE_DELAY = 4000;
+/** Quiet time before the notes and index are saved for the next visit: typing doesn't write them on every keystroke. */
+const SNAPSHOT_DELAY = 3000;
 const ACTION_NOTICE_DELAY = 10_000;
 
 /** "20-12-2026 à 14h05" */
@@ -202,6 +205,7 @@ export class AppShell extends LitElement {
     save: { state: true },
     error: { state: true },
     signedIn: { state: true },
+    loaded: { state: true },
     view: { state: true },
     tasks: { state: true },
     migrationUndo: { state: true },
@@ -301,6 +305,8 @@ export class AppShell extends LitElement {
   declare save: SaveState;
   declare error: string;
   declare signedIn: boolean;
+  /** Whether the notes and their index are known (kept from the last visit, or read): until then views show a placeholder, not zeros. */
+  declare loaded: boolean;
 
   private auth = new GoogleAuth(import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '');
   private store: NoteStore = new LocalStore();
@@ -310,6 +316,10 @@ export class AppShell extends LitElement {
   private calendar = new CalendarSync(this.auth.getToken);
   private syncTimer?: number;
   private indexReady = false;
+  private snapshots = new Snapshots();
+  private snapshotTimer?: number;
+  /** What the last saved snapshot held: a render with the same list and index saves nothing. */
+  private snapshotOf?: { notes: NoteMeta[]; version: number };
   private reminders = new Reminders();
   private reminderTimer?: number;
   /** One URL per page (see router.ts): the screen follows back/forward, and the URL follows the screen. */
@@ -328,6 +338,7 @@ export class AppShell extends LitElement {
   constructor() {
     super();
     this.notes = [];
+    this.loaded = false;
     this.theme = getTheme();
     this.hiddenCollections = settings.hiddenCollections;
     this.content = '';
@@ -630,6 +641,7 @@ export class AppShell extends LitElement {
    */
   private onHide = (e: Event) => {
     if (e.type !== 'pagehide' && document.visibilityState !== 'hidden') return;
+    this.saveSnapshot();
     void (this.updateWaiting ? this.reloadSafely() : this.flush());
   };
 
@@ -669,10 +681,12 @@ export class AppShell extends LitElement {
     await this.flush();
     this.current = undefined;
     this.blocker = undefined;
+    this.saveSnapshot();
     this.index.clear();
     this.notes = [];
     this.folders = [];
     this.goals = {};
+    this.loaded = false;
     this.syncIndex();
     this.syncState = '';
     // Without a Google Client ID, Drive can't work: fall back to the browser.
@@ -716,6 +730,7 @@ export class AppShell extends LitElement {
       this.store = new LocalStore();
       void persistStorage();
     }
+    await this.showSnapshot();
     await this.refresh();
     const pending = this.pendingUrl;
     this.pendingUrl = undefined;
@@ -845,7 +860,45 @@ export class AppShell extends LitElement {
   }
 
   private async refresh() {
-    if (await this.reloadNotes()) this.scheduleSync(0);
+    const ok = await this.reloadNotes();
+    // Read, or failed with an error shown: either way, what is known is what there is.
+    if (!this.blocker) this.loaded = true;
+    if (ok) this.scheduleSync(0);
+  }
+
+  /** The notes and index kept from the last visit, shown while the storage is read again (see storage/snapshot.ts). */
+  private async showSnapshot() {
+    const store = this.store;
+    const snap = await this.snapshots.load(store.label);
+    if (!snap || store !== this.store || this.notes.length) return;
+    this.notes = snap.notes;
+    this.folders = snap.folders;
+    if (!snap.index) return;
+    this.index.restore(snap.index);
+    this.syncIndex();
+    this.loaded = true;
+    this.snapshotOf = { notes: this.notes, version: this.index.version };
+  }
+
+  /** Saves the notes and index a few seconds after they last changed, once the index is complete. */
+  private scheduleSnapshot() {
+    if (!this.indexReady || this.blocker) return;
+    const of = this.snapshotOf;
+    if (of && of.notes === this.notes && of.version === this.index.version) return;
+    clearTimeout(this.snapshotTimer);
+    this.snapshotTimer = window.setTimeout(() => this.saveSnapshot(), SNAPSHOT_DELAY);
+  }
+
+  /** Saves a pending snapshot now (the page is going away, or another storage opens). */
+  private saveSnapshot() {
+    if (this.snapshotTimer === undefined) return;
+    clearTimeout(this.snapshotTimer);
+    this.snapshotTimer = undefined;
+    if (!this.indexReady || this.blocker) return;
+    this.snapshotOf = { notes: this.notes, version: this.index.version };
+    void this.snapshots
+      .save(this.store.label, { notes: this.notes, folders: this.folders, index: this.index.entries() })
+      .catch(() => undefined);
   }
 
   /** Reads the note list again and re-indexes the notes that changed. False if it failed. */
@@ -2288,6 +2341,7 @@ export class AppShell extends LitElement {
 
   updated(changed: Map<string, unknown>) {
     this.syncUrl();
+    this.scheduleSnapshot();
     if (changed.has('error') && this.error) {
       clearTimeout(this.toastTimer);
       this.toastTimer = this.dismissLater(() => (this.error = ''), TOAST_DELAY);
@@ -2735,7 +2789,7 @@ export class AppShell extends LitElement {
                   .open=${this.openFolders}
                   .used=${this.usedFolders}
                   .glyph=${this.treeGlyph}
-                  .emptyText=${this.tagFilter ? 'Aucune note avec ce tag' : 'Aucune note'}
+                  .emptyText=${!this.loaded ? 'Chargement…' : this.tagFilter ? 'Aucune note avec ce tag' : 'Aucune note'}
                   @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
                   @toggle-folder=${(e: CustomEvent<string>) => this.toggleFolder(e.detail)}
                   @move-note=${(e: CustomEvent<{ id: string; folder: string }>) => this.moveToFolder(e.detail.id, e.detail.folder)}
@@ -3071,6 +3125,7 @@ export class AppShell extends LitElement {
     if (this.view === 'home' || this.view === 'note') {
       return html`<div class="page home">
         <home-view
+          .loading=${!this.loaded}
           .notes=${this.spaceNotes}
           .tasks=${this.spaceTasks}
           .allTasks=${this.tasks}

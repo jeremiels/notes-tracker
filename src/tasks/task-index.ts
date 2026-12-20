@@ -29,33 +29,33 @@ export interface Backlink {
   contexts: string[];
 }
 
+/** What the index keeps of one note: everything its views need, without reading the note again. Plain data, so it can be stored (see storage/snapshot.ts). */
+export interface IndexEntry {
+  modified: string;
+  tasks: Task[];
+  tracker?: Tracker;
+  event?: CulturalEvent;
+  veille?: Bookmark[];
+  inbox?: Idea[];
+  habit?: Habit;
+  program?: Program;
+  taskDoc?: boolean;
+  journal?: string;
+  month?: MonthLog & { ym: string };
+  template?: string;
+  space: Space;
+  excerpt: string;
+  words: number;
+  name: string;
+  links: (WikiLink & { key: string })[];
+  tags: string[];
+  text: string;
+  folded: { title: string; text: string };
+}
+
 /** Tasks, sport trackers, templates, wiki links, tags, searchable text and previews of every note, re-reading only notes whose modified date changed. */
 export class TaskIndex {
-  private byNote = new Map<
-    string,
-    {
-      modified: string;
-      tasks: Task[];
-      tracker?: Tracker;
-      event?: CulturalEvent;
-      veille?: Bookmark[];
-      inbox?: Idea[];
-      habit?: Habit;
-      program?: Program;
-      taskDoc?: boolean;
-      journal?: string;
-      month?: MonthLog & { ym: string };
-      template?: string;
-      space: Space;
-      excerpt: string;
-      words: number;
-      name: string;
-      links: (WikiLink & { key: string })[];
-      tags: string[];
-      text: string;
-      folded: { title: string; text: string };
-    }
-  >();
+  private byNote = new Map<string, IndexEntry>();
 
   /**
    * Lists derived from every note, kept until a note changes: the shell reads them on each
@@ -334,6 +334,17 @@ export class TaskIndex {
 
   clear() {
     this.byNote.clear();
+    this.changed();
+  }
+
+  /** Every note's entry, to keep until the next visit. */
+  entries(): [string, IndexEntry][] {
+    return [...this.byNote];
+  }
+
+  /** Puts back entries kept from a previous visit: refresh() then re-reads only the notes changed since. */
+  restore(entries: [string, IndexEntry][]) {
+    this.byNote = new Map(entries);
     this.changed();
   }
 }

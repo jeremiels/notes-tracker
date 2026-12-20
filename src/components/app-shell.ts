@@ -29,6 +29,11 @@ import { takeSharedFiles, takeSharedLinks, takeSharedTexts } from '../share/shar
 import './inbox-view';
 import './quick-capture';
 import { CAPTURE_KEY, isCaptureKey, type QuickCapture } from './quick-capture';
+import { DAILY_FOLDER, dailyBody, dailyName } from '../journal/daily';
+
+const DAILY_KEY = navigator.platform.startsWith('Mac') ? '⌥ J' : 'Alt J';
+/** Alt+J (⌥J), read from the key's position like Alt+N. */
+const isDailyKey = (e: KeyboardEvent) => e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyJ';
 import { addIdea, appendLine, ideaToNote, newInbox, taskLine, TASK_DOC, removeIdea, stamp, type Idea } from '../inbox/inbox';
 import './veille-view';
 import { addBookmark, cleanUrl, newVeille, removeBookmark, setRead, urlKey, withPreview, type Bookmark } from '../veille/veille';
@@ -765,7 +770,22 @@ export class AppShell extends LitElement {
     await this.flush();
     const now = new Date();
     const name = named ?? uniqueName(template.name(now), this.takenNames());
-    const md = setSpace(template.body(now), this.space);
+    await this.createAndOpen(name, setSpace(template.body(now), this.space), folder);
+  }
+
+  /**
+   * Opens the active space's daily note for `day` (today by default), creating it in the
+   * `Journal` folder the first time. Any journal note with that `date:` counts, wherever it is.
+   */
+  private async openDaily(day = isoDay()) {
+    const id = this.index.dailyNotes(this.space).get(day);
+    const found = id && this.notes.find((n) => n.id === id);
+    if (found) return this.open(found);
+    await this.flush();
+    await this.createAndOpen(uniqueName(dailyName(day, this.space), this.takenNames()), dailyBody(day, this.space), DAILY_FOLDER);
+  }
+
+  private async createAndOpen(name: string, md: string, folder: string) {
     const note = await this.run(() => this.store.create(name, md, folder));
     if (!note) return;
     if (folder && !this.folders.includes(folder)) this.folders = [...this.folders, ...ancestors(folder)];
@@ -1145,6 +1165,9 @@ export class AppShell extends LitElement {
     } else if (isCaptureKey(e) && !this.palette?.open) {
       e.preventDefault();
       void this.openCapture();
+    } else if (isDailyKey(e) && !this.palette?.open) {
+      e.preventDefault();
+      void this.openDaily();
     }
   };
 
@@ -1159,6 +1182,7 @@ export class AppShell extends LitElement {
     });
     const actions: Command[] = [
       { id: 'capture', label: 'Capture rapide vers l’Inbox', section: 'Actions', icon: 'zap', hint: CAPTURE_KEY, keywords: 'idee noter vite inbox capturer', run: () => void this.openCapture() },
+      { id: 'daily', label: 'Note du jour', section: 'Actions', icon: 'notebook', hint: DAILY_KEY, keywords: 'journal aujourd hui quotidien daily jour', run: () => void this.openDaily() },
       { id: 'new', label: 'Nouvelle note', section: 'Actions', icon: 'compose', keywords: 'creer ajouter page vierge', run: () => void this.create() },
       ...TEMPLATES.slice(1).map((t): Command => ({
         id: `new:${t.id}`, label: `Nouvelle note : ${t.label}`, section: 'Actions', icon: t.glyph, color: t.hue,
@@ -1697,6 +1721,8 @@ export class AppShell extends LitElement {
         .space=${this.space}
         .spaceOf=${(id: string) => this.index.space(id)}
         .events=${this.events}
+        .dailyNotes=${this.index.dailyNotes(this.space)}
+        .dailyKey=${DAILY_KEY}
         .trackers=${this.trackers}
         .words=${this.index.words(this.space)}
         .goals=${this.goals}
@@ -1709,6 +1735,7 @@ export class AppShell extends LitElement {
         @toggle=${this.toggleTask}
         @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
         @new-note=${() => this.create()}
+        @open-daily=${(e: CustomEvent<string>) => this.openDaily(e.detail)}
         @show-view=${(e: CustomEvent<View>) => this.showView(e.detail)}
       ></home-view></div>`;
     }

@@ -147,7 +147,7 @@ Pour noter une idée en deux secondes, sans choisir de note ni de dossier :
 - **Android** (PWA installée) : appui long sur l'icône de l'app › « Capturer » (glisse-le sur l'écran d'accueil pour en faire une icône à part), bouton éclair en bas à droite dans l'app, ou partage d'un texte vers « Notes » depuis n'importe quelle app (un texte avec un lien va toujours dans la Veille).
 - Une URL `/?capture` ouvre la capture rapide, `/?capture&text=…` la préremplit (pratique pour une automatisation).
 
-La vue **Inbox** liste les idées, la plus récente en haut. Chacune peut devenir une **note** (première ligne = titre, ouverte tout de suite) ou une **tâche** (rangée dans « Sans date »), ou être supprimée (avec Annuler). Ce qui est tapé dans la capture rapide est gardé tant que ce n'est pas enregistré.
+La vue **Inbox** liste les idées, la plus récente en haut. Chacune peut devenir une **note** (première ligne = titre, ouverte tout de suite) ou une **tâche**, ou être supprimée (avec Annuler). Pour une tâche, l'app demande « Pour quand ? » (Aujourd'hui, Demain, Lundi, une date, ou Sans date) puis la range à la fin de la note **Tâches** (`Tâches pro` dans l'espace pro), créée à la première tâche : une note ordinaire, que tu peux déplacer ou réorganiser, avec la date au format `📅 AAAA-MM-JJ`. L'idée quitte alors l'Inbox. Ce qui est tapé dans la capture rapide est gardé tant que ce n'est pas enregistré.
 
 Les idées sont dans une note Markdown `Inbox` (`Inbox pro` dans l'espace pro), lisible dans Obsidian :
 
@@ -157,7 +157,6 @@ inbox::
 - 2026-12-19 19:02 Appeler le garage pour les pneus
 - 2026-12-19 08:15 Idée d'article : les carnets de terrain
   photos, croquis, une page par sortie
-- [ ] Réserver le train
 ```
 
 ## Veille

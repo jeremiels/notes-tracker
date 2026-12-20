@@ -3,6 +3,7 @@ import { repeat } from 'lit/directives/repeat.js';
 import { base } from '../ui/base';
 import { icon } from '../ui/icon';
 import { cleanIdea, stamp, type Idea } from '../inbox/inbox';
+import { isoDay } from '../tasks/parse';
 import { CAPTURE_KEY } from './quick-capture';
 
 /** « 19:02 », « hier 08:15 », « lun. 08:15 », then the date. */
@@ -17,11 +18,24 @@ export function capturedLabel(added: string, now = stamp()): string {
   return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' }) });
 }
 
+const key = (i: Idea) => `${i.added}\n${i.text}`;
+
+/** Quick dates offered for a task: today, tomorrow, next Monday (in a week on Sundays, when Monday is tomorrow). */
+export function quickDates(today = new Date()): { label: string; date: string }[] {
+  const at = (n: number) => isoDay(new Date(today.getFullYear(), today.getMonth(), today.getDate() + n));
+  const toMonday = ((8 - today.getDay()) % 7) || 7;
+  return [
+    { label: 'Aujourd’hui', date: at(0) },
+    { label: 'Demain', date: at(1) },
+    ...(toMonday > 1 ? [{ label: 'Lundi', date: at(toMonday) }] : [{ label: 'Dans une semaine', date: at(7) }]),
+  ];
+}
+
 /**
  * The Inbox: ideas captured in a hurry, to sort later. Fires:
  *  - `add-idea` text
  *  - `idea-to-note` Idea
- *  - `idea-to-task` Idea
+ *  - `idea-to-task` { idea, date? } (the task goes to the « Tâches » note)
  *  - `remove-idea` Idea
  *  - `restore-idea` Idea (undo a removal)
  *  - `open-note` noteId (the raw document)
@@ -31,7 +45,10 @@ export class InboxView extends LitElement {
     ideas: { attribute: false },
     noteId: { attribute: false },
     removed: { state: true },
+    dating: { state: true },
   };
+  /** The idea whose task date is being picked. */
+  declare dating?: string;
   declare ideas: Idea[];
   /** The Inbox note, once it exists. */
   declare noteId?: string;
@@ -84,6 +101,30 @@ export class InboxView extends LitElement {
     this.removed = undefined;
   }
 
+  private async pickDate(idea: Idea) {
+    this.removed = undefined;
+    this.dating = this.dating === key(idea) ? undefined : key(idea);
+    await this.updateComplete;
+    this.renderRoot.querySelector<HTMLButtonElement>('.when button')?.focus();
+  }
+
+  private toTask(idea: Idea, date?: string) {
+    this.dating = undefined;
+    this.emit('idea-to-task', { idea, date });
+  }
+
+  /** « Pour quand ? » Today, tomorrow, Monday, any day, or no date. */
+  private renderWhen(idea: Idea) {
+    return html`<div class="when" role="group" aria-label="Date de la tâche" @keydown=${(e: KeyboardEvent) => e.key === 'Escape' && (this.dating = undefined)}>
+      <span class="when-label">Pour quand ?</span>
+      ${quickDates().map((d) => html`<button class="chip" @click=${() => this.toTask(idea, d.date)}>${d.label}</button>`)}
+      <label class="chip pick">${icon('calendar')}<input type="date" aria-label="Choisir une date" min=${isoDay()}
+        @change=${(e: Event) => { const v = (e.target as HTMLInputElement).value; if (v) this.toTask(idea, v); }} /></label>
+      <button class="chip" @click=${() => this.toTask(idea)}>Sans date</button>
+      <button class="icon-btn small" aria-label="Annuler" title="Annuler" @click=${() => (this.dating = undefined)}>${icon('x')}</button>
+    </div>`;
+  }
+
   private renderIdea(idea: Idea, now: string) {
     const [first, ...rest] = idea.text.split('\n');
     return html`<li class="idea">
@@ -95,9 +136,10 @@ export class InboxView extends LitElement {
       <time datetime=${idea.added.replace(' ', 'T')}>${capturedLabel(idea.added, now)}</time>
       <span class="actions">
         <button class="act" title="En faire une note" @click=${() => { this.removed = undefined; this.emit('idea-to-note', idea); }}>${icon('file-plus')}<span>Note</span></button>
-        <button class="act" title="En faire une tâche (Sans date)" @click=${() => { this.removed = undefined; this.emit('idea-to-task', idea); }}>${icon('list-todo')}<span>Tâche</span></button>
+        <button class="act" title="En faire une tâche" aria-expanded=${this.dating === key(idea)} @click=${() => this.pickDate(idea)}>${icon('list-todo')}<span>Tâche</span></button>
         <button class="icon-btn small danger" title="Supprimer" aria-label="Supprimer l’idée" @click=${() => this.removeIdea(idea)}>${icon('trash')}</button>
       </span>
+      ${this.dating === key(idea) ? this.renderWhen(idea) : nothing}
     </li>`;
   }
 
@@ -115,7 +157,7 @@ export class InboxView extends LitElement {
         ? html`<div class="undo" role="status">Idée supprimée.<button class="link" @click=${this.restore}>${icon('undo')}Annuler</button></div>`
         : nothing}
       ${this.ideas.length
-        ? html`<ul class="ideas">${repeat(this.ideas, (i) => `${i.added}\n${i.text}`, (i) => this.renderIdea(i, now))}</ul>`
+        ? html`<ul class="ideas">${repeat(this.ideas, key, (i) => this.renderIdea(i, now))}</ul>`
         : html`<div class="empty">${icon('inbox')}<p>Inbox vide. Les idées notées en vitesse attendent ici que tu en fasses une note, une tâche, ou rien du tout.</p></div>`}
       ${this.noteId ? html`<button class="link raw" @click=${() => this.emit('open-note', this.noteId)}>Modifier le document brut</button>` : nothing}
     `;
@@ -161,6 +203,16 @@ export class InboxView extends LitElement {
     .empty .icon { width: 32px; height: 32px; padding: 7px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); flex: none; }
     .empty p { margin: 0; }
     .raw { font-size: .8rem; }
+    .idea:has(.when) { background: var(--hover); box-shadow: none; }
+    .idea:has(.when) .actions { opacity: 1; visibility: visible; }
+    .idea:has(.when) time { visibility: hidden; }
+    .when { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: .6rem; }
+    .when-label { font-size: .78rem; font-weight: 550; color: var(--muted); margin-right: 2px; }
+    .chip { display: inline-flex; align-items: center; gap: .35rem; height: 28px; padding: 0 .65rem; border: 0; border-radius: 999px; background: var(--bg-elev); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--text-2); font: 500 .8rem var(--font); cursor: pointer; }
+    .chip:hover, .chip:focus-within { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+    .chip .icon { width: 14px; height: 14px; }
+    .pick input { border: 0; background: none; color: inherit; font: inherit; padding: 0; width: 8.2em; }
+    .pick input::-webkit-calendar-picker-indicator { opacity: .6; cursor: pointer; }
     /* Touch screens: no hover, so the actions stay shown, under the text. */
     @media (hover: none) {
       .idea { grid-template-areas: 'b text time' 'b actions actions'; }

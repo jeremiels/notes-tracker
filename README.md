@@ -131,7 +131,11 @@ Une tâche est une case à cocher Markdown dans n'importe quelle note, avec des 
 
 ## Google Agenda
 
-Si l'option est activée dans Réglages, les tâches datées sont copiées dans un agenda dédié **Tâches (Notes)**, créé par l'app (scope `calendar.app.created` : l'app ne voit pas tes autres agendas). Tâche avec heure : évènement de 30 min ; sans heure : journée entière ; tâche cochée : préfixe ✓. Modifier le texte d'une tâche remplace l'évènement. La synchro se fait au démarrage, quelques secondes après une modification, ou via le bouton en bas de la barre latérale. L'id de l'agenda est gardé dans `.notes-tracker.json` dans le dossier de notes, pour que PC et mobile utilisent le même.
+Si l'option est activée dans Réglages, les tâches datées sont copiées dans un agenda dédié **Tâches (Notes)**, créé par l'app (scope `calendar.app.created` : l'app ne voit pas tes autres agendas). Tâche avec heure : évènement de 30 min ; sans heure : journée entière ; tâche cochée : préfixe ✓. Modifier le texte d'une tâche remplace l'évènement.
+
+**Dans l'autre sens** : déplacer un évènement de cet agenda dans Google Agenda (un autre jour, une autre heure, ou en journée entière) déplace la tâche dans sa note à la synchro suivante (`@22-12-2026 09:30`). L'évènement garde la durée que tu lui as donnée. Seuls la date et l'heure reviennent : un titre changé dans l'agenda est remis comme dans la note, et un évènement supprimé est recréé, la note restant la référence. Si la tâche a changé dans la note et l'évènement dans l'agenda entre deux synchros, l'agenda l'emporte. Pour cela, chaque évènement garde (en propriété privée) le début que l'app lui a donné : un début différent veut dire qu'il a été déplacé dans l'agenda.
+
+La synchro se fait au démarrage, quelques secondes après une modification, ou via le bouton en bas de la barre latérale. L'id de l'agenda est gardé dans `.notes-tracker.json` dans le dossier de notes, pour que PC et mobile utilisent le même.
 
 ## Habitudes
 

@@ -51,6 +51,11 @@ test('migrate overdue tasks', () => {
   assert.equal(line(rescheduleTask(md, 0), 0), '- [ ] Appeler Anna #travail');
   assert.equal(line(rescheduleTask(md, 1, '2026-12-21'), 1), '- [ ] Sans date @21-12-2026');
   assert.equal(line(rescheduleTask(md, 2, '2026-12-20'), 2), '- [ ] Courir @20-12-2026 @rappel 19-12-2026 08:00');
+  // Moved in Google Calendar: the time follows (set, changed, or taken off for an all-day event).
+  assert.equal(line(rescheduleTask(md, 0, '2026-12-22', '09:30'), 0), '- [ ] Appeler Anna @22-12-2026 09:30 #travail');
+  assert.equal(line(rescheduleTask(md, 0, '2026-12-22', null), 0), '- [ ] Appeler Anna @22-12-2026 #travail');
+  assert.equal(line(rescheduleTask(md, 3, '2026-12-18', '07:00'), 3), '- [ ] Pompes @18-12-2026 07:00 @chaque semaine');
+  assert.equal(line(rescheduleTask(md, 1, '2026-12-21', '10:00'), 1), '- [ ] Sans date @21-12-2026 10:00');
   assert.equal(line(skipOccurrence(md, 3, '2026-12-20'), 3), '- [ ] Pompes @23-12-2026 @chaque semaine');
   assert.equal(skipOccurrence(md, 0, '2026-12-20'), md);
   const gone = abandonTask(md, 0);

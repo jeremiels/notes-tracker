@@ -25,7 +25,7 @@ import {
 import { ancestors, baseName, buildTree, joinPath, parentPath, rebase, within, type FolderNode } from '../notes/folders';
 import './note-tree';
 import type { NoteTree } from './note-tree';
-import { CalendarSync, calendarSignature } from '../calendar/calendar-sync';
+import { CalendarSync, calendarSignature, type CalendarMove } from '../calendar/calendar-sync';
 import {
   abandonTask,
   cleanTaskMarkers,
@@ -1172,9 +1172,25 @@ export class AppShell extends LitElement {
     const tasks = this.index.all;
     const r = await this.run(() => this.calendar.sync(this.store, tasks));
     if (r) this.syncedTasks = calendarSignature(tasks);
+    if (r?.moved.length) await this.followCalendar(r.moved, tasks);
     this.syncState = r
       ? `Agenda à jour ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
       : 'Agenda non synchronisé';
+  }
+
+  /** Tasks moved in Google Calendar: their date and time are written in their notes, note by note. */
+  private async followCalendar(moves: CalendarMove[], tasks: Task[]) {
+    const byKey = new Map(tasks.map((t) => [t.key, t]));
+    const byNote = new Map<string, { task: Task; move: CalendarMove }[]>();
+    for (const move of moves) {
+      const task = byKey.get(move.key);
+      if (task) byNote.set(task.noteId, [...(byNote.get(task.noteId) ?? []), { task, move }]);
+    }
+    for (const [noteId, ms] of byNote) {
+      await this.rewriteNote(noteId, (md) => ms.reduce((acc, { task, move }) => rescheduleTask(acc, task.line, move.date, move.time), md));
+    }
+    const n = moves.length;
+    this.ariaNotify?.(`${n} tâche${n > 1 ? 's' : ''} déplacée${n > 1 ? 's' : ''} depuis Google Agenda`);
   }
 
   private async toggleTask(e: CustomEvent<{ task: Task; done: boolean }>) {

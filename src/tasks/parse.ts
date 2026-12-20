@@ -180,15 +180,17 @@ const isStruck = (body: string) => /^~~.+~~$/.test(body.trim());
 /**
  * Migration (bullet journal): moves the task on `line` to `date` (ISO), keeping its time, or takes its
  * date off when `date` is undefined. A reminder with its own date moves by the same number of days.
+ * With `time` (moved in Google Calendar), the time is set too: `HH:MM`, or `null` for no time (all day).
  */
-export function rescheduleTask(markdown: string, line: number, date?: string): string {
+export function rescheduleTask(markdown: string, line: number, date?: string, time?: string | null): string {
   const lines = markdown.split('\n');
   const m = TASK.exec(lines[line] ?? '');
   if (!m) return markdown;
   const body = isoDates(m[4]);
   const d = DATE.exec(body);
+  const at = (old?: string) => (time === undefined ? (old ? ` ${old}` : '') : time ? ` ${time}` : '');
   let next: string;
-  if (date) next = d ? body.replace(DATE, (whole, old: string) => whole.replace(old, date)) : `${body.trimEnd()} @${date}`;
+  if (date) next = d ? body.replace(DATE, () => `@${date}${at(d[2])}`) : `${body.trimEnd()} @${date}${at()}`;
   else
     next = body
       .replace(DATE, '')
@@ -196,9 +198,9 @@ export function rescheduleTask(markdown: string, line: number, date?: string): s
       .trimEnd();
   const reminder = REMIND.exec(body);
   if (date && d && reminder?.[1]) {
-    const at = new Date(`${reminder[1]}T12:00:00`);
-    at.setDate(at.getDate() + Math.round((Date.parse(date) - Date.parse(d[1])) / 864e5));
-    next = next.replace(reminder[1], isoDay(at));
+    const shifted = new Date(`${reminder[1]}T12:00:00`);
+    shifted.setDate(shifted.getDate() + Math.round((Date.parse(date) - Date.parse(d[1])) / 864e5));
+    next = next.replace(reminder[1], isoDay(shifted));
   }
   lines[line] = cleanTaskMarkers(`${m[1]}${m[2]}${m[3]}${next}`);
   return lines.join('\n');

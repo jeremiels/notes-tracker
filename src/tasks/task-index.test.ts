@@ -75,3 +75,20 @@ describe('TaskIndex and daily notes', () => {
     expect(Object.fromEntries(index.dailyNotes('pro'))).toEqual({ '2026-12-20': '20-12-2026 pro' });
   });
 });
+
+describe('TaskIndex and monthly logs', () => {
+  const index = new TaskIndex();
+  index.set(meta('Décembre 2026'), '---\nmodele: mois\nmois: 2026-12\n---\n## Objectifs\n\n- [ ] Lire deux livres\n\n## Tâches\n\n- [ ] Passeport\n\n## Calendrier\n\n- 05-12-2026 Dîner\n');
+  index.set(meta('Décembre 2026 pro'), '---\nmodele: mois\nmois: 2026-12\nespace: pro\n---\n## Tâches\n\n- [ ] Budget\n');
+
+  it('finds each space\'s monthly log by its month', () => {
+    expect([...index.monthlyNotes('perso')]).toEqual([['2026-12', 'Décembre 2026']]);
+    expect([...index.monthlyNotes('pro')]).toEqual([['2026-12', 'Décembre 2026 pro']]);
+    expect(index.monthLog('Décembre 2026')?.days.get('2026-12-05')).toBe('Dîner');
+  });
+
+  it('keeps goals out of the tasks, and month tasks in', () => {
+    expect(index.all.map((t) => t.text).sort()).toEqual(['Budget', 'Passeport']);
+    expect(index.monthLog('Décembre 2026')?.goals.map((g) => g.text)).toEqual(['Lire deux livres']);
+  });
+});

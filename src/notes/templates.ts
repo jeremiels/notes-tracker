@@ -1,4 +1,4 @@
-import { isoDay } from '../tasks/parse';
+import { frDay, isoDay } from '../tasks/parse';
 import { frontmatter, type PropValue } from './frontmatter';
 import type { IconName } from '../ui/icon';
 import { EVENT_STATUSES, EVENT_TEMPLATE, EVENT_TYPES, WISH, eventNote } from '../events/events';
@@ -110,7 +110,7 @@ export const TEMPLATES: Template[] = [
         '## Ordre du jour', '', '1. Premier sujet', '',
         '## Notes', '', '- Point important', '',
         '## Décisions', '', '- Décision prise', '',
-        '## Actions', '', `- [ ] À faire @${isoDay(d)}`,
+        '## Actions', '', `- [ ] À faire @${frDay(isoDay(d))}`,
       ]);
     },
   },
@@ -124,7 +124,7 @@ export const TEMPLATES: Template[] = [
     name: (d) => isoDay(d),
     body(d) {
       return note(this, [['date', isoDay(d)], ['humeur', '']], [
-        '## Priorités du jour', '', `- [ ] Priorité 1 @${isoDay(d)}`, '',
+        '## Priorités du jour', '', `- [ ] Priorité 1 @${frDay(isoDay(d))}`, '',
         '## Notes', '', '- Une idée, un moment', '',
         '## Bilan', '', '> [!tip] Ce qui s’est bien passé', '> Une victoire, même petite.',
       ]);
@@ -163,7 +163,7 @@ export const TEMPLATES: Template[] = [
       return note(this, [['debut', isoDay(weekDay(d, 0))], ['fin', isoDay(weekDay(d, 6))]], [
         '## Ce qui s’est bien passé', '', '- Une réussite', '',
         '## À améliorer', '', '- Une chose à changer', '',
-        '## Objectifs de la semaine', '', `- [ ] Objectif 1 @${isoDay(weekDay(d, 6))}`,
+        '## Objectifs de la semaine', '', `- [ ] Objectif 1 @${frDay(isoDay(weekDay(d, 6)))}`,
       ]);
     },
   },

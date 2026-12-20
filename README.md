@@ -84,25 +84,25 @@ L'app a deux espaces, qu'on bascule en haut de la barre latérale (ou avec Ctrl+
 Une tâche est une case à cocher Markdown dans n'importe quelle note, avec des repères en texte simple, sans émoji :
 
 ```md
-- [ ] Appeler Anna @2026-12-20 16:00 #travail
-- [ ] Pompes ×100 @2026-12-19 #santé
+- [ ] Appeler Anna @20-12-2026 16:00 #travail
+- [ ] Pompes ×100 @19-12-2026 #santé
 - [ ] Idée sans date
 ```
 
-- Date : `@AAAA-MM-JJ`, heure `HH:MM` optionnelle. Tags : `#tag`.
+- Date : `@JJ-MM-AAAA` (`/` accepté aussi), heure `HH:MM` optionnelle. Une date `@AAAA-MM-JJ` est aussi lue, et réécrite en `@JJ-MM-AAAA` à l'ouverture de la note. Tags : `#tag`.
 - Les repères à émoji du plugin Obsidian Tasks (`📅` `🔁` `⏰` `✅`) sont encore lus, et réécrits en texte (`@date`, `@règle`, `@rappel`, `@fait`) à l'ouverture de la note. Le plugin Obsidian Tasks ne reconnaît pas ces repères en texte, mais Obsidian les affiche normalement.
 - Vues **Aujourd'hui** (en retard + du jour), **À venir**, **Sans date**. Cocher dans une vue modifie le fichier `.md`.
 
 ### Tâches récurrentes et rappels
 
 ```md
-- [ ] Sortir les poubelles @2026-12-21 @tous les lundis @rappel 20:00
-- [ ] Yoga @2026-12-19 08:00 @every day
+- [ ] Sortir les poubelles @21-12-2026 @tous les lundis @rappel 20:00
+- [ ] Yoga @19-12-2026 08:00 @every day
 ```
 
 - `@` suivi d'une règle en français ou dans l'anglais du plugin Obsidian Tasks : `tous les jours`, `tous les 3 jours`, `chaque semaine`, `tous les lundis`, `lundi et jeudi`, `en semaine`, `tous les 2 mois`, `chaque année` (ou `every day`, `every week on Monday`…). Le menu `/` propose « Tâche récurrente ».
 - Cocher une tâche récurrente (dans une vue ou dans la note) ajoute `@fait date` et crée au-dessus la prochaine occurrence. La prochaine date suit la règle à partir de la date de la tâche, sans jamais tomber dans le passé.
-- **Rappels** (Réglages, désactivés par défaut) : une notification à l'heure de la tâche, ou quelques minutes avant, ou à l'heure d'un `@rappel HH:MM` (`@rappel AAAA-MM-JJ HH:MM` pour un autre jour). Tout se passe sur l'appareil, sans serveur : l'app doit être ouverte, même en arrière-plan. Un clic sur la notification ouvre la note.
+- **Rappels** (Réglages, désactivés par défaut) : une notification à l'heure de la tâche, ou quelques minutes avant, ou à l'heure d'un `@rappel HH:MM` (`@rappel JJ-MM-AAAA HH:MM` pour un autre jour). Tout se passe sur l'appareil, sans serveur : l'app doit être ouverte, même en arrière-plan. Un clic sur la notification ouvre la note.
 
 ## Google Agenda
 
@@ -148,7 +148,7 @@ Pour noter une idée en deux secondes, sans choisir de note ni de dossier :
 - **Android** (PWA installée) : appui long sur l'icône de l'app › « Capturer » (glisse-le sur l'écran d'accueil pour en faire une icône à part), bouton éclair en bas à droite dans l'app, ou partage d'un texte vers « Notes » depuis n'importe quelle app (un texte avec un lien va toujours dans la Veille).
 - Une URL `/?capture` ouvre la capture rapide, `/?capture&text=…` la préremplit (pratique pour une automatisation).
 
-La vue **Inbox** liste les idées, la plus récente en haut. Chacune peut devenir une **note** (première ligne = titre, ouverte tout de suite) ou une **tâche**, ou être supprimée (avec Annuler). Pour une tâche, l'app demande « Pour quand ? » (Aujourd'hui, Demain, Lundi, une date, ou Sans date) puis la range à la fin de la note **Tâches** (`Tâches pro` dans l'espace pro), créée à la première tâche : une note ordinaire, que tu peux déplacer ou réorganiser, avec la date au format `@AAAA-MM-JJ`. L'idée quitte alors l'Inbox. Ce qui est tapé dans la capture rapide est gardé tant que ce n'est pas enregistré.
+La vue **Inbox** liste les idées, la plus récente en haut. Chacune peut devenir une **note** (première ligne = titre, ouverte tout de suite) ou une **tâche**, ou être supprimée (avec Annuler). Pour une tâche, l'app demande « Pour quand ? » (Aujourd'hui, Demain, Lundi, une date, ou Sans date) puis la range à la fin de la note **Tâches** (`Tâches pro` dans l'espace pro), créée à la première tâche : une note ordinaire, que tu peux déplacer ou réorganiser, avec la date au format `@JJ-MM-AAAA`. L'idée quitte alors l'Inbox. Ce qui est tapé dans la capture rapide est gardé tant que ce n'est pas enregistré.
 
 Les idées sont dans une note Markdown `Inbox` (`Inbox pro` dans l'espace pro), lisible dans Obsidian :
 

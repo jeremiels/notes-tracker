@@ -2,7 +2,7 @@ import { LitElement, css, html } from 'lit';
 import { live } from 'lit/directives/live.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { title } from '../storage/types';
-import { isoDay, type Task } from '../tasks/parse';
+import { frDay, isoDay, type Task } from '../tasks/parse';
 import { parseRule, ruleLabel } from '../tasks/recur';
 import { icon } from '../ui/icon';
 import { base } from '../ui/base';
@@ -133,7 +133,7 @@ export class TaskList extends LitElement {
         : html`<div class="empty">
             ${icon(this.view === 'inbox' ? 'inbox' : this.view === 'upcoming' ? 'calendar' : 'sun')}
             <p>Rien ici.</p>
-            <p class="muted">Ajoute <code>- [ ] tâche @${isoDay()}</code> dans une note.</p>
+            <p class="muted">Ajoute <code>- [ ] tâche @${frDay(isoDay())}</code> dans une note.</p>
           </div>`}
       ${groups.map(
         ([label, ts]) => html`

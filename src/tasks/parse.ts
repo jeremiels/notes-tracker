@@ -1,16 +1,17 @@
 /**
  * Tasks live in notes as Markdown checkboxes, with plain-text markers (no emoji):
  *
- *   - [ ] Appeler Anna @2026-12-20 16:00 #travail
- *   - [ ] Pompes ×100 @2026-12-21 @chaque semaine @rappel 07:30
- *   - [x] Pompes ×100 @2026-12-19 @chaque semaine @fait 2026-12-19
+ *   - [ ] Appeler Anna @20-12-2026 16:00 #travail
+ *   - [ ] Pompes ×100 @21-12-2026 @chaque semaine @rappel 07:30
+ *   - [x] Pompes ×100 @19-12-2026 @chaque semaine @fait 19-12-2026
  *
- * A date is `@YYYY-MM-DD`, optionally followed by `HH:MM`. `@` + a rule (`@tous les lundis`,
- * see recur.ts) makes it recurring, `@rappel HH:MM` or `@rappel YYYY-MM-DD HH:MM` sets a reminder,
- * and `@fait YYYY-MM-DD` is the done date written when a recurring task is checked.
+ * A date is `@JJ-MM-AAAA` (French order), optionally followed by `HH:MM`. `@` + a rule
+ * (`@tous les lundis`, see recur.ts) makes it recurring, `@rappel HH:MM` or `@rappel JJ-MM-AAAA HH:MM`
+ * sets a reminder, and `@fait JJ-MM-AAAA` is the done date written when a recurring task is checked.
+ * Inside the app, dates are ISO (`Task.date` is YYYY-MM-DD).
  *
- * The emoji markers of the Obsidian Tasks plugin (📅 🔁 ⏰ ✅) are still read, and
- * `cleanTaskMarkers` rewrites them in plain text.
+ * Also read, and rewritten by `cleanTaskMarkers`: ISO dates (`@2026-12-21`, `/` or `.` separators
+ * too) and the emoji markers of the Obsidian Tasks plugin (📅 🔁 ⏰ ✅).
  */
 import { nextDue, parseRule } from './recur';
 
@@ -41,6 +42,13 @@ const AT_WORDS = /@(?!\d|rappel\b|fait\b)([^@#📅⏰✅🔁]+?)\s*(?=@|\s#|$)/g
 const REMIND = /(?:⏰\uFE0F?|@rappel)\s*(?:(\d{4}-\d{2}-\d{2})\s+)?(\d{1,2}:\d{2})/u;
 const DONE_ON = /(?:✅\uFE0F?|@fait)\s*\d{4}-\d{2}-\d{2}/u;
 
+/** French dates (21-12-2026, 21/12/2026, 21.12.2026) as ISO (2026-12-21), for parsing. */
+export const isoDates = (s: string) =>
+  s.replace(/(^|[^\d])(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)/g, (_, pre: string, d: string, m: string, y: string) => `${pre}${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`);
+
+/** An ISO day as written in tasks: 2026-12-21 → 21-12-2026. */
+export const frDay = (iso: string) => iso.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3-$2-$1');
+
 /** The recurrence marker of a task body: `@chaque semaine` (or the old `🔁 chaque semaine`), with the rule's text. */
 function findRecur(body: string): { marker: string; rule: string } | undefined {
   const old = RECUR_EMOJI.exec(body);
@@ -50,18 +58,20 @@ function findRecur(body: string): { marker: string; rule: string } | undefined {
 }
 
 /**
- * Rewrites the emoji markers of task lines in plain text: `📅 d` → `@d`, `🔁 rule` → `@rule`,
- * `⏰ t` → `@rappel t`, `✅ d` → `@fait d`. Other lines are left as they are.
+ * Rewrites task lines in the app's plain-text form: emoji markers become words (`📅 d` → `@d`,
+ * `🔁 rule` → `@rule`, `⏰ t` → `@rappel t`, `✅ d` → `@fait d`) and ISO dates become French
+ * (`@2026-12-21` → `@21-12-2026`). Other lines are left as they are.
  */
 export function cleanTaskMarkers(markdown: string): string {
-  if (!/[📅🔁⏰✅]/u.test(markdown)) return markdown;
+  if (!/[📅🔁⏰✅]|@(?:fait |rappel )?\d{4}-\d{2}-\d{2}/u.test(markdown)) return markdown;
   return markdown.split('\n').map((line) => {
     if (!TASK.test(line)) return line;
     return line
       .replace(/📅\uFE0F?\s*/gu, '@')
       .replace(/🔁\uFE0F?\s*/gu, '@')
       .replace(/⏰\uFE0F?\s*/gu, '@rappel ')
-      .replace(/✅\uFE0F?\s*(?=\d{4}-\d{2}-\d{2})/gu, '@fait ');
+      .replace(/✅\uFE0F?\s*(?=\d)/gu, '@fait ')
+      .replace(/(@(?:fait |rappel )?)(\d{4})-(\d{2})-(\d{2})(?!\d)/g, '$1$4-$3-$2');
   }).join('\n');
 }
 
@@ -77,7 +87,7 @@ export function parseTasks(noteId: string, noteName: string, markdown: string): 
   markdown.split('\n').forEach((raw, line) => {
     const m = TASK.exec(raw);
     if (!m) return;
-    const body = m[4];
+    const body = isoDates(m[4]);
     const r = REMIND.exec(body);
     const stripped = body.replace(REMIND, '').replace(DONE_ON, '');
     const found = findRecur(stripped);
@@ -124,7 +134,8 @@ export function completeTask(markdown: string, line: number, done: boolean, toda
   const lines = markdown.split('\n');
   const m = TASK.exec(lines[line] ?? '');
   if (!m || !done || m[2] !== ' ') return setDone(markdown, line, done);
-  const body = m[4];
+  // Worked out on ISO dates; cleanTaskMarkers writes them back in French.
+  const body = isoDates(m[4]);
   const rule = parseRule(findRecur(body.replace(REMIND, '').replace(DONE_ON, ''))?.rule ?? '');
   if (!rule) return setDone(markdown, line, done);
   const d = DATE.exec(body);

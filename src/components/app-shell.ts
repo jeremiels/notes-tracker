@@ -13,7 +13,7 @@ import { ancestors, baseName, buildTree, joinPath, parentPath, rebase, within, t
 import './note-tree';
 import type { NoteTree } from './note-tree';
 import { CalendarSync } from '../calendar/calendar-sync';
-import { abandonTask, cleanTaskMarkers, completeTask, isoDay, recurAfterEdit, rescheduleTask, skipOccurrence, type Task } from '../tasks/parse';
+import { abandonTask, cleanTaskMarkers, completeTask, isoDay, parseTasks, recurAfterEdit, rescheduleTask, skipOccurrence, type Task } from '../tasks/parse';
 import './migration-review';
 import { overdueTasks, type Migration } from './migration-review';
 import { frDay, frListDates } from '../dates';
@@ -21,6 +21,7 @@ import { Reminders } from '../tasks/reminders';
 import { TaskIndex } from '../tasks/task-index';
 import './note-editor';
 import './task-list';
+import './task-add';
 import './sport-view';
 import './home-view';
 import './events-view';
@@ -102,6 +103,13 @@ const VIEW_LABELS: Record<View, string> = { home: 'Accueil', capture: 'Inbox', t
 const TASK_TABS = ['today', 'upcoming', 'inbox', 'review'] as const;
 type TaskTab = (typeof TASK_TABS)[number];
 const TAB_LABELS: Record<TaskTab, string> = { today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', review: 'En retard' };
+/** The date a task typed on each tab gets, unless another is picked: À venir starts at tomorrow. */
+const TAB_DATES: Record<TaskTab, () => string> = {
+  today: () => isoDay(),
+  upcoming: () => { const d = new Date(); return isoDay(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)); },
+  inbox: () => '',
+  review: () => isoDay(),
+};
 const isTaskTab = (v: string): v is TaskTab => (TASK_TABS as readonly string[]).includes(v);
 /** Pages listed under « Collections » in the sidebar. Each can be hidden in Réglages; Sport and Événements are perso only. */
 const COLLECTIONS: { view: 'habits' | 'programs' | 'sport' | 'events' | 'veille'; icon: IconName; persoOnly?: boolean }[] = [
@@ -343,10 +351,10 @@ export class AppShell extends LitElement {
   }
 
   /**
-   * An idea becomes a task (dated if a day was picked) at the end of the space's « Tâches » note
-   * (« Tâches pro »), created at the root on the first one. The task is written before the idea leaves the Inbox.
+   * Adds an open task (dated if a day was picked) at the end of the space's « Tâches » note
+   * (« Tâches pro »), created at the root on the first one. Returns the note, or nothing if writing failed.
    */
-  private async ideaToTask(idea: Idea, date?: string) {
+  private async appendTask(text: string, date?: string) {
     const space = this.space;
     const name = space === 'pro' ? 'Tâches pro' : 'Tâches';
     const id = this.index.taskDocId(space);
@@ -355,21 +363,48 @@ export class AppShell extends LitElement {
       || this.notes.find((n) => title(n.name) === name && !folderOf(n) && !this.index.isData(n.id) && this.index.space(n.id) === space);
     if (found && this.current?.id === found.id) await this.flush();
     const meta = await this.run(async () => {
-      const md = appendLine(setProp(found ? await this.store.read(found.id) : setSpace(TASK_DOC, space), 'role', 'taches'), taskLine(idea, date));
+      const md = appendLine(setProp(found ? await this.store.read(found.id) : setSpace(TASK_DOC, space), 'role', 'taches'), taskLine({ text }, date));
       const meta = found ? await this.store.write(found.id, md) : await this.store.create(uniqueName(name, this.takenNames()), md);
       this.index.set(meta, md);
       if (this.current?.id === meta.id) this.content = md;
       return meta;
     });
-    if (!meta) return;
+    if (!meta) return undefined;
     this.notes = [meta, ...this.notes.filter((n) => n.id !== meta.id)];
     this.syncIndex();
-    await this.editInbox((md) => removeIdea(md, idea), space);
+    return meta;
+  }
+
+  /** The task view a new task shows in, and « pour demain »-style words for the notice. */
+  private taskLanding(date?: string): { view: View; when: string } {
     const today = isoDay();
     const view: View = !date ? 'inbox' : date <= today ? 'today' : 'upcoming';
     const when = !date ? 'sans date' : date === today ? 'pour aujourd’hui' : `pour le ${new Date(`${date}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}`;
+    return { view, when };
+  }
+
+  /** An idea becomes a task in the « Tâches » note. The task is written before the idea leaves the Inbox. */
+  private async ideaToTask(idea: Idea, date?: string) {
+    const space = this.space;
+    const meta = await this.appendTask(idea.text, date);
+    if (!meta) return;
+    await this.editInbox((md) => removeIdea(md, idea), space);
+    const { view, when } = this.taskLanding(date);
     this.notice = { text: `Tâche ajoutée à « ${title(meta.name)} », ${when}`, action: 'Voir', run: () => void this.showView(view) };
   }
+
+  /**
+   * A task typed on top of the « Tâches » page. It shows in the list right away, so the notice
+   * only speaks up when it lands in another tab (« Sans date » from « Aujourd'hui », say).
+   */
+  private addTask = async (e: CustomEvent<{ text: string; date?: string }>) => {
+    const { text, date } = e.detail;
+    const meta = await this.appendTask(text, date);
+    if (!meta) return;
+    const { view, when } = this.taskLanding(parseTasks('', '', taskLine({ text }, date))[0]?.date);
+    const shown = this.view === 'review' ? 'today' : this.view;
+    if (view !== shown) this.notice = { text: `Tâche ajoutée ${when}`, action: 'Voir', run: () => void this.showView(view) };
+  };
 
   /** A click on a reminder notification opens its note (see share-target-sw.js). */
   /**
@@ -2033,7 +2068,8 @@ export class AppShell extends LitElement {
           return html`<button role="tab" aria-selected=${t === active} class="${t} ${t === active ? 'on' : ''}" title=${`${TAB_LABELS[t]} (${i + 1})`}
             @click=${() => this.showView(t)}>${TAB_LABELS[t]}${n ? html`<span class="n">${n}</span>` : nothing}</button>`;
         })}
-      </div>`;
+      </div>
+      <task-add .date=${TAB_DATES[active]()} @add-task=${this.addTask}></task-add>`;
   }
 
   /** « Journal » tabs, above today's note and the month page. */

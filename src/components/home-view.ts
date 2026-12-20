@@ -11,7 +11,8 @@ import { SPACE_LABELS, type Space } from '../notes/spaces';
 import type { Bookmark } from '../veille/veille';
 import { findUrl, hostname } from '../veille/veille';
 import { linkTitle, pasteField, pasteStyles, savedLabel, thumb, thumbStyles } from './link-card';
-import { addDays, bikeTrackers, distanceSummary, heatmap, homeDistance, relativeTime, stepsSummary, totalsByDay } from '../home/stats';
+import { goalText, progress, type Habit } from '../habits/habits';
+import { addDays, weekStart, bikeTrackers, distanceSummary, heatmap, homeDistance, relativeTime, stepsSummary, totalsByDay } from '../home/stats';
 
 /** Distance goals in km; stored in the notes folder's settings file, so every device shares them. */
 export interface Goals {
@@ -51,6 +52,7 @@ function weekNumber(day: string): number {
  *  - `show-view` view name ('today', 'sport', 'veille', 'review')
  *  - `set-goals` Goals
  *  - `add-link` { url } (reading list)
+ *  - `toggle-day` { habit, day, done } (habit tracker)
  */
 export class HomeView extends LitElement {
   static properties = {
@@ -74,6 +76,7 @@ export class HomeView extends LitElement {
     dailyKey: { attribute: false },
     bookmarks: { attribute: false },
     loadingLinks: { attribute: false },
+    habits: { attribute: false },
   };
   /** Tasks of both spaces, for the week calendar (`tasks` holds the active space's). */
   declare allTasks: Task[];
@@ -89,6 +92,8 @@ export class HomeView extends LitElement {
   declare dailyKey: string;
   /** The reading list of the active space, newest first. */
   declare bookmarks: Bookmark[];
+  /** Habits of the active space. */
+  declare habits: Habit[];
   /** Links whose preview is being fetched. */
   declare loadingLinks: Set<string>;
   declare goals: Goals;
@@ -124,6 +129,7 @@ export class HomeView extends LitElement {
     this.dailyKey = '';
     this.bookmarks = [];
     this.loadingLinks = new Set();
+    this.habits = [];
     this.editGoal = false;
     this.period = localStorage.getItem('nt.goalPeriod') === 'year' ? 'year' : 'month';
   }
@@ -397,6 +403,37 @@ export class HomeView extends LitElement {
       </article>`;
   }
 
+  /** Habits: this week's boxes (today and the days before can be ticked) and the count against the goal. */
+  private renderHabits(today: string) {
+    const start = weekStart(today);
+    const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+    const dayLabel = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+    const left = this.habits.filter((h) => !h.done.has(today)).length;
+    return html`
+      <article class="card habits">
+        <p class="label">${icon('calendar-check')}Habitudes
+          ${this.habits.length ? html`<span class="h-left">${left ? `${plural(left, 'reste', 'restent')} à cocher aujourd’hui` : 'Tout est coché aujourd’hui'}</span>` : nothing}
+          <button class="link more" @click=${() => this.emit('show-view', 'habits')}>Tout voir</button></p>
+        ${this.habits.length
+          ? html`<ul class="hb-list">${this.habits.map((h) => {
+              const per = h.goal?.per ?? 'semaine';
+              const n = progress(h, today, per);
+              const reached = !!h.goal && n >= h.goal.count;
+              return html`<li>
+                <span class="hb-name"><b>${title(h.noteName)}</b>${h.goal ? html`<small>${goalText(h.goal)}</small>` : nothing}</span>
+                <span class="hb-days">${days.map((d) => {
+                  const on = h.done.has(d);
+                  return html`<button class="hb-box ${on ? 'on' : ''} ${d === today ? 'today' : ''}" ?disabled=${d > today} aria-pressed=${on}
+                    aria-label=${`${title(h.noteName)}, ${dayLabel(d)}`} title=${cap(dayLabel(d))}
+                    @click=${() => this.emit('toggle-day', { habit: h, day: d, done: !on })}>${on ? icon('check') : nothing}</button>`;
+                })}</span>
+                <span class="hb-count ${reached ? 'reached' : ''}" title=${per === 'semaine' ? 'cette semaine' : 'ce mois'}><b>${n}</b>${h.goal ? html`<span>/${h.goal.count}</span>` : nothing}<small>${per === 'semaine' ? 'sem.' : 'mois'}</small></span>
+              </li>`;
+            })}</ul>`
+          : html`<p class="hint">Une routine à cocher chaque jour (prise de parole, lecture…) ? <button class="link" @click=${() => this.emit('show-view', 'habits')}>Crée une habitude</button>, elle apparaîtra ici.</p>`}
+      </article>`;
+  }
+
   private addLink = (text: string): boolean => {
     const url = findUrl(text);
     if (url) this.emit('add-link', { url });
@@ -472,9 +509,9 @@ export class HomeView extends LitElement {
       <div class="grid">
         ${this.renderWeek(today)}
         ${this.space === 'perso'
-          ? html`${this.renderDistance(km, today)}${this.renderNoteStats()}${this.renderRecent()}${this.renderTasks(today)}${this.renderVeille(today)}
+          ? html`${this.renderDistance(km, today)}${this.renderNoteStats()}${this.renderRecent()}${this.renderTasks(today)}${this.renderHabits(today)}${this.renderVeille(today)}
               ${km ? this.renderHeatmap(trackers, today, km) : nothing}`
-          : html`${this.renderRecent()}${this.renderTasks(today)}${this.renderVeille(today)}${this.renderNoteStats()}`}
+          : html`${this.renderRecent()}${this.renderTasks(today)}${this.renderHabits(today)}${this.renderVeille(today)}${this.renderNoteStats()}`}
       </div>`;
   }
 
@@ -638,6 +675,33 @@ export class HomeView extends LitElement {
 
     /* Reading list */
     .veille { grid-column: span 6; }
+
+    /* Habits: this week's boxes, a count against the goal, no judgment on the pace. */
+    .habits { grid-column: span 6; }
+    .label .h-left { font-weight: 500; letter-spacing: 0; color: var(--text-2); }
+    .hb-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: .35rem 2rem; }
+    .hb-list li { display: flex; align-items: center; gap: .9rem; min-width: 0; padding: .3rem 0; }
+    .hb-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .hb-name b { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hb-name small { color: var(--muted); font-size: .72rem; }
+    .hb-days { display: flex; gap: 4px; flex: none; }
+    .hb-box { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 1.5px solid var(--line-strong); border-radius: 5px; background: none; color: var(--on-accent); cursor: pointer; transition: background var(--fast) var(--ease), border-color var(--fast) var(--ease); }
+    .hb-box:hover:not(:disabled) { border-color: var(--accent); }
+    .hb-box.today { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .hb-box.on { background: var(--accent); border-color: var(--accent); }
+    .hb-box .icon { width: 14px; height: 14px; stroke-width: 3; }
+    .hb-box:disabled { opacity: .35; cursor: default; border-style: dashed; }
+    .hb-count { flex: none; min-width: 3.2rem; text-align: right; font-size: .85rem; color: var(--muted); }
+    .hb-count b { font-size: 1rem; font-weight: 650; color: var(--text); }
+    .hb-count small { display: block; font-size: .66rem; }
+    .hb-count.reached b, .hb-count.reached span { color: var(--accent); }
+    @container (max-width: 520px) {
+      .hb-list li { gap: .6rem; }
+      .hb-name b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.25; }
+      .hb-days { gap: 3px; }
+      .hb-box { width: 20px; height: 20px; }
+      .hb-count { min-width: 2.4rem; }
+    }
     .v-count { font-weight: 500; letter-spacing: 0; color: var(--accent); }
     .v-links { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
     .v-links a { display: flex; flex-direction: column; gap: .3rem; color: inherit; text-decoration: none; border-radius: var(--radius); }

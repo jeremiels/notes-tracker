@@ -13,10 +13,11 @@ export const DAILY_FOLDER = 'Journal';
 /** File title of a new daily note: the day in French, with « pro » in the pro space (titles stay unique for wiki links). */
 export const dailyName = (day: string, space: Space) => (space === 'pro' ? `${frDay(day)} pro` : frDay(day));
 
-/** Markdown of a new daily note: the journal's properties and empty sections, no placeholder task. */
+/** Markdown of a new daily note: the journal's properties and empty sections, no placeholder task.
+ * « Journal » holds the rapid log (src/journal/rapid-log.ts). */
 export function dailyBody(day: string, space: Space): string {
   return frontmatter([['modele', 'journal'], ['date', day], ['humeur', ''], ...(space === 'pro' ? [['espace', 'pro'] as [string, string]] : [])])
-    + ['## Priorités du jour', '', '- [ ] ', '', '## Notes', '', '', '## Bilan', ''].join('\n') + '\n';
+    + ['## Priorités du jour', '', '- [ ] ', '', '## Journal', '', '', '## Bilan', ''].join('\n') + '\n';
 }
 
 /** The ISO day of a daily note (journal template with an ISO `date:`), undefined for any other note. */

@@ -259,3 +259,5 @@ lien: https://…
 ## Stockage
 
 Les notes sont des fichiers `.md` dans le dossier Drive `Notes` (modifiable via `VITE_NOTES_FOLDER`), créé au besoin. Avec Google Drive pour ordinateur sur Windows, ce dossier est un dossier local normal : Obsidian peut l'ouvrir comme coffre. Supprimer une note la met dans la corbeille Drive.
+
+**Sans réseau** (`src/storage/offline-store.ts`) : chaque note lue est gardée sur l'appareil (IndexedDB), l'app s'ouvre et se lit donc hors ligne après une première ouverture en ligne. Une modification qui n'atteint pas Drive (pas de réseau, Drive indisponible, connexion Google expirée) est gardée sur l'appareil dans une file d'attente, puis envoyée dans l'ordre dès que le réseau revient (ou toutes les minutes, ou d'un clic sur « Hors ligne · N en attente » en bas de la barre latérale). Fermer l'app entre-temps ne perd rien. Si la note a été modifiée sur un autre appareil entre-temps, elle n'est pas écrasée : ta version devient une copie « Titre (conflit JJ-MM-AAAA HHhMM) » à côté. Renommer ou supprimer un dossier attend le réseau. Les stockages navigateur et dossier local, eux, marchent hors ligne sans file.

@@ -1,0 +1,177 @@
+import { describe, expect, it } from 'vitest';
+import { MemoryKv, OfflineStore, conflictName } from './offline-store';
+import type { Config, NoteMeta, NoteStore } from './types';
+
+/** A Drive-like store in memory, that throws like `fetch` does when `net.up` is false. */
+function fakeRemote() {
+  const net = { up: true };
+  const files = new Map<string, NoteMeta & { content: string }>();
+  let n = 0;
+  let clock = 0;
+  const stamp = () => `2026-12-20T10:00:${String(clock++).padStart(2, '0')}Z`;
+  const check = () => {
+    if (!net.up) throw new TypeError('Failed to fetch');
+  };
+  const get = (id: string) => {
+    const f = files.get(id);
+    if (!f) throw new Error('Drive 404: not found');
+    return f;
+  };
+  const meta = ({ content: _c, ...m }: NoteMeta & { content: string }): NoteMeta => ({ ...m });
+  let config: Config = {};
+  const store: NoteStore = {
+    label: 'Google Drive / Notes',
+    async list() { check(); return [...files.values()].map(meta); },
+    async read(id) { check(); return get(id).content; },
+    async create(name, content, folder = '') {
+      check();
+      const f = { id: `d${++n}`, name: name.endsWith('.md') ? name : `${name}.md`, modified: stamp(), folder, content };
+      files.set(f.id, f);
+      return meta(f);
+    },
+    async write(id, content) { check(); const f = get(id); Object.assign(f, { content, modified: stamp() }); return meta(f); },
+    async rename(id, name) { check(); const f = get(id); Object.assign(f, { name, modified: stamp() }); return meta(f); },
+    async remove(id) { check(); get(id); files.delete(id); },
+    async folders() { check(); return []; },
+    async createFolder() { check(); },
+    async move(id, folder) { check(); const f = get(id); f.folder = folder; return meta(f); },
+    async renameFolder() { check(); },
+    async removeFolder() { check(); },
+    async getConfig() { check(); return config; },
+    async setConfig(c) { check(); config = c; },
+    async stat(id) { check(); const f = files.get(id); return f && meta(f); },
+  };
+  return { net, files, store, edit: (id: string, content: string) => Object.assign(get(id), { content, modified: stamp() }), config: () => config };
+}
+
+function setup() {
+  const remote = fakeRemote();
+  const kv = new MemoryKv();
+  const make = () => new OfflineStore(remote.store, kv, () => remote.net.up, () => new Date(2026, 11, 20, 14, 5));
+  return { ...remote, kv, make, store: make() };
+}
+
+describe('OfflineStore', () => {
+  it('writes straight to Drive when online', async () => {
+    const { store, files } = setup();
+    const note = await store.create('Courses', 'pain');
+    await store.write(note.id, 'pain, lait');
+    expect(files.get(note.id)?.content).toBe('pain, lait');
+    expect(store.status).toMatchObject({ state: 'ok', pending: 0 });
+  });
+
+  it('keeps notes readable offline and queues changes, sent in order when back online', async () => {
+    const { store, files, net } = setup();
+    const note = await store.create('Courses', 'pain');
+    await store.list();
+    await store.read(note.id);
+
+    net.up = false;
+    expect(await store.list()).toHaveLength(1);
+    expect(await store.read(note.id)).toBe('pain');
+    await store.write(note.id, 'pain, lait');
+    await store.write(note.id, 'pain, lait, oeufs');
+    const idea = await store.create('Idée', 'une idée');
+    await store.write(idea.id, 'une idée, mieux dite');
+    await store.rename(idea.id, 'Projet');
+    expect(store.status).toMatchObject({ state: 'offline', pending: 2 });
+    expect(await store.read(note.id)).toBe('pain, lait, oeufs');
+    expect(files.get(note.id)?.content).toBe('pain');
+
+    net.up = true;
+    await store.sync();
+    expect(store.status).toMatchObject({ state: 'ok', pending: 0 });
+    expect(files.get(note.id)?.content).toBe('pain, lait, oeufs');
+    const created = [...files.values()].find((f) => f.name === 'Projet.md');
+    expect(created?.content).toBe('une idée, mieux dite');
+    // The temporary id still works.
+    expect(await store.read(idea.id)).toBe('une idée, mieux dite');
+    expect((await store.list()).map((n) => n.name).sort()).toEqual(['Courses.md', 'Projet.md']);
+  });
+
+  it('keeps the queue when the app is closed offline', async () => {
+    const { store, files, net, make } = setup();
+    const note = await store.create('Courses', 'pain');
+    await store.list();
+    net.up = false;
+    await store.write(note.id, 'hors ligne');
+
+    const reopened = make();
+    expect(await reopened.read(note.id)).toBe('hors ligne');
+    net.up = true;
+    await reopened.list();
+    expect(files.get(note.id)?.content).toBe('hors ligne');
+  });
+
+  it('saves a copy instead of overwriting a note changed elsewhere meanwhile', async () => {
+    const { store, files, net, edit } = setup();
+    const note = await store.create('Courses', 'pain');
+    await store.list();
+    net.up = false;
+    await store.write(note.id, 'version téléphone');
+    edit(note.id, 'version ordinateur');
+
+    const synced: unknown[] = [];
+    store.addEventListener('synced', (e) => synced.push((e as CustomEvent).detail.conflicts));
+    net.up = true;
+    await store.sync();
+    expect(files.get(note.id)?.content).toBe('version ordinateur');
+    const copy = [...files.values()].find((f) => f.name === 'Courses (conflit 20-12-2026 14h05).md');
+    expect(copy?.content).toBe('version téléphone');
+    expect(synced).toEqual([[{ id: note.id, copy: 'Courses (conflit 20-12-2026 14h05).md' }]]);
+    expect(await store.read(note.id)).toBe('version ordinateur');
+  });
+
+  it('creates the note again when it was deleted elsewhere meanwhile', async () => {
+    const { store, files, net } = setup();
+    const note = await store.create('Courses', 'pain');
+    await store.list();
+    net.up = false;
+    await store.write(note.id, 'à garder');
+    files.delete(note.id);
+    net.up = true;
+    await store.sync();
+    expect([...files.values()].map((f) => [f.name, f.content])).toEqual([['Courses.md', 'à garder']]);
+  });
+
+  it('drops a note created and deleted offline without touching Drive', async () => {
+    const { store, files, net } = setup();
+    await store.list();
+    net.up = false;
+    const tmp = await store.create('Brouillon', 'x');
+    await store.remove(tmp.id);
+    expect(store.status.pending).toBe(0);
+    net.up = true;
+    await store.sync();
+    expect(files.size).toBe(0);
+  });
+
+  it('queues moves, deletions and settings', async () => {
+    const { store, files, net, config } = setup();
+    const a = await store.create('A', 'a');
+    const b = await store.create('B', 'b');
+    await store.list();
+    net.up = false;
+    await store.move(a.id, 'Projets');
+    await store.remove(b.id);
+    await store.setConfig({ goalKmMonth: '100' });
+    expect(await store.getConfig()).toEqual({ goalKmMonth: '100' });
+    expect(await store.folders()).toEqual(['Projets']);
+    await expect(store.renameFolder('Projets', 'Archives')).rejects.toThrow('Pas de réseau');
+    net.up = true;
+    await store.sync();
+    expect(files.get(a.id)?.folder).toBe('Projets');
+    expect(files.has(b.id)).toBe(false);
+    expect(config()).toEqual({ goalKmMonth: '100' });
+  });
+
+  it('says so when Drive notes were never loaded on this device', async () => {
+    const { store, net } = setup();
+    net.up = false;
+    await expect(store.list()).rejects.toThrow('pas encore été chargées');
+  });
+
+  it('names conflict copies with a French date', () => {
+    expect(conflictName('Courses.md', new Date(2026, 0, 3, 9, 7))).toBe('Courses (conflit 03-01-2026 09h07)');
+  });
+});

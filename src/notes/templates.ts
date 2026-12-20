@@ -125,7 +125,7 @@ export const TEMPLATES: Template[] = [
     body(d) {
       return note(this, [['date', isoDay(d)], ['humeur', '']], [
         '## Priorités du jour', '', `- [ ] Priorité 1 @${frDay(isoDay(d))}`, '',
-        '## Notes', '', '- Une idée, un moment', '',
+        '## Journal', '', '- ○ Un rendez-vous, un moment', '- Une idée, une pensée', '',
         '## Bilan', '', '> [!tip] Ce qui s’est bien passé', '> Une victoire, même petite.',
       ]);
     },

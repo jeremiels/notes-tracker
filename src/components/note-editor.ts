@@ -12,6 +12,14 @@ import { WikiLink, refreshLinks, type LinkTarget } from '../editor/wiki-link';
 import { Tag } from '../editor/tag';
 import { RapidLog, refreshRapidLog } from '../editor/rapid-log';
 import { replaceDoc } from '../editor/replace-doc';
+import { Tables } from '../editor/table';
+import { Images } from '../editor/image';
+
+/** Where the note's images (attachments) are read and saved: the app's store (see app-shell.ts). */
+export interface AttachmentAccess {
+  load: (path: string) => Promise<Blob | undefined>;
+  save: (file: File) => Promise<string>;
+}
 
 /**
  * Block editor (TipTap) that reads and emits Markdown.
@@ -19,7 +27,8 @@ import { replaceDoc } from '../editor/replace-doc';
  * Front matter (`---` … `---`) is kept aside and not shown in the editor.
  * Fires `change` with `detail: string` (the whole Markdown) on each edit,
  * `open-link` with `detail: string` (the target) when a `[[wiki link]]` is clicked,
- * and `open-tag` with `detail: string` (the tag, without `#`) when a `#tag` is clicked.
+ * `open-tag` with `detail: string` (the tag, without `#`) when a `#tag` is clicked,
+ * and `image-error` with `detail: string` (the message) when an image can't be saved.
  * With `bujo` (a daily note), bullets read as a rapid log: dashes for notes, rings for events.
  */
 export class NoteEditor extends LitElement {
@@ -29,6 +38,7 @@ export class NoteEditor extends LitElement {
     links: { attribute: false },
     tags: { attribute: false },
     bujo: { type: Boolean },
+    attachments: { attribute: false },
   };
   /** The open note: another one starts with a fresh undo history. */
   declare noteId: string;
@@ -39,6 +49,8 @@ export class NoteEditor extends LitElement {
   declare tags: string[];
   /** A daily note: bullets are rapid log entries. */
   declare bujo: boolean;
+  /** Reads and saves images; without it, images of the notes folder don't show and none can be added. */
+  declare attachments?: AttachmentAccess;
   private editor?: Editor;
   /** Front matter of the current note, put back in front of the body on each change. */
   private front = '';
@@ -84,6 +96,15 @@ export class NoteEditor extends LitElement {
           onOpen: (tag) => this.dispatchEvent(new CustomEvent('open-tag', { detail: tag })),
         }),
         RapidLog.configure({ enabled: () => this.bujo }),
+        Tables,
+        Images.configure({
+          load: async (path) => this.attachments?.load(path),
+          save: async (file) => {
+            if (!this.attachments) throw new Error('Ce stockage ne garde pas les images');
+            return this.attachments.save(file);
+          },
+          onError: (message) => this.dispatchEvent(new CustomEvent('image-error', { detail: message })),
+        }),
         BlockHandle,
       ],
       content: body,
@@ -124,8 +145,21 @@ export class NoteEditor extends LitElement {
     this.editor?.destroy();
   }
 
+  /** `/` › Image: the system's file picker (photos on a phone), then the images go at the cursor. */
+  private pickImage = () => {
+    this.querySelector<HTMLInputElement>('input[type=file]')?.click();
+  };
+
+  private picked(e: Event) {
+    const input = e.target as HTMLInputElement;
+    const files = [...(input.files ?? [])];
+    input.value = '';
+    if (files.length) void this.editor?.storage.image.insert(files);
+  }
+
   render() {
-    return html`<div class="nt-editor"></div>`;
+    return html`<div class="nt-editor" @pick-image=${this.pickImage}></div>
+      <input type="file" accept="image/*" multiple hidden @change=${this.picked} />`;
   }
 }
 customElements.define('note-editor', NoteEditor);

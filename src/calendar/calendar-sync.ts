@@ -3,9 +3,16 @@ import { title } from '../storage/types';
 import type { Task } from '../tasks/parse';
 
 /**
- * Mirrors dated tasks into a dedicated Google Calendar ("Tâches (Notes)").
+ * Mirrors dated tasks into a dedicated Google Calendar ("Tâches (Notes)"), and brings back the
+ * events moved there: a task dragged to another day or hour in Google Calendar gets that date and
+ * time in its note.
  * The app only touches events it created (tagged with a private `ntKey`).
  * Done tasks stay in the calendar, prefixed with ✓.
+ *
+ * Who moved what: each event keeps, in a private `ntStart`, the start the app last gave it. An event
+ * whose start differs from it was moved in the calendar: the calendar wins, and the task follows.
+ * Otherwise the note wins, as before. Only the date and time come back: a title edited in the
+ * calendar is put back, and a deleted event is made again (the note is the source of truth).
  */
 const API = 'https://www.googleapis.com/calendar/v3';
 const CALENDAR_NAME = 'Tâches (Notes)';
@@ -31,10 +38,25 @@ function nextDay(date: string) {
   return localIso(d).slice(0, 10);
 }
 
+/** An event's start as the app compares it: `YYYY-MM-DD` (all day), or local `YYYY-MM-DDTHH:MM:00`. */
+export function startOf(e: Pick<CalEvent, 'start'>): string {
+  if (e.start.date) return e.start.date;
+  // The calendar may answer in another offset (an event moved from a device in another time zone).
+  return e.start.dateTime ? localIso(new Date(e.start.dateTime)) : '';
+}
+
+/** A task moved in the calendar: its new date, and time (`null` when the event is now all day). */
+export interface CalendarMove {
+  key: string;
+  date: string;
+  time: string | null;
+}
+
 export function toEvent(t: Task): Omit<CalEvent, 'id'> {
   const summary = `${t.done ? '✓ ' : ''}${t.text}`;
   const description = `Note : ${title(t.noteName)}`;
-  const extendedProperties = { private: { ntKey: t.key } };
+  const ntStart = t.time ? `${t.date}T${t.time}:00` : t.date!;
+  const extendedProperties = { private: { ntKey: t.key, ntStart } };
   if (!t.time) {
     return { summary, description, extendedProperties, start: { date: t.date }, end: { date: nextDay(t.date!) } };
   }
@@ -60,10 +82,7 @@ export function calendarSignature(tasks: Task[]): string {
 }
 
 const same = (a: Omit<CalEvent, 'id'>, b: CalEvent) =>
-  a.summary === b.summary &&
-  a.description === b.description &&
-  a.start.date === b.start.date &&
-  (a.start.dateTime ?? '') === (b.start.dateTime?.slice(0, 19) ?? '');
+  a.summary === b.summary && a.description === b.description && startOf(a) === startOf(b);
 
 export class CalendarSync {
   constructor(private token: () => Promise<string>) {}
@@ -109,23 +128,37 @@ export class CalendarSync {
     return all;
   }
 
-  /** Makes the calendar match `tasks`. Returns counts of changes. */
+  /**
+   * Makes the calendar match `tasks`, except for events moved in the calendar: those are returned in
+   * `moved`, for the caller to write their date into the notes. Returns counts of changes.
+   */
   async sync(store: NoteStore, tasks: Task[]) {
     const cal = await this.calendarId(store);
     const path = `/calendars/${encodeURIComponent(cal)}/events`;
     const wanted = new Map(tasks.filter((t) => t.date).map((t) => [t.key, toEvent(t)]));
     const existing = (await this.events(cal)).filter((e) => e.extendedProperties?.private?.ntKey);
+    const moved: CalendarMove[] = [];
     let created = 0,
       updated = 0,
       deleted = 0;
     for (const e of existing) {
-      const key = e.extendedProperties!.private!.ntKey;
+      const { ntKey: key, ntStart: written } = e.extendedProperties!.private!;
       const want = wanted.get(key);
       wanted.delete(key);
-      if (!want) {
+      const start = startOf(e);
+      if (want && written && start && start !== written) {
+        // Moved in the calendar: the task follows. The event keeps its length; only the app's mark changes.
+        const [date, time] = start.split('T');
+        moved.push({ key, date, time: time ? time.slice(0, 5) : null });
+        await this.call(`${path}/${e.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ extendedProperties: { private: { ntKey: key, ntStart: start } } }),
+        });
+      } else if (!want) {
         await this.call(`${path}/${e.id}`, { method: 'DELETE' });
         deleted++;
-      } else if (!same(want, e)) {
+      } else if (!same(want, e) || !written) {
+        // An event made before `ntStart` existed gets it now, so its next move is seen.
         await this.call(`${path}/${e.id}`, { method: 'PUT', body: JSON.stringify(want) });
         updated++;
       }
@@ -134,6 +167,6 @@ export class CalendarSync {
       await this.call(path, { method: 'POST', body: JSON.stringify(want) });
       created++;
     }
-    return { created, updated, deleted };
+    return { created, updated, deleted, moved };
   }
 }

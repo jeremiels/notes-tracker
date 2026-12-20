@@ -159,6 +159,58 @@ export const editorStyles = css`
     padding: 0;
     font-size: inherit;
   }
+  /* Tables (GFM): the first row is the header. Wide tables scroll inside their wrapper. */
+  .nt-editor .tableWrapper {
+    overflow-x: auto;
+    margin: 0.8em 0;
+  }
+  .nt-editor table {
+    border-collapse: collapse;
+    table-layout: fixed;
+    min-width: 100%;
+    font-size: 0.95em;
+  }
+  .nt-editor th,
+  .nt-editor td {
+    border: 1px solid var(--line-strong);
+    padding: 6px 10px;
+    vertical-align: top;
+    min-width: 6em;
+    position: relative;
+  }
+  .nt-editor th {
+    background: var(--bg-sunken);
+    font-weight: 600;
+    text-align: start;
+  }
+  .nt-editor :is(th, td) > p {
+    margin: 0;
+  }
+  .nt-editor .selectedCell::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--accent-soft);
+    pointer-events: none;
+  }
+  /* Images: attachments (attachments/…) and web images, at most the text's width. */
+  .nt-editor img:not(.ProseMirror-separator) {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0.6em 0;
+    border-radius: var(--radius-lg);
+  }
+  .nt-editor img.ProseMirror-selectednode {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .nt-editor img[data-missing] {
+    min-height: 3em;
+    min-width: 12em;
+    background: var(--bg-sunken);
+    outline: 1px dashed var(--line-strong);
+  }
   .nt-editor blockquote {
     border-left: 3px solid var(--accent);
     margin: 4px 0;

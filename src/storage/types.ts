@@ -31,6 +31,12 @@ export interface NoteStore {
   setConfig(config: Config): Promise<void>;
   /** The note as it is now on the backend, undefined if it was deleted (only network stores: spots changes made elsewhere). */
   stat?(id: string): Promise<NoteMeta | undefined>;
+  /** Writes a file (an image) at `path`, from the notes root: `attachments/…` (see attachments.ts). */
+  writeAttachment?(path: string, data: Blob): Promise<void>;
+  /** The file at `path`, undefined if there is none. */
+  readAttachment?(path: string): Promise<Blob | undefined>;
+  /** Every file of the attachments folder, as paths from the notes root. */
+  listAttachments?(): Promise<string[]>;
 }
 
 export type Config = Record<string, string>;

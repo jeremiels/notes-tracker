@@ -14,7 +14,16 @@
   "observability": { "enabled": true },
   // /api/preview: 30 previews a minute per visitor IP (see worker/index.ts). Period: 10 or 60 s only.
   // namespace_id is any number unique in the Cloudflare account.
-  "ratelimits": [{ "name": "PREVIEW_LIMITER", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } }],
+  // /api/push: 20 updates of the reminder list a minute per visitor IP.
+  "ratelimits": [
+    { "name": "PREVIEW_LIMITER", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } },
+    { "name": "PUSH_LIMITER", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } },
+  ],
+  // Reminders with the app closed (worker/push.ts): one Durable Object keeps the times and rings at
+  // each one with an alarm. SQLite-backed, the kind the free plan offers; nothing to create by hand.
+  // The VAPID key is a secret: `npm run vapid`, then `npx wrangler secret put VAPID_PRIVATE_KEY`.
+  "durable_objects": { "bindings": [{ "name": "PUSH", "class_name": "PushScheduler" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PushScheduler"] }],
   // Needed by `npx wrangler preview`, which Workers Builds runs for pull requests.
   "previews": {},
 }

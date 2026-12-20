@@ -1,5 +1,6 @@
 import { ancestors, baseName, joinPath, parentPath, rebase, within } from '../notes/folders';
 import { cleanName, ensureMd, type Config, type NoteMeta, type NoteStore } from './types';
+import { ATTACHMENTS } from './attachments';
 
 /**
  * Notes stored as plain .md files in one Google Drive folder.
@@ -121,7 +122,8 @@ export class DriveStore implements NoteStore {
 
   async folders() {
     if (this.dirs.size === 0) await this.walk();
-    return [...this.dirs.keys()].filter(Boolean).sort();
+    // The images folder isn't a folder of notes.
+    return [...this.dirs.keys()].filter((p) => p && !within(p, ATTACHMENTS)).sort();
   }
 
   private async dirId(path: string): Promise<string> {
@@ -244,6 +246,57 @@ export class DriveStore implements NoteStore {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ trashed: true }),
+    });
+  }
+
+  /** Attachment path → Drive file id, as found or uploaded. */
+  private files = new Map<string, string>();
+
+  async writeAttachment(path: string, data: Blob) {
+    const folder = parentPath(path);
+    await this.createFolder(folder);
+    const boundary = `nt${crypto.randomUUID()}`;
+    const metadata = { name: baseName(path), parents: [await this.dirId(folder)] };
+    const body = new Blob([
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n`,
+      `--${boundary}\r\nContent-Type: ${data.type || 'application/octet-stream'}\r\n\r\n`,
+      data,
+      `\r\n--${boundary}--`,
+    ]);
+    const f = await this.json<DriveFile>(`${UPLOAD}/files?uploadType=multipart&fields=id`, {
+      method: 'POST',
+      headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+      body,
+    });
+    this.files.set(path, f.id);
+  }
+
+  private async fileId(path: string): Promise<string | undefined> {
+    const known = this.files.get(path);
+    if (known) return known;
+    if (this.dirs.size === 0) await this.walk();
+    const dir = this.dirs.get(parentPath(path));
+    if (!dir) return undefined;
+    const query = `'${dir}' in parents and name='${q(baseName(path))}' and trashed=false`;
+    const id = (await this.json<{ files: DriveFile[] }>(`${API}/files?q=${encodeURIComponent(query)}&fields=files(id)`)).files[0]?.id;
+    if (id) this.files.set(path, id);
+    return id;
+  }
+
+  async readAttachment(path: string) {
+    const id = await this.fileId(path);
+    return id ? (await this.fetch(`${API}/files/${id}?alt=media`)).blob() : undefined;
+  }
+
+  async listAttachments() {
+    if (this.dirs.size === 0) await this.walk();
+    const dir = this.dirs.get(ATTACHMENTS);
+    if (!dir) return [];
+    const files = await this.query(`'${dir}' in parents and trashed=false and mimeType!='${FOLDER}'`, 'id,name');
+    return files.map((f) => {
+      const path = `${ATTACHMENTS}/${f.name}`;
+      this.files.set(path, f.id);
+      return path;
     });
   }
 

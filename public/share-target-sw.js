@@ -93,3 +93,71 @@ self.addEventListener('notificationclick', (event) => {
     })(),
   );
 });
+
+// Reminders with the app closed (see src/tasks/push.ts and worker/push.ts). The push carries no data:
+// the server only knows the times. The reminders and their text are in IndexedDB, left there by the app.
+const PUSH_DB = 'notes-tracker-push';
+const EARLY = 60e3;
+const LATE = 2 * 3600e3;
+
+/** In one transaction: the reminders due now and not shown yet, marked shown; and the last one shown. */
+function takeDue(now) {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(PUSH_DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('reminders', { keyPath: 'id' });
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction('reminders', 'readwrite');
+      const store = tx.objectStore('reminders');
+      const due = [];
+      let last;
+      const all = store.getAll();
+      all.onsuccess = () => {
+        for (const r of all.result) {
+          if (r.at > now + EARLY) continue;
+          if (!r.shown && r.at >= now - LATE) {
+            due.push(r);
+            store.put({ ...r, shown: true });
+          } else if (r.shown && (!last || r.at > last.at)) last = r;
+        }
+      };
+      tx.oncomplete = () => {
+        db.close();
+        resolve({ due, last });
+      };
+      tx.onerror = () => reject(tx.error);
+    };
+  });
+}
+
+const showReminder = (r, extra = {}) =>
+  self.registration.showNotification(r.title, {
+    body: r.body,
+    tag: r.tag,
+    icon: '/icon-192.png',
+    badge: '/badge-96.png',
+    data: { noteId: r.noteId },
+    ...extra,
+  });
+
+self.addEventListener('push', (event) => {
+  event.waitUntil(
+    (async () => {
+      const { due, last } = await takeDue(Date.now()).catch(() => ({ due: [] }));
+      if (due.length) return Promise.all(due.map((r) => showReminder(r)));
+      // Nothing new (the open app rang first, or the task changed meanwhile). Browsers want a
+      // notification for every push (Safari stops the pushes otherwise), unless the app is in front:
+      // the last reminder is shown again, silently, in place of itself.
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      if (windows.some((w) => w.focused)) return;
+      if (last) return showReminder(last, { silent: true });
+      await self.registration.showNotification('Rappels à jour', {
+        tag: 'nt-push',
+        silent: true,
+        icon: '/icon-192.png',
+        badge: '/badge-96.png',
+      });
+    })(),
+  );
+});

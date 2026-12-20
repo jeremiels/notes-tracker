@@ -129,3 +129,34 @@ describe('backup', () => {
     expect(() => fromZip(zipSync({ 'a.png': new Uint8Array([1]) }))).toThrow(/Aucune note/);
   });
 });
+
+describe('attachments', () => {
+  it('backs up the images of attachments/ and restores those missing', async () => {
+    const { store } = memoryStore([{ name: 'Photo.md', content: '![](attachments/20261220-chat.png)' }]);
+    const files = new Map<string, Blob>([
+      ['attachments/20261220-chat.png', new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' })],
+    ]);
+    Object.assign(store, {
+      listAttachments: async () => [...files.keys()],
+      readAttachment: async (p: string) => files.get(p),
+      writeAttachment: async (p: string, b: Blob) => void files.set(p, b),
+    });
+    const zip = toZip(await collect(store), 'notes');
+    expect(Object.keys(unzipSync(zip))).toContain('notes/attachments/20261220-chat.png');
+
+    const back = fromZip(zip);
+    expect(back.folders).not.toContain('attachments');
+    expect(back.files?.map((f) => f.path)).toEqual(['attachments/20261220-chat.png']);
+
+    const { store: empty } = memoryStore();
+    const restored = new Map<string, Blob>();
+    Object.assign(empty, {
+      listAttachments: async () => [...restored.keys()],
+      writeAttachment: async (p: string, b: Blob) => void restored.set(p, b),
+    });
+    await restore(empty, back, await plan(empty, back));
+    const png = restored.get('attachments/20261220-chat.png');
+    expect(png?.type).toBe('image/png');
+    expect([...new Uint8Array(await png!.arrayBuffer())]).toEqual([137, 80, 78, 71]);
+  });
+});

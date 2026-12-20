@@ -10,6 +10,8 @@ import { OfflineStore, type SyncStatus, type SyncedDetail } from '../storage/off
 import { Snapshots } from '../storage/snapshot';
 import { cleanName, folderOf, title, type NoteMeta, type NoteStore } from '../storage/types';
 import type { Backup, RestorePlan } from '../storage/backup';
+import { MAX_ATTACHMENT, attachmentPath } from '../storage/attachments';
+import type { AttachmentAccess } from './note-editor';
 import {
   autoBackupSettings,
   BackupFolder,
@@ -23,7 +25,7 @@ import {
 import { ancestors, baseName, buildTree, joinPath, parentPath, rebase, within, type FolderNode } from '../notes/folders';
 import './note-tree';
 import type { NoteTree } from './note-tree';
-import { CalendarSync, calendarSignature } from '../calendar/calendar-sync';
+import { CalendarSync, calendarSignature, type CalendarMove } from '../calendar/calendar-sync';
 import {
   abandonTask,
   cleanTaskMarkers,
@@ -329,6 +331,17 @@ export class AppShell extends LitElement {
   private snapshotOf?: { notes: NoteMeta[]; version: number };
   private reminders = new Reminders();
   private reminderTimer?: number;
+  /** The open note's images, read from and saved in the notes folder's `attachments/` (see storage/attachments.ts). */
+  private attachments: AttachmentAccess = {
+    load: async (path) => this.store.readAttachment?.(path),
+    save: async (file) => {
+      if (!this.store.writeAttachment) throw new Error('Ce stockage ne garde pas les images');
+      if (file.size > MAX_ATTACHMENT) throw new Error(`Image trop lourde : ${Math.round(file.size / 1e6)} Mo, 20 Mo au plus`);
+      const path = attachmentPath(file.name, file.type);
+      await this.store.writeAttachment(path, file);
+      return path;
+    },
+  };
   /** One URL per page (see router.ts): the screen follows back/forward, and the URL follows the screen. */
   private router = new Router((url) => this.applyUrl(url));
   /** The URL the app was opened at, read before the launch parameters (`?capture`, `?note=`…) are cleared. */
@@ -391,6 +404,7 @@ export class AppShell extends LitElement {
       void this.checkBackup();
     }, 3600e3);
     document.addEventListener('visibilitychange', this.onVisible);
+    if (settings.reminders && Reminders.granted) void this.startPush();
     this.router.start();
     this.ready = this.openStore();
     void this.ready
@@ -599,6 +613,13 @@ export class AppShell extends LitElement {
     await this.openById(id);
   }
 
+  /** Reminders with the app closed: the push subscription is checked at launch (renewed if the server key changed). */
+  private async startPush() {
+    await this.reminders.startPush();
+    this.scheduleReminders();
+    this.requestUpdate();
+  }
+
   private scheduleReminders() {
     if (settings.reminders) this.reminders.schedule(this.index.all, settings.reminderLead);
     else this.reminders.clear();
@@ -610,6 +631,8 @@ export class AppShell extends LitElement {
       on = false;
     }
     settings.reminders = on;
+    if (on) await this.reminders.startPush();
+    else await this.reminders.stopPush();
     this.scheduleReminders();
     this.requestUpdate();
   }
@@ -1159,9 +1182,25 @@ export class AppShell extends LitElement {
     const tasks = this.index.all;
     const r = await this.run(() => this.calendar.sync(this.store, tasks));
     if (r) this.syncedTasks = calendarSignature(tasks);
+    if (r?.moved.length) await this.followCalendar(r.moved, tasks);
     this.syncState = r
       ? `Agenda à jour ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
       : 'Agenda non synchronisé';
+  }
+
+  /** Tasks moved in Google Calendar: their date and time are written in their notes, note by note. */
+  private async followCalendar(moves: CalendarMove[], tasks: Task[]) {
+    const byKey = new Map(tasks.map((t) => [t.key, t]));
+    const byNote = new Map<string, { task: Task; move: CalendarMove }[]>();
+    for (const move of moves) {
+      const task = byKey.get(move.key);
+      if (task) byNote.set(task.noteId, [...(byNote.get(task.noteId) ?? []), { task, move }]);
+    }
+    for (const [noteId, ms] of byNote) {
+      await this.rewriteNote(noteId, (md) => ms.reduce((acc, { task, move }) => rescheduleTask(acc, task.line, move.date, move.time), md));
+    }
+    const n = moves.length;
+    this.ariaNotify?.(`${n} tâche${n > 1 ? 's' : ''} déplacée${n > 1 ? 's' : ''} depuis Google Agenda`);
   }
 
   private async toggleTask(e: CustomEvent<{ task: Task; done: boolean }>) {
@@ -1974,7 +2013,13 @@ export class AppShell extends LitElement {
             />
             <span
               ><b>Notifications pour les tâches à heure fixe</b
-              ><small>Sur cet appareil, sans compte. L'app doit être ouverte, même en arrière-plan.</small></span
+              ><small
+                >${
+                  settings.reminders && this.reminders.closedApp
+                    ? "Sur cet appareil, même app fermée. Le serveur de l'app ne reçoit que l'heure des rappels, jamais leur texte."
+                    : "Sur cet appareil, sans compte. L'app doit être ouverte, même en arrière-plan."
+                }</small
+              ></span
             >
           </label>
           ${
@@ -3053,6 +3098,8 @@ export class AppShell extends LitElement {
           ?bujo=${!!day}
           .links=${this.linkTargets}
           .tags=${this.tagNames}
+          .attachments=${this.attachments}
+          @image-error=${(e: CustomEvent<string>) => (this.error = e.detail)}
           @change=${this.onChange}
           @open-link=${this.openLink}
           @open-tag=${(e: CustomEvent<string>) => this.filterTag(tagKey(e.detail))}

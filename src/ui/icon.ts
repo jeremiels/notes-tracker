@@ -7,7 +7,7 @@ import {
   House, ArrowUpRight, Flame, TrendingUp, TrendingDown, Upload, Link, Repeat, Bell, Footprints, Hash, Moon, Monitor, Ticket,
   Bookmark, BookmarkCheck, ExternalLink, Play, RotateCw, Undo2, Briefcase, ChevronLeft,
   Folder, FolderOpen, FolderPlus, FolderInput, Pencil, Download, ArchiveRestore,
-  Zap, CalendarOff, FilePlus, ListTodo, CalendarCheck,
+  Zap, CalendarOff, FilePlus, ListTodo, SkipForward, CalendarClock, CalendarCheck,
   Star, Heart, Lightbulb, Flag, Music, Camera, Plane, Globe, Leaf, Coffee, Dumbbell, Bike, Mountain, Utensils, ShoppingCart, Wallet, ChartLine, Brain, Wrench, Laptop, Smartphone, Gamepad2, Gift, GraduationCap, Trophy, Sparkles, Info, TriangleAlert, Ban, CircleCheck, CircleHelp, SquareCheck, Quote, Palette, PawPrint,
   type IconNode,
 } from 'lucide';
@@ -24,6 +24,8 @@ const ICONS = {
   more: Ellipsis,
   file: FileText,
   inbox: Inbox,
+  'skip-forward': SkipForward,
+  'calendar-clock': CalendarClock,
   loader: LoaderCircle,
   panel: PanelLeft,
   plus: Plus,

@@ -47,7 +47,7 @@ function weekNumber(day: string): number {
  *  - `open-note` noteId
  *  - `toggle` { task, done }
  *  - `new-note`
- *  - `show-view` view name ('today', 'sport', 'veille')
+ *  - `show-view` view name ('today', 'sport', 'veille', 'review')
  *  - `set-goals` Goals
  *  - `add-link` { url } (reading list)
  */
@@ -150,7 +150,9 @@ export class HomeView extends LitElement {
         <div>
           <p class="eyebrow">${cap(longDay(now))} · semaine ${weekNumber(today)} · espace ${SPACE_LABELS[this.space].toLowerCase()}</p>
           <h1>${this.greeting(now)}.</h1>
-          <p class="summary">${parts.join('. ')}.</p>
+          <p class="summary">${parts.join('. ')}.${late
+            ? html` <button class="link review" @click=${() => this.emit('show-view', 'review')}>Faire le point</button>`
+            : nothing}</p>
         </div>
         <div class="head-actions">
           ${this.space === 'perso' ? html`<button class="btn" @click=${() => this.emit('show-view', 'sport')}>${icon('upload')}Importer une activité</button>` : nothing}
@@ -470,6 +472,7 @@ export class HomeView extends LitElement {
     .eyebrow { margin: 0 0 .5rem; font-size: .72rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
     h1 { margin: 0; font-size: clamp(2.2rem, 6cqi, 3.1rem); font-weight: 750; letter-spacing: -.035em; line-height: 1; }
     .summary { margin: .7rem 0 0; color: var(--text-2); font-size: 1rem; max-width: 64ch; }
+    .summary .review { font: inherit; font-weight: 550; }
     .head-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
 
     /* Bento grid */

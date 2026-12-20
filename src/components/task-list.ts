@@ -51,7 +51,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /**
  * Linear-style task rows. Keyboard: ↑/↓ or j/k to move, x or Space to toggle,
  * Enter to open the note.
- * Fires `toggle` (detail: { task, done }) and `open-note` (detail: noteId).
+ * Fires `toggle` (detail: { task, done }), `open-note` (detail: noteId), and `review` (« Faire le point » on overdue tasks).
  */
 export class TaskList extends LitElement {
   static properties = { tasks: { attribute: false }, view: {} };
@@ -139,7 +139,9 @@ export class TaskList extends LitElement {
         ([label, ts]) => html`
           <section>
             ${label
-              ? html`<h2 class=${label === 'En retard' ? 'late' : label === "Aujourd'hui" ? 'now' : ''}>${cap(label)}<span>${ts.length}</span></h2>`
+              ? html`<h2 class=${label === 'En retard' ? 'late' : label === "Aujourd'hui" ? 'now' : ''}>${cap(label)}<span>${ts.length}</span>${label === 'En retard'
+                ? html`<button class="review" @click=${() => this.emit('review', undefined)} title="Reporter, replanifier ou abandonner chaque tâche en retard">${icon('calendar-clock')}Faire le point</button>`
+                : ''}</h2>`
               : ''}
             <ul>
               ${repeat(ts, (t) => t.key, (t) => {
@@ -162,6 +164,9 @@ export class TaskList extends LitElement {
     h2.late { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, transparent); }
     h2.now { color: var(--accent); background: var(--accent-soft); }
     h2.now span, h2.late span { color: inherit; opacity: .7; }
+    h2 .review { display: inline-flex; align-items: center; gap: 5px; height: 24px; margin-left: auto; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: 500 12px var(--font); cursor: pointer; }
+    h2 .review:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+    h2 .review .icon { width: 13px; height: 13px; }
     ul { list-style: none; padding: 0; margin: 2px 0 0; }
     .row { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 8px; border-radius: var(--radius); cursor: pointer; transition: background var(--fast) var(--ease); }
         .row:hover { background: var(--hover); }

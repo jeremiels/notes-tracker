@@ -39,3 +39,24 @@ test('group tasks by view', () => {
   assert.deepEqual(names(groupTasks(tasks, 'inbox', '2026-12-18')), [['', ['sans date']]]);
   assert.equal(groupTasks(tasks, 'upcoming', '2026-12-18').length, 2);
 });
+
+import { abandonTask, rescheduleTask, skipOccurrence } from './parse';
+test('migrate overdue tasks', () => {
+  const md = `- [ ] Appeler Anna @17-12-2026 16:00 #travail
+- [ ] Sans date
+- [ ] Courir @15-12-2026 @rappel 14-12-2026 08:00
+- [ ] Pompes @16-12-2026 @chaque semaine`;
+  const line = (s: string, i: number) => s.split('\n')[i];
+  assert.equal(line(rescheduleTask(md, 0, '2026-12-20'), 0), '- [ ] Appeler Anna @20-12-2026 16:00 #travail');
+  assert.equal(line(rescheduleTask(md, 0), 0), '- [ ] Appeler Anna #travail');
+  assert.equal(line(rescheduleTask(md, 1, '2026-12-21'), 1), '- [ ] Sans date @21-12-2026');
+  assert.equal(line(rescheduleTask(md, 2, '2026-12-20'), 2), '- [ ] Courir @20-12-2026 @rappel 19-12-2026 08:00');
+  assert.equal(line(skipOccurrence(md, 3, '2026-12-20'), 3), '- [ ] Pompes @23-12-2026 @chaque semaine');
+  assert.equal(skipOccurrence(md, 0, '2026-12-20'), md);
+  const gone = abandonTask(md, 0);
+  assert.equal(line(gone, 0), '- [x] ~~Appeler Anna @17-12-2026 16:00 #travail~~');
+  assert.equal(abandonTask(gone, 0), gone);
+  assert.deepEqual(parseTasks('n', 'N', gone).map((t) => t.text), ['Sans date', 'Courir', 'Pompes']);
+  // An open task with a struck word stays a task.
+  assert.equal(parseTasks('n', 'N', '- [ ] ~~ancien~~ nouveau')[0].text, '~~ancien~~ nouveau');
+});

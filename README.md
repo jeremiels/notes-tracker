@@ -109,6 +109,25 @@ Une tâche est une case à cocher Markdown dans n'importe quelle note, avec des 
 
 Si l'option est activée dans Réglages, les tâches datées sont copiées dans un agenda dédié **Tâches (Notes)**, créé par l'app (scope `calendar.app.created` : l'app ne voit pas tes autres agendas). Tâche avec heure : évènement de 30 min ; sans heure : journée entière ; tâche cochée : préfixe ✓. Modifier le texte d'une tâche remplace l'évènement. La synchro se fait au démarrage, quelques secondes après une modification, ou via le bouton en bas de la barre latérale. L'id de l'agenda est gardé dans `.notes-tracker.json` dans le dossier de notes, pour que PC et mobile utilisent le même.
 
+## Habitudes
+
+La page **Habitudes** (dans les deux espaces) est un tracker façon bullet journal : une ligne par habitude, une case par jour du mois. Un clic coche ou décoche le jour ; les jours à venir sont grisés, les flèches changent de mois.
+
+- **Nouvelle habitude** : un nom et, si tu veux, un objectif par semaine ou par mois (par exemple prise de parole, 5 par semaine).
+- À droite, le compte de la semaine (du lundi) ou du mois face à l'objectif, sans jugement sur le rythme : il passe en couleur quand l'objectif est atteint, c'est tout.
+- Une habitude se crée dans l'espace actif. Comme les suivis sport, elle ne figure pas parmi les notes ; un clic sur son nom ouvre son document brut.
+
+Chaque habitude est une note Markdown lisible dans Obsidian, une ligne par jour fait (un commentaire après la date est permis) :
+
+```md
+habitude:: 5 par semaine
+
+- 20-12-2026
+- 18-12-2026 devant l'équipe
+```
+
+L'objectif s'écrit `5 par semaine`, `12 par mois`, `tous les jours`, ou rien.
+
 ## Suivi sport
 
 Un suivi est une note normale qui contient une ligne `suivi::` (l'unité), un objectif par jour optionnel et des entrées datées :

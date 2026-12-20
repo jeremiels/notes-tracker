@@ -170,6 +170,13 @@ const VIEW_MODULES: Record<string, () => Promise<unknown>> = {
   events: () => import('./events-view'),
 };
 const viewLoads = new Map<string, Promise<unknown>>();
+/** The focused element, inside shadow roots too. */
+const deepActiveElement = (): Element | null => {
+  let el = document.activeElement;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  return el;
+};
+
 const loadView = (view: string | undefined): Promise<unknown> => {
   const load = view ? VIEW_MODULES[view] : undefined;
   if (!load) return Promise.resolve();
@@ -2332,6 +2339,44 @@ export class AppShell extends LitElement {
     </nav>`;
   }
 
+  /** The page on screen: a change of it is a navigation, shown with a view transition. */
+  private get pageKey() {
+    return `${this.view}|${this.current?.id ?? ''}|${this.menu}`;
+  }
+
+  private shownPage = '';
+
+  /**
+   * A navigation renders inside document.startViewTransition(): the content cross-fades and rises a
+   * little (see styles.css), the sidebar stays. Skipped on the first render, for other updates, and
+   * with reduced motion.
+   */
+  protected scheduleUpdate(): void | Promise<unknown> {
+    const page = this.pageKey;
+    if (
+      !this.hasUpdated ||
+      page === this.shownPage ||
+      !document.startViewTransition ||
+      matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return super.scheduleUpdate();
+    }
+    const focused = deepActiveElement();
+    const transition = document.startViewTransition(async () => {
+      // The new page's code, when it isn't loaded yet: a short wait rather than an empty page fading in.
+      await Promise.race([loadView(this.view), new Promise((r) => setTimeout(r, 300))]).catch(() => undefined);
+      this.performUpdate();
+      // Child views render in microtasks after this one: let them finish before the new page is captured.
+      // (Not updateComplete: it waits for this very transition.)
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    // Focus left on something the page change removed goes to the new page, not to nowhere.
+    void transition.finished.finally(() => {
+      if (focused && !focused.isConnected) this.renderRoot.querySelector<HTMLElement>('.scroll')?.focus({ preventScroll: true });
+    });
+    return transition.updateCallbackDone;
+  }
+
   willUpdate() {
     // A note shows (whatever opened it): the editor element must be defined. It upgrades when its code arrives.
     if (this.current) loadEditor().catch(() => undefined);
@@ -2340,6 +2385,7 @@ export class AppShell extends LitElement {
   }
 
   updated(changed: Map<string, unknown>) {
+    this.shownPage = this.pageKey;
     this.syncUrl();
     this.scheduleSnapshot();
     if (changed.has('error') && this.error) {
@@ -3014,9 +3060,9 @@ export class AppShell extends LitElement {
         ${this.blank ? this.renderTemplates() : nothing} ${this.renderBacklinks()}
       </div>`;
     }
-    if (this.view === 'settings') return html`<div class="page">${this.renderSettings()}</div>`;
+    if (this.view === 'settings') return html`<div class="page narrow">${this.renderSettings()}</div>`;
     if (this.view === 'month') {
-      return html`<div class="page wide month">
+      return html`<div class="page month">
         ${this.renderJournalTabs('month')}<month-view
           .month=${this.shownMonth}
           .entry=${(ym: string) => this.monthEntry(ym)}
@@ -3038,7 +3084,7 @@ export class AppShell extends LitElement {
       </div>`;
     }
     if (this.view === 'habits') {
-      return html`<div class="page wide habits">
+      return html`<div class="page habits">
         <habits-view
           .habits=${this.habits}
           @toggle-day=${this.toggleHabit}
@@ -3048,7 +3094,7 @@ export class AppShell extends LitElement {
       </div>`;
     }
     if (this.view === 'programs') {
-      return html`<div class="page wide programs">
+      return html`<div class="page programs">
         <programs-view
           .programs=${this.index.programs(this.space)}
           @toggle=${this.toggleTask}
@@ -3059,7 +3105,7 @@ export class AppShell extends LitElement {
       </div>`;
     }
     if (this.view === 'sport') {
-      return html`<div class="page wide">
+      return html`<div class="page">
         <sport-view
           .trackers=${this.trackers}
           @add-entry=${this.addEntry}
@@ -3070,7 +3116,7 @@ export class AppShell extends LitElement {
       </div>`;
     }
     if (this.view === 'review') {
-      return html`<div class="page wide">
+      return html`<div class="page">
         ${this.renderTaskTabs('review')}<migration-review
           bare
           .tasks=${this.spaceTasks}
@@ -3084,7 +3130,7 @@ export class AppShell extends LitElement {
       </div>`;
     }
     if (this.view === 'capture') {
-      return html`<div class="page">
+      return html`<div class="page narrow">
         <inbox-view
           .ideas=${this.ideas}
           .noteId=${this.index.inboxId(this.space)}
@@ -3098,7 +3144,7 @@ export class AppShell extends LitElement {
       </div>`;
     }
     if (this.view === 'veille') {
-      return html`<div class="page wide">
+      return html`<div class="page">
         <veille-view
           .bookmarks=${this.bookmarks}
           .loading=${this.previewing}
@@ -3113,7 +3159,7 @@ export class AppShell extends LitElement {
       </div>`;
     }
     if (this.view === 'events') {
-      return html`<div class="page wide">
+      return html`<div class="page">
         <events-view
           .events=${this.events}
           @new-event=${this.newEvent}
@@ -3155,7 +3201,7 @@ export class AppShell extends LitElement {
       </div>`;
     }
     const tab = this.view === 'upcoming' || this.view === 'inbox' ? this.view : 'today';
-    return html`<div class="page wide">
+    return html`<div class="page">
       ${this.renderTaskTabs(tab)}<task-list
         bare
         .tasks=${this.spaceTasks}
@@ -3172,7 +3218,7 @@ export class AppShell extends LitElement {
       ${this.renderSidebar()}
       <main class=${this.menu ? 'hidden-mobile' : ''}>
         ${this.renderTopbar()}
-        <div class="scroll">${this.renderMain()}</div>
+        <div class="scroll" part="scroll" tabindex="-1">${this.renderMain()}</div>
       </main>
       <!-- Always the same landmark, so screen reader users can find the toasts; updated() announces them. -->
       <div class="toasts" role="region" aria-label="Notifications">
@@ -3329,7 +3375,7 @@ export class AppShell extends LitElement {
         color: var(--muted);
       }
       kbd {
-        font: 11px var(--font);
+        font: 0.79rem var(--font);
         padding: 1px 5px;
         border-radius: var(--radius-sm);
         color: var(--muted);
@@ -3403,7 +3449,7 @@ export class AppShell extends LitElement {
         border: 0;
         background: none;
         color: var(--text-2);
-        font: 450 14px var(--font);
+        font: 500 1rem var(--font);
         white-space: nowrap;
         cursor: pointer;
         border-radius: var(--radius) var(--radius) 0 0;
@@ -3417,8 +3463,39 @@ export class AppShell extends LitElement {
       }
       .tabs button.on {
         color: var(--accent);
-        font-weight: 600;
-        box-shadow: inset 0 -2px 0 var(--accent);
+        anchor-name: --tab-on;
+      }
+      /* The underline slides to the chosen tab (same weight for every tab, so none of them moves). */
+      .tabs {
+        position: relative;
+        anchor-scope: --tab-on;
+      }
+      .tabs::after {
+        content: '';
+        position: absolute;
+        position-anchor: --tab-on;
+        inset-block: calc(anchor(bottom) - 2px) anchor(bottom);
+        inset-inline: anchor(left) anchor(right);
+        background: var(--accent);
+        border-radius: 2px 2px 0 0;
+      }
+      .tabs:has(.review.on)::after {
+        background: var(--danger);
+      }
+      .tabs:not(:has(.on))::after {
+        display: none;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .tabs::after {
+          transition:
+            inset var(--medium) var(--ease),
+            background-color var(--medium) var(--ease);
+        }
+      }
+      @media (forced-colors: active) {
+        .tabs::after {
+          background: CanvasText;
+        }
       }
       .tabs .n {
         min-width: 18px;
@@ -3447,12 +3524,11 @@ export class AppShell extends LitElement {
       }
       .tabs .review.on {
         color: var(--danger);
-        box-shadow: inset 0 -2px 0 var(--danger);
       }
       .seg {
         display: inline-flex;
         gap: 2px;
-        margin: 1.25rem 0 0.5rem;
+        margin: 2rem 0 0.5rem;
         padding: 3px;
         border-radius: 8px;
         background: var(--hover);
@@ -3467,19 +3543,15 @@ export class AppShell extends LitElement {
         border-radius: 6px;
         background: none;
         color: var(--text-2);
-        font: 450 13px var(--font);
+        font: 500 0.93rem var(--font);
         cursor: pointer;
+        transition: color var(--fast) var(--ease);
       }
       .seg button:hover {
         color: var(--text);
       }
       .seg button.on {
-        background: var(--bg-elev);
         color: var(--text);
-        font-weight: 600;
-        box-shadow:
-          inset 0 1px 0 var(--highlight),
-          var(--shadow-sm);
       }
       .seg .icon {
         width: 14px;
@@ -3603,6 +3675,7 @@ export class AppShell extends LitElement {
         padding: 2px;
         border-radius: var(--radius);
         background: var(--hover);
+        --seg-pill-radius: var(--radius-sm);
       }
       .theme-switch button {
         display: grid;
@@ -3615,19 +3688,13 @@ export class AppShell extends LitElement {
         background: none;
         color: var(--muted);
         cursor: pointer;
-        transition:
-          background var(--fast) var(--ease),
-          color var(--fast) var(--ease);
+        transition: color var(--fast) var(--ease);
       }
       .theme-switch button:hover {
         color: var(--text-2);
       }
       .theme-switch button.on {
-        background: var(--bg-elev);
         color: var(--accent);
-        box-shadow:
-          inset 0 1px 0 var(--highlight),
-          var(--shadow-sm);
       }
       .theme-switch .icon {
         width: 14px;
@@ -3653,22 +3720,21 @@ export class AppShell extends LitElement {
         border-radius: 6px;
         background: none;
         color: var(--text-2);
-        font: 500 13px var(--font);
+        font: 550 0.93rem var(--font);
         cursor: pointer;
-        transition:
-          background var(--fast) var(--ease),
-          color var(--fast) var(--ease);
+        transition: color var(--fast) var(--ease);
       }
       .space-switch button:hover {
         color: var(--text);
       }
       .space-switch button.on {
-        background: var(--bg-elev);
         color: var(--c);
-        font-weight: 600;
-        box-shadow:
-          inset 0 1px 0 var(--highlight),
-          var(--shadow-sm);
+      }
+      .space-switch .dot {
+        transition: scale var(--medium) var(--ease);
+      }
+      .space-switch button:not(.on) .dot {
+        scale: 0.7;
       }
       .space-switch .perso,
       .space-chip.perso {
@@ -3884,27 +3950,24 @@ export class AppShell extends LitElement {
         flex: 1;
         overflow: auto;
       }
+      .scroll:focus {
+        outline: 2px solid transparent;
+      }
+      /*
+       * One width for every page, so going from one to another leaves the title where it was.
+       * A note is a reading column; settings and the inbox keep that measure, on the same left edge.
+       */
       .page {
-        max-width: 720px;
+        max-width: 1080px;
         margin: 0 auto;
-        padding: 0 clamp(16px, 5vw, 48px) 30vh;
+        padding: 0 clamp(16px, 5vw, 48px) 4rem;
       }
-      .page.wide {
-        max-width: 880px;
-        padding-bottom: 4rem;
+      .page.doc {
+        max-width: 720px;
+        padding-bottom: 30vh;
       }
-      .page.wide.habits {
-        max-width: 1080px;
-      }
-      .page.wide.programs {
-        max-width: 960px;
-      }
-      .page.wide.month {
-        max-width: 1080px;
-      }
-      .page.home {
-        max-width: 1080px;
-        padding-bottom: 4rem;
+      .page.narrow > * {
+        max-width: 720px;
       }
       .doc {
         padding-top: 6vh;
@@ -3942,7 +4005,7 @@ export class AppShell extends LitElement {
         border-radius: 13px;
         background: color-mix(in srgb, var(--c) 12%, transparent);
         color: var(--c);
-        font: 600 12px var(--font);
+        font: 600 0.86rem var(--font);
         cursor: pointer;
       }
       .space-chip .to {
@@ -4408,10 +4471,10 @@ export class AppShell extends LitElement {
         gap: 8px;
       }
       .backup .btn {
-        background: var(--bg);
+        --btn-bg: var(--bg);
       }
       .backup .btn.primary {
-        background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, white), var(--accent));
+        --btn-bg: var(--accent);
       }
       .backup .btn:disabled,
       .backup .btn.disabled {
@@ -4541,6 +4604,12 @@ export class AppShell extends LitElement {
             var(--shadow-pop),
             var(--accent-glow);
           cursor: pointer;
+          transition: scale var(--fast) var(--ease);
+        }
+        @media (prefers-reduced-motion: no-preference) {
+          .fab:active {
+            scale: 0.92;
+          }
         }
         .fab .icon {
           width: 22px;

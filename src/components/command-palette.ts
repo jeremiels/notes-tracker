@@ -336,7 +336,7 @@ export class CommandPalette extends LitElement {
         color: var(--muted);
       }
       kbd {
-        font: 11px var(--font);
+        font: 0.79rem var(--font);
         padding: 2px 6px;
         box-shadow:
           0 0 0 1px var(--line-strong),

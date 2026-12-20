@@ -272,7 +272,7 @@ export class QuickCapture extends LitElement {
         color: var(--muted);
       }
       kbd {
-        font: 11px var(--font);
+        font: 0.79rem var(--font);
         padding: 1px 5px;
         box-shadow:
           0 0 0 1px var(--line-strong),

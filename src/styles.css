@@ -64,6 +64,8 @@
   --fast: 120ms;
   --medium: 180ms;
   --slow: 300ms;
+  /* A little overshoot, then settles: for things that appear (a check mark). */
+  --spring: linear(0, 0.45 15%, 1.08 35%, 0.97 55%, 1.01 75%, 1);
   font-family: var(--font);
   /* 14px with the browser's default size, and larger when the user asks for larger text. */
   font-size: 87.5%;
@@ -99,5 +101,36 @@ body {
     --fast: 0ms;
     --medium: 0ms;
     --slow: 0ms;
+  }
+}
+
+/*
+ * Page changes (app-shell's scheduleUpdate starts a view transition): the old content fades out
+ * quickly, the new one fades in while rising a little; the rest of the screen cross-fades.
+ * Not started with reduced motion.
+ */
+/* Named from here: a view-transition-name set inside a shadow root doesn't count for the document's transition. */
+app-shell::part(scroll) {
+  view-transition-name: page;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--medium);
+}
+::view-transition-old(page) {
+  animation: page-out var(--fast) var(--ease) both;
+}
+::view-transition-new(page) {
+  animation: page-in var(--medium) var(--ease) both;
+}
+@keyframes page-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
   }
 }

@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { base } from '../ui/base';
+import { liveAfterFirstPaint } from '../ui/motion';
 import { icon } from '../ui/icon';
 import { isoDay } from '../tasks/parse';
 import { findUrl, hostname, type Bookmark } from '../veille/veille';
@@ -189,6 +190,10 @@ export class VeilleView extends LitElement {
     `;
   }
 
+  firstUpdated() {
+    liveAfterFirstPaint(this);
+  }
+
   static styles = [
     base,
     thumbStyles,
@@ -218,6 +223,7 @@ export class VeilleView extends LitElement {
         padding: 2px;
         border-radius: 7px;
         background: var(--hover);
+        --seg-pill-radius: 5px;
       }
       .seg button {
         min-height: 26px;
@@ -229,11 +235,10 @@ export class VeilleView extends LitElement {
         font-size: 0.8rem;
         font-weight: 550;
         cursor: pointer;
+        transition: color var(--fast) var(--ease);
       }
       .seg button.on {
-        background: var(--bg-elev);
         color: var(--text);
-        box-shadow: var(--shadow-sm);
       }
       .seg small {
         font-size: 0.72rem;
@@ -387,6 +392,17 @@ export class VeilleView extends LitElement {
       @container (max-width: 520px) {
         .links {
           grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      /* An item added while the list is on screen slides in. */
+      :host([data-live]) .bm {
+        transition:
+          box-shadow var(--fast) var(--ease),
+          opacity var(--medium) var(--ease),
+          translate var(--medium) var(--ease);
+        @starting-style {
+          opacity: 0;
+          translate: 0 6px;
         }
       }
     `,

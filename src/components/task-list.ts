@@ -6,10 +6,13 @@ import { frDay, isoDay, type Task } from '../tasks/parse';
 import { parseRule, ruleLabel } from '../tasks/recur';
 import { icon } from '../ui/icon';
 import { base } from '../ui/base';
+import { liveAfterFirstPaint } from '../ui/motion';
 
 export type TaskView = 'today' | 'upcoming' | 'inbox';
 
 const VIEWS: Record<TaskView, string> = { today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date' };
+/** How long a just-checked task stays in the list, done, before it leaves: the check mark has time to show. */
+const CHECK_SHOWN = 450;
 const dayLabel = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 
 /** Picks and groups the tasks a view shows. Exported for tests. */
@@ -52,17 +55,34 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
  * Fires `toggle` (detail: { task, done }), `open-note` (detail: noteId), and `review` (« Faire le point » on overdue tasks).
  */
 export class TaskList extends LitElement {
-  static properties = { tasks: { attribute: false }, view: {}, bare: { type: Boolean } };
+  static properties = { tasks: { attribute: false }, view: {}, bare: { type: Boolean }, checking: { state: true } };
   declare tasks: Task[];
   declare view: TaskView;
   /** Inside the « Tâches » page, which shows the title and the tabs itself. */
   declare bare: boolean;
+  /** Tasks just checked: shown done for a moment (the check springs in) before the list lets them go. */
+  declare checking: Set<string>;
 
   constructor() {
     super();
     this.tasks = [];
     this.view = 'today';
     this.bare = false;
+    this.checking = new Set();
+  }
+
+  /** Checking a task shows it done first, then sends the change; unchecking (and reduced motion) sends it at once. */
+  private toggle(t: Task) {
+    if (t.done || this.checking.has(t.key) || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return this.emit('toggle', { task: t, done: !t.done });
+    }
+    this.checking = new Set(this.checking).add(t.key);
+    setTimeout(() => {
+      this.emit('toggle', { task: t, done: true });
+      const rest = new Set(this.checking);
+      rest.delete(t.key);
+      this.checking = rest;
+    }, CHECK_SHOWN);
   }
 
   private emit(name: string, detail: unknown) {
@@ -80,7 +100,7 @@ export class TaskList extends LitElement {
     const move = (d: number) => rows[Math.max(0, Math.min(rows.length - 1, i + d))]?.focus();
     if (e.key === 'ArrowDown' || e.key === 'j') move(1);
     else if (e.key === 'ArrowUp' || e.key === 'k') move(-1);
-    else if (e.key === 'x' || e.key === ' ') this.emit('toggle', { task: t, done: !t.done });
+    else if (e.key === 'x' || e.key === ' ') this.toggle(t);
     else if (e.key === 'Enter') this.emit('open-note', t.noteId);
     else return;
     e.preventDefault();
@@ -90,7 +110,7 @@ export class TaskList extends LitElement {
     const today = isoDay();
     const late = !!t.date && t.date < today && !t.done;
     return html`<li
-      class="row ${t.done ? 'done' : ''}"
+      class="row ${t.done || this.checking.has(t.key) ? 'done' : ''}"
       tabindex=${first ? 0 : -1}
       @keydown=${(e: KeyboardEvent) => this.onKey(e, t)}
       @click=${() => this.emit('open-note', t.noteId)}
@@ -101,15 +121,15 @@ export class TaskList extends LitElement {
       <button
         class="check"
         role="checkbox"
-        aria-checked=${live(String(t.done))}
+        aria-checked=${live(String(t.done || this.checking.has(t.key)))}
         aria-label=${t.text}
         tabindex="-1"
         @click=${(e: Event) => {
           e.stopPropagation();
-          this.emit('toggle', { task: t, done: !t.done });
+          this.toggle(t);
         }}
       >
-        ${t.done ? icon('check') : ''}
+        ${icon('check')}
       </button>
       <span class="text">${t.text}</span>
       <span class="meta">
@@ -179,6 +199,10 @@ export class TaskList extends LitElement {
     `;
   }
 
+  firstUpdated() {
+    liveAfterFirstPaint(this);
+  }
+
   static styles = [
     base,
     css`
@@ -244,7 +268,7 @@ export class TaskList extends LitElement {
         border-radius: var(--radius-sm);
         background: none;
         color: inherit;
-        font: 500 12px var(--font);
+        font: 500 0.86rem var(--font);
         cursor: pointer;
       }
       h2 .review:hover {
@@ -296,7 +320,8 @@ export class TaskList extends LitElement {
         cursor: pointer;
         transition:
           border-color var(--fast) var(--ease),
-          background var(--fast) var(--ease);
+          background var(--fast) var(--ease),
+          box-shadow var(--fast) var(--ease);
       }
       .check:hover {
         border-color: var(--accent);
@@ -306,6 +331,12 @@ export class TaskList extends LitElement {
         width: 10px;
         height: 10px;
         stroke-width: 3;
+        /* Drawn only once done: it springs in. */
+        scale: 0;
+        transition: scale var(--medium) var(--spring);
+      }
+      .done .check .icon {
+        scale: 1;
       }
       .done .check {
         background: var(--accent);
@@ -318,10 +349,15 @@ export class TaskList extends LitElement {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+        /* The strike is always there, see-through until the task is done: it then fades in. */
+        text-decoration: line-through transparent;
+        transition:
+          color var(--medium) var(--ease),
+          text-decoration-color var(--medium) var(--ease);
       }
       .done .text {
         color: var(--muted);
-        text-decoration: line-through;
+        text-decoration-color: currentColor;
       }
       .meta {
         display: flex;
@@ -405,6 +441,17 @@ export class TaskList extends LitElement {
         .chip.note,
         .tag {
           display: none;
+        }
+      }
+      /* An item added while the list is on screen slides in. */
+      :host([data-live]) .row {
+        transition:
+          background var(--fast) var(--ease),
+          opacity var(--medium) var(--ease),
+          translate var(--medium) var(--ease);
+        @starting-style {
+          opacity: 0;
+          translate: 0 6px;
         }
       }
     `,

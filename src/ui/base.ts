@@ -59,28 +59,39 @@ export const base = css`
     padding: 0 0.75rem;
     border: 0;
     border-radius: var(--radius);
-    background: var(--bg-elev);
+    /* Its surface (a component may set another one): hover tints it and keeps it opaque, so the button never flashes. */
+    --btn-bg: var(--bg-elev);
+    background-color: var(--btn-bg);
     box-shadow:
       inset 0 1px 0 var(--highlight),
       var(--shadow-sm);
     cursor: pointer;
     font-weight: 500;
     transition:
-      background var(--fast) var(--ease),
-      box-shadow var(--fast) var(--ease);
+      background-color var(--fast) var(--ease),
+      box-shadow var(--fast) var(--ease),
+      scale var(--fast) var(--ease);
   }
   .btn:hover:not(:disabled) {
-    background: var(--hover);
+    background-color: color-mix(in oklab, var(--btn-bg), var(--text) 5%);
   }
   .btn.primary {
-    background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, white), var(--accent));
+    --btn-bg: var(--accent);
+    /* The sheen stays put, only the color under it changes: a gradient can't be transitioned. */
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.16), transparent);
     color: var(--on-accent);
     box-shadow:
       inset 0 1px 0 rgb(255 255 255 / 0.18),
       var(--accent-glow);
   }
   .btn.primary:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--accent) 88%, black);
+    background-color: color-mix(in oklab, var(--btn-bg), black 10%);
+  }
+  /* Pressed: the button gives a little under the finger. */
+  @media (prefers-reduced-motion: no-preference) {
+    :is(.btn, .icon-btn):active:not(:disabled) {
+      scale: 0.96;
+    }
   }
   .btn:disabled {
     opacity: 0.5;
@@ -100,8 +111,9 @@ export const base = css`
     color: var(--text-2);
     cursor: pointer;
     transition:
-      background var(--fast) var(--ease),
-      color var(--fast) var(--ease);
+      background-color var(--fast) var(--ease),
+      color var(--fast) var(--ease),
+      scale var(--fast) var(--ease);
   }
   .icon-btn:hover:not(:disabled) {
     background: var(--accent-softer);
@@ -185,6 +197,39 @@ export const base = css`
       translate: 0 -4px;
     }
   }
+  /*
+   * Segmented controls (.seg, .space-switch, .theme-switch: buttons, the chosen one .on). One pill slides under the
+   * chosen option, anchored to it; the options keep the same weight, so nothing shifts when it moves.
+   */
+  :is(.seg, .space-switch, .theme-switch) {
+    position: relative;
+    isolation: isolate;
+    anchor-scope: --seg-on;
+  }
+  :is(.seg, .space-switch, .theme-switch) > .on {
+    anchor-name: --seg-on;
+  }
+  :is(.seg, .space-switch, .theme-switch)::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    position-anchor: --seg-on;
+    inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+    border-radius: var(--seg-pill-radius, 6px);
+    background: var(--bg-elev);
+    box-shadow:
+      inset 0 1px 0 var(--highlight),
+      var(--shadow-sm);
+  }
+  :is(.seg, .space-switch, .theme-switch):not(:has(> .on))::before {
+    display: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :is(.seg, .space-switch, .theme-switch)::before {
+      transition: inset var(--medium) var(--ease);
+    }
+  }
+
   @keyframes fade {
     from {
       opacity: 0;
@@ -197,6 +242,13 @@ export const base = css`
     [popover],
     dialog .panel {
       border: 1px solid CanvasText;
+    }
+    /* The pill keeps a system color; the chosen option's text goes on it. */
+    :is(.seg, .space-switch, .theme-switch)::before {
+      background: Highlight;
+    }
+    :is(.seg, .space-switch, .theme-switch) > .on {
+      color: HighlightText;
     }
   }
 `;

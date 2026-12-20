@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { base } from '../ui/base';
+import { liveAfterFirstPaint } from '../ui/motion';
 import { Popup } from '../ui/popup';
 import { icon } from '../ui/icon';
 import { title } from '../storage/types';
@@ -314,6 +315,10 @@ export class EventsView extends LitElement {
           : nothing
       }
     `;
+  }
+
+  firstUpdated() {
+    liveAfterFirstPaint(this);
   }
 
   static styles = [
@@ -685,6 +690,16 @@ export class EventsView extends LitElement {
         .add .row {
           grid-template-columns: 1fr;
           gap: 0.25rem;
+        }
+      }
+      /* An item added while the list is on screen slides in. */
+      :host([data-live]) .event {
+        transition:
+          opacity var(--medium) var(--ease),
+          translate var(--medium) var(--ease);
+        @starting-style {
+          opacity: 0;
+          translate: 0 6px;
         }
       }
     `,

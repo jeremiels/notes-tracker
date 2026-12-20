@@ -1,5 +1,6 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { base } from '../ui/base';
+import { motionEnd } from '../ui/motion';
 import { icon } from '../ui/icon';
 import { SPACE_LABELS, type Space } from '../notes/spaces';
 import { cleanIdea } from '../inbox/inbox';
@@ -19,13 +20,16 @@ export const isCaptureKey = (e: KeyboardEvent) => e.altKey && !e.ctrlKey && !e.m
  * Fires `capture` with the text.
  */
 export class QuickCapture extends LitElement {
-  static properties = { open: { state: true }, space: { attribute: false } };
+  static properties = { open: { state: true }, closing: { state: true }, space: { attribute: false } };
   declare open: boolean;
+  /** Closed, still rendered while its exit transition runs. */
+  declare closing: boolean;
   declare space: Space;
 
   constructor() {
     super();
     this.open = false;
+    this.closing = false;
     this.space = 'perso';
   }
 
@@ -51,9 +55,18 @@ export class QuickCapture extends LitElement {
 
   hide() {
     if (!this.open) return;
-    this.renderRoot.querySelector('dialog')?.close();
     this.open = false;
+    this.closing = true;
+    this.renderRoot.querySelector('dialog')?.close();
   }
+
+  /** Esc, a click outside or hide(): stays rendered until the exit transition ends. */
+  private onClose = async (e: Event) => {
+    this.open = false;
+    this.closing = true;
+    await motionEnd(e.currentTarget as Element);
+    if (!this.open) this.closing = false;
+  };
 
   private get textarea() {
     return this.renderRoot.querySelector('textarea');
@@ -88,13 +101,9 @@ export class QuickCapture extends LitElement {
   };
 
   render() {
-    if (!this.open) return nothing;
+    if (!this.open && !this.closing) return nothing;
     return html`
-      <dialog
-        aria-label="Capture rapide"
-        @close=${() => (this.open = false)}
-        @pointerdown=${(e: Event) => e.target === e.currentTarget && this.hide()}
-      >
+      <dialog aria-label="Capture rapide" @close=${this.onClose} @pointerdown=${(e: Event) => e.target === e.currentTarget && this.hide()}>
         <form
           class="panel"
           @submit=${(e: Event) => {
@@ -137,10 +146,14 @@ export class QuickCapture extends LitElement {
         max-height: none;
         margin: 0;
         border: 0;
-        padding: 18vh 0 0;
+        padding: 18dvh 0 0;
         background: none;
         color: inherit;
         overscroll-behavior: contain;
+        /* Stays shown, in the top layer, while the panel's exit runs. */
+        transition-property: display, overlay;
+        transition-duration: var(--fast);
+        transition-behavior: allow-discrete;
       }
       dialog[open] {
         display: flex;
@@ -152,7 +165,17 @@ export class QuickCapture extends LitElement {
         backdrop-filter: blur(2px);
         overflow: hidden;
         overscroll-behavior: contain;
-        animation: fade var(--fast) var(--ease);
+        opacity: 0;
+        transition-property: opacity, display, overlay;
+        transition-duration: var(--fast);
+        transition-timing-function: var(--ease);
+        transition-behavior: allow-discrete;
+      }
+      dialog[open]::backdrop {
+        opacity: 1;
+        @starting-style {
+          opacity: 0;
+        }
       }
       .panel {
         width: min(560px, calc(100vw - 24px));
@@ -166,14 +189,30 @@ export class QuickCapture extends LitElement {
           0 4px 8px rgb(0 0 0 / 0.08),
           0 24px 64px -8px color-mix(in srgb, var(--accent) 25%, rgb(0 0 0 / 0.45));
         overflow: hidden;
-        animation: pop var(--fast) var(--ease);
+        /* Closed state: the exit runs to it, @starting-style below starts the entry from it. */
+        opacity: 0;
+        translate: 0 -6px;
+        scale: 0.98;
+        transition-property: opacity, translate, scale;
+        transition-duration: var(--fast);
+        transition-timing-function: var(--ease);
+      }
+      dialog[open] .panel {
+        opacity: 1;
+        translate: 0 0;
+        scale: 1;
+        @starting-style {
+          opacity: 0;
+          translate: 0 -6px;
+          scale: 0.98;
+        }
       }
       .head {
         display: flex;
         align-items: center;
         gap: 8px;
         padding: 12px 16px 0;
-        font-size: 12px;
+        font-size: 0.86rem;
         font-weight: 550;
         color: var(--accent);
       }
@@ -204,17 +243,17 @@ export class QuickCapture extends LitElement {
         min-height: 64px;
         padding: 10px 16px 14px;
         border: 0;
-        outline: 0;
+        outline: 2px solid transparent;
         resize: none;
         background: none;
         color: var(--text);
         font: inherit;
-        font-size: 16px;
+        font-size: 1.143rem; /* 16px: iOS zooms into a field under 16px */
         line-height: 1.5;
       }
       textarea:focus,
       textarea:focus-visible {
-        outline: none;
+        outline: 2px solid transparent;
         box-shadow: none;
       }
       textarea::placeholder {
@@ -229,7 +268,7 @@ export class QuickCapture extends LitElement {
       }
       .keys {
         flex: 1;
-        font-size: 11.5px;
+        font-size: 0.82rem;
         color: var(--muted);
       }
       kbd {
@@ -239,17 +278,6 @@ export class QuickCapture extends LitElement {
           0 0 0 1px var(--line-strong),
           0 1px 0 var(--line-strong);
         border-radius: var(--radius-sm);
-      }
-      @keyframes fade {
-        from {
-          opacity: 0;
-        }
-      }
-      @keyframes pop {
-        from {
-          opacity: 0;
-          transform: translateY(-6px) scale(0.98);
-        }
       }
       @media (max-width: 720px) {
         dialog {

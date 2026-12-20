@@ -125,13 +125,13 @@ export class RapidLogBar extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        height: 26px;
+        min-height: 26px;
         padding: 0 8px;
         border: 0;
         border-radius: calc(var(--radius) - 2px);
         background: none;
         color: var(--muted);
-        font-size: 12.5px;
+        font-size: 0.89rem;
         font-weight: 500;
         cursor: pointer;
       }
@@ -154,15 +154,15 @@ export class RapidLogBar extends LitElement {
       .line {
         flex: 1;
         min-width: 0;
-        height: 30px;
+        min-height: 30px;
         border: 0;
-        outline: 0;
+        outline: 2px solid transparent;
         background: none;
-        font-size: 15px;
+        font-size: 1.07rem;
         padding: 0 4px;
       }
       .line:focus-visible {
-        outline: none;
+        outline: 2px solid transparent;
       }
       .line::placeholder {
         color: var(--muted);
@@ -175,7 +175,7 @@ export class RapidLogBar extends LitElement {
           padding: 0 7px;
         }
         .line {
-          font-size: 16px;
+          font-size: 1.143rem; /* 16px: iOS zooms into a field under 16px */
         }
       }
     `,

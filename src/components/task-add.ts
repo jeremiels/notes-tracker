@@ -143,6 +143,8 @@ export class TaskAdd extends LitElement {
     css`
       :host {
         display: block;
+        /* Its layout follows the width it gets, not the window's. */
+        container-type: inline-size;
         margin: 0 0 1.25rem;
       }
       .add {
@@ -168,24 +170,24 @@ export class TaskAdd extends LitElement {
       .add input {
         flex: 1;
         min-width: 0;
-        height: 34px;
+        min-height: 34px;
         padding: 0;
         border: 0;
-        outline: 0;
+        outline: 2px solid transparent;
         background: none;
         color: var(--text);
         font: inherit;
       }
       .add input:focus,
       .add input:focus-visible {
-        outline: none;
+        outline: 2px solid transparent;
         box-shadow: none;
       }
       .add input::placeholder {
         color: var(--muted);
       }
       .add .btn {
-        height: 34px;
+        min-height: 34px;
         flex: none;
       }
       .date {
@@ -193,7 +195,7 @@ export class TaskAdd extends LitElement {
         align-items: center;
         gap: 0.35rem;
         flex: none;
-        height: 28px;
+        min-height: 28px;
         padding: 0 0.65rem;
         border: 0;
         border-radius: 999px;
@@ -235,7 +237,7 @@ export class TaskAdd extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 0.35rem;
-        height: 28px;
+        min-height: 28px;
         padding: 0 0.65rem;
         border: 0;
         border-radius: 999px;
@@ -271,7 +273,7 @@ export class TaskAdd extends LitElement {
         opacity: 0.6;
         cursor: pointer;
       }
-      @media (max-width: 520px) {
+      @container (width < 470px) {
         .add .btn {
           display: none;
         }

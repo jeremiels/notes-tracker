@@ -1,5 +1,5 @@
 import { persistStorage } from '../storage/persist';
-import { LitElement, css, html, nothing, unsafeCSS } from 'lit';
+import { LitElement, css, html, nothing } from 'lit';
 import { CALENDAR_SCOPE, DRIVE_SCOPE, GoogleAuth } from '../auth/google';
 import { FolderStore } from '../storage/folder-store';
 import { settings, type StorageMode } from '../settings';
@@ -69,8 +69,10 @@ import { fetchPreview, type PreviewMode } from '../veille/preview';
 import type { TaskView } from './task-list';
 import type { Goals } from './home-view';
 import { addEntry, mergeDaily, newTracker, type Entry, type Tracker } from '../sport/tracker';
-import { icon, iconUrl, isIconName, PAGE_ICONS, type IconName } from '../ui/icon';
+import { icon, isIconName, PAGE_ICONS, type IconName } from '../ui/icon';
 import { base } from '../ui/base';
+import { Popup } from '../ui/popup';
+import { editorStyles } from '../editor/styles';
 import { getIcon, getProps, getTemplateId, setIcon, setProp, splitFrontmatter, visibleProps, type PropValue } from '../notes/frontmatter';
 import { TEMPLATES, previewBlocks, templateById, uniqueName, type Field, type Template } from '../notes/templates';
 import './note-properties';
@@ -211,8 +213,6 @@ export class AppShell extends LitElement {
     hiddenCollections: { state: true },
     blocker: { state: true },
     notesOpen: { state: true },
-    more: { state: true },
-    picker: { state: true },
     goals: { state: true },
     tagFilter: { state: true },
     space: { state: true },
@@ -259,12 +259,12 @@ export class AppShell extends LitElement {
   /** Whether the sidebar's Tags section is expanded, and whether it shows every tag. */
   declare tagsOpen: boolean;
   declare allTags: boolean;
-  /** Whether the page icon picker is open. */
-  declare picker: boolean;
+  /** The page icon picker. */
+  private picker = new Popup(this, '.picker');
   /** Whether the sidebar's Notes section is expanded. */
   declare notesOpen: boolean;
-  /** Whether the note's ⋯ menu is open. */
-  declare more: boolean;
+  /** The note's ⋯ menu. */
+  private more = new Popup(this, '.more-menu');
   private toastTimer?: number;
   private noticeTimer?: number;
   /** What the backup section is doing ("Export…", "Restauration 3/40"), empty when idle. */
@@ -346,8 +346,6 @@ export class AppShell extends LitElement {
     this.syncState = '';
     this.menu = false;
     this.notesOpen = true;
-    this.more = false;
-    this.picker = false;
     this.goals = {};
     this.tagsOpen = true;
     this.allTags = false;
@@ -363,7 +361,6 @@ export class AppShell extends LitElement {
     addEventListener('beforeunload', this.onUnload);
     addEventListener('pagehide', this.onHide);
     document.addEventListener('visibilitychange', this.onHide);
-    addEventListener('pointerdown', this.closePopovers);
     addEventListener('keydown', this.onKey);
     navigator.serviceWorker?.addEventListener('message', this.onWorkerMessage);
     addEventListener('online', this.onOnline);
@@ -610,7 +607,6 @@ export class AppShell extends LitElement {
     removeEventListener('beforeunload', this.onUnload);
     removeEventListener('pagehide', this.onHide);
     document.removeEventListener('visibilitychange', this.onHide);
-    removeEventListener('pointerdown', this.closePopovers);
     removeEventListener('keydown', this.onKey);
     navigator.serviceWorker?.removeEventListener('message', this.onWorkerMessage);
     document.removeEventListener('visibilitychange', this.onVisible);
@@ -1244,7 +1240,7 @@ export class AppShell extends LitElement {
     if (text === undefined) return;
     // Opening a note of the other space (search, link, calendar) moves there, so the sidebar shows its neighbours.
     if (!this.index.isTracker(note.id) && getSpace(text) !== this.space) this.switchSpace(getSpace(text));
-    this.picker = false;
+    this.picker.close();
     this.current = note;
     this.content = text;
     this.view = 'note';
@@ -2294,29 +2290,32 @@ export class AppShell extends LitElement {
     this.syncUrl();
     if (changed.has('error') && this.error) {
       clearTimeout(this.toastTimer);
-      this.toastTimer = window.setTimeout(() => (this.error = ''), TOAST_DELAY);
+      this.toastTimer = this.dismissLater(() => (this.error = ''), TOAST_DELAY);
+      this.ariaNotify?.(this.error, { priority: 'high' });
     }
     if (changed.has('notice') && this.notice) {
       clearTimeout(this.noticeTimer);
       // A notice with an action (« Annuler », « Recharger ») stays long enough to be used.
-      this.noticeTimer = window.setTimeout(() => (this.notice = undefined), this.notice.action ? ACTION_NOTICE_DELAY : NOTICE_DELAY);
+      this.noticeTimer = this.dismissLater(() => (this.notice = undefined), this.notice.action ? ACTION_NOTICE_DELAY : NOTICE_DELAY);
+      this.ariaNotify?.(this.notice.action ? `${this.notice.text}. Action disponible.` : this.notice.text);
     }
+    if (changed.has('backupDue') && this.backupDue && !this.error && !this.notice) {
+      this.ariaNotify?.(`${reminderText(settings.lastBackup)}. Actions disponibles.`);
+    }
+    // Toasts are manual popovers: in the top layer, closed only by their buttons or their timer.
+    for (const toast of this.renderRoot.querySelectorAll<HTMLElement>('.toast:not(:popover-open)')) toast.showPopover();
   }
 
-  /** Closes the ⋯ menu and the icon picker on a click outside them. */
-  private closePopovers = (e: Event) => {
-    if (!this.more && !this.picker) return;
-    const inside = (cls: string) => e.composedPath().some((el) => el instanceof HTMLElement && el.classList.contains(cls));
-    if (!inside('more')) this.more = false;
-    if (!inside('page-head')) this.picker = false;
-  };
-
-  private toggleMore() {
-    this.more = !this.more;
+  /** Runs `dismiss` after `delay`, later while the toast holds focus (its buttons are being used). */
+  private dismissLater(dismiss: () => void, delay: number): number {
+    return window.setTimeout(() => {
+      if (this.renderRoot.querySelector('.toast:focus-within')) this.dismissLater(dismiss, delay);
+      else dismiss();
+    }, delay);
   }
 
   private setPageIcon(name: IconName | undefined) {
-    this.picker = false;
+    this.picker.close();
     this.onChange(new CustomEvent('change', { detail: setIcon(this.content, name) }));
   }
 
@@ -2324,13 +2323,8 @@ export class AppShell extends LitElement {
     // An icon name (`icon: rocket`); an old emoji value counts as no icon.
     const value = getIcon(this.content);
     const current = isIconName(value) ? value : undefined;
-    const picker = this.picker
-      ? html`<div
-          class="picker"
-          role="dialog"
-          aria-label="Choisir une icône"
-          @keydown=${(e: KeyboardEvent) => e.key === 'Escape' && (this.picker = false)}
-        >
+    const picker = this.picker.open
+      ? html`<div class="picker popup" popover role="dialog" aria-label="Choisir une icône" @toggle=${this.picker.toggled}>
           <div class="picker-head">
             <span>Icône</span>${current ? html`<button class="link" @click=${() => this.setPageIcon(undefined)}>Retirer</button>` : nothing}
           </div>
@@ -2348,9 +2342,24 @@ export class AppShell extends LitElement {
       ${this.current && this.index.isEvent(this.current.id) ? nothing : move}
       ${
         current
-          ? html`<button class="page-icon" @click=${() => (this.picker = !this.picker)} title="Changer l'icône">${icon(current)}</button>`
+          ? html`<button
+              class="page-icon"
+              aria-expanded=${this.picker.open}
+              @pointerdown=${this.picker.press}
+              @click=${(e: Event) => this.picker.toggle(true, e)}
+              title="Changer l'icône"
+            >
+              ${icon(current)}
+            </button>`
           : html`<div class="page-actions">
-              <button class="ghost" @click=${() => (this.picker = !this.picker)}>${icon('smile')}Ajouter une icône</button>
+              <button
+                class="ghost"
+                aria-expanded=${this.picker.open}
+                @pointerdown=${this.picker.press}
+                @click=${(e: Event) => this.picker.toggle(true, e)}
+              >
+                ${icon('smile')}Ajouter une icône
+              </button>
             </div>`
       }
       ${picker}
@@ -2437,7 +2446,7 @@ export class AppShell extends LitElement {
     const here = folderOf(this.current);
     const targets = ['', ...this.folders].filter((f) => f !== here);
     const move = async (f: string) => {
-      this.more = false;
+      this.more.close();
       await this.moveToFolder(this.current!.id, f);
     };
     return html`<div class="menu-label">${icon('folder-move')}Déplacer vers</div>
@@ -2449,7 +2458,7 @@ export class AppShell extends LitElement {
             </button>`,
         )}
       </div>
-      <div class="menu-sep"></div>`;
+      <hr aria-hidden="true" />`;
   }
 
   /** A folder in the breadcrumb: shows it in the sidebar. */
@@ -2460,7 +2469,7 @@ export class AppShell extends LitElement {
   }
 
   private async deleteFromMenu() {
-    this.more = false;
+    this.more.close();
     await this.removeNote();
   }
 
@@ -2842,10 +2851,19 @@ export class AppShell extends LitElement {
           >${icon(save.name)}<span>${save.label}</span></span
         >
         <div class="more">
-          <button class="icon-btn" @click=${this.toggleMore} aria-label="Plus d'actions" aria-expanded=${this.more}>${icon('more')}</button>
+          <button
+            class="icon-btn"
+            aria-label="Plus d'actions"
+            aria-haspopup="menu"
+            aria-expanded=${this.more.open}
+            @pointerdown=${this.more.press}
+            @click=${(e: Event) => this.more.toggle(true, e)}
+          >
+            ${icon('more')}
+          </button>
           ${
-            this.more
-              ? html`<div class="menu" role="menu">
+            this.more.open
+              ? html`<div class="menu more-menu popup end" popover role="menu" aria-label="Plus d'actions" @toggle=${this.more.toggled}>
                   ${this.editingData ? nothing : this.renderMoveMenu()}
                   <button role="menuitem" class="danger" @click=${this.deleteFromMenu}>${icon('trash')}Supprimer la note</button>
                 </div>`
@@ -3101,16 +3119,16 @@ export class AppShell extends LitElement {
         ${this.renderTopbar()}
         <div class="scroll">${this.renderMain()}</div>
       </main>
-      <!-- Kept in the page even when empty: screen readers only announce changes inside a live region they already know. -->
-      <div class="live" aria-live="polite">
+      <!-- Always the same landmark, so screen reader users can find the toasts; updated() announces them. -->
+      <div class="toasts" role="region" aria-label="Notifications">
         ${
           this.error
-            ? html`<div class="toast" role="alert">
+            ? html`<div class="toast" popover="manual">
                 ${icon('alert')}<span>${this.error}</span>
                 <button class="icon-btn small" @click=${() => (this.error = '')} aria-label="Fermer">${icon('x')}</button>
               </div>`
             : this.notice
-              ? html`<div class="toast notice">
+              ? html`<div class="toast notice" popover="manual">
                   ${icon('check')}<span>${this.notice.text}</span>
                   ${
                     this.notice.action
@@ -3128,7 +3146,7 @@ export class AppShell extends LitElement {
                   <button class="icon-btn small" @click=${() => (this.notice = undefined)} aria-label="Fermer">${icon('x')}</button>
                 </div>`
               : this.backupDue && !this.blocker
-                ? html`<div class="toast notice backup-due">
+                ? html`<div class="toast notice backup-due" popover="manual">
                     ${icon('download')}<span>${reminderText(settings.lastBackup)}</span>
                     <button class="link" ?disabled=${!!this.backupBusy} @click=${this.backupNow}>
                       ${this.backupBusy ? 'Sauvegarde…' : 'Sauvegarder'}
@@ -3173,7 +3191,8 @@ export class AppShell extends LitElement {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        height: 36px;
+        gap: 2px;
+        min-height: 36px;
         padding: 0 2px 0 6px;
         margin-bottom: 4px;
       }
@@ -3193,7 +3212,7 @@ export class AppShell extends LitElement {
         background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 60%, white));
         box-shadow: var(--accent-glow);
         color: var(--on-accent);
-        font-size: 11px;
+        font-size: 0.79rem;
         font-weight: 700;
       }
       .item {
@@ -3201,7 +3220,7 @@ export class AppShell extends LitElement {
         align-items: center;
         gap: 8px;
         width: 100%;
-        height: 30px;
+        min-height: 30px;
         padding: 0 8px;
         border: 0;
         border-radius: var(--radius);
@@ -3228,13 +3247,13 @@ export class AppShell extends LitElement {
       }
       .count.hot {
         min-width: 18px;
-        height: 18px;
+        min-height: 18px;
         padding: 0 5px;
         box-sizing: border-box;
         border-radius: 9px;
         background: var(--accent);
         color: var(--on-accent) !important;
-        font-size: 11px;
+        font-size: 0.79rem;
         font-weight: 600;
         display: inline-grid;
         place-items: center;
@@ -3247,7 +3266,7 @@ export class AppShell extends LitElement {
         white-space: nowrap;
       }
       .count {
-        font-size: 12px;
+        font-size: 0.86rem;
         color: var(--muted);
         font-variant-numeric: tabular-nums;
       }
@@ -3288,13 +3307,13 @@ export class AppShell extends LitElement {
         display: flex;
         align-items: center;
         gap: 4px;
-        height: 26px;
+        min-height: 26px;
         padding: 0 6px 0 4px;
         border: 0;
         border-radius: var(--radius);
         background: none;
         color: var(--muted);
-        font-size: 12px;
+        font-size: 0.86rem;
         font-weight: 500;
         cursor: pointer;
       }
@@ -3324,7 +3343,7 @@ export class AppShell extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 7px;
-        height: 38px;
+        min-height: 38px;
         padding: 0 12px;
         border: 0;
         background: none;
@@ -3348,7 +3367,7 @@ export class AppShell extends LitElement {
       }
       .tabs .n {
         min-width: 18px;
-        height: 18px;
+        min-height: 18px;
         padding: 0 5px;
         box-sizing: border-box;
         display: inline-grid;
@@ -3356,7 +3375,7 @@ export class AppShell extends LitElement {
         border-radius: 9px;
         background: var(--active);
         color: var(--text-2);
-        font-size: 11px;
+        font-size: 0.79rem;
         font-weight: 600;
         font-variant-numeric: tabular-nums;
       }
@@ -3387,7 +3406,7 @@ export class AppShell extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        height: 28px;
+        min-height: 28px;
         padding: 0 12px;
         border: 0;
         border-radius: 6px;
@@ -3418,7 +3437,7 @@ export class AppShell extends LitElement {
       @media (max-width: 720px) {
         .tabs button {
           padding: 0 9px;
-          font-size: 13.5px;
+          font-size: 0.96rem;
           gap: 5px;
         }
       }
@@ -3476,7 +3495,7 @@ export class AppShell extends LitElement {
       .none {
         padding: 4px 8px;
         color: var(--muted);
-        font-size: 13px;
+        font-size: 0.93rem;
       }
       aside ul.tags {
         flex: none;
@@ -3484,14 +3503,14 @@ export class AppShell extends LitElement {
       }
       .more-tags {
         color: var(--muted);
-        font-size: 12.5px;
+        font-size: 0.89rem;
         padding-left: 32px;
       }
       .filter-chip {
         display: inline-flex;
         align-items: center;
         gap: 3px;
-        height: 22px;
+        min-height: 22px;
         margin-left: 4px;
         margin-right: auto;
         padding: 0 5px 0 8px;
@@ -3499,7 +3518,7 @@ export class AppShell extends LitElement {
         border-radius: 11px;
         background: var(--accent-soft);
         color: var(--accent);
-        font-size: 12px;
+        font-size: 0.86rem;
         font-weight: 500;
         cursor: pointer;
         max-width: 140px;
@@ -3573,7 +3592,7 @@ export class AppShell extends LitElement {
         align-items: center;
         justify-content: center;
         gap: 6px;
-        height: 28px;
+        min-height: 28px;
         padding: 0;
         border: 0;
         border-radius: 6px;
@@ -3615,7 +3634,7 @@ export class AppShell extends LitElement {
       .store {
         padding: 4px 8px 0;
         color: var(--muted);
-        font-size: 12px;
+        font-size: 0.86rem;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -3638,7 +3657,7 @@ export class AppShell extends LitElement {
         display: flex;
         align-items: center;
         gap: 8px;
-        height: 44px;
+        min-height: 44px;
         padding: 0 12px;
         flex: none;
         box-shadow: 0 1px 0 var(--line);
@@ -3658,11 +3677,11 @@ export class AppShell extends LitElement {
       }
       .raw-hint {
         color: var(--muted);
-        font-size: 13px;
+        font-size: 0.93rem;
         margin: 0 0 12px;
       }
       .raw-hint code {
-        font-size: 12px;
+        font-size: 0.86rem;
       }
       .raw-text {
         display: block;
@@ -3686,7 +3705,7 @@ export class AppShell extends LitElement {
         tab-size: 2;
       }
       .raw-text:focus {
-        outline: none;
+        outline: 2px solid transparent;
         border-color: var(--accent);
       }
       .crumbs {
@@ -3696,7 +3715,7 @@ export class AppShell extends LitElement {
         gap: 6px;
         flex: 1;
         min-width: 0;
-        font-size: 13px;
+        font-size: 0.93rem;
       }
       .crumb {
         color: var(--text);
@@ -3712,7 +3731,7 @@ export class AppShell extends LitElement {
         display: flex;
         align-items: center;
         gap: 6px;
-        font-size: 12px;
+        font-size: 0.86rem;
         color: var(--muted);
       }
       .status .icon {
@@ -3750,27 +3769,15 @@ export class AppShell extends LitElement {
           transform: rotate(360deg);
         }
       }
-      .more {
-        position: relative;
-      }
       .menu {
-        position: absolute;
-        right: 0;
-        top: calc(100% + 4px);
-        z-index: 20;
         min-width: 200px;
-        padding: 4px;
-        background: var(--bg-elev);
-        border-radius: 8px;
-        box-shadow: var(--shadow-pop);
-        animation: pop var(--fast) var(--ease);
       }
       .menu button {
         display: flex;
         align-items: center;
         gap: 8px;
         width: 100%;
-        height: 30px;
+        min-height: 30px;
         padding: 0 8px;
         border: 0;
         border-radius: var(--radius-sm);
@@ -3788,10 +3795,10 @@ export class AppShell extends LitElement {
         display: flex;
         align-items: center;
         gap: 8px;
-        height: 26px;
+        min-height: 26px;
         padding: 0 8px;
         color: var(--muted);
-        font-size: 12px;
+        font-size: 0.86rem;
       }
       .menu-label .icon {
         width: 14px;
@@ -3812,16 +3819,11 @@ export class AppShell extends LitElement {
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .menu-sep {
+      .menu hr {
         height: 1px;
         margin: 4px 0;
+        border: 0;
         background: var(--line);
-      }
-      @keyframes pop {
-        from {
-          opacity: 0;
-          transform: translateY(-4px) scale(0.98);
-        }
       }
       .scroll {
         flex: 1;
@@ -3859,7 +3861,7 @@ export class AppShell extends LitElement {
         letter-spacing: -0.025em;
         line-height: 1.2;
         border: 0;
-        outline: 0;
+        outline: 2px solid transparent;
         background: none;
         color: var(--text);
         padding: 0;
@@ -3879,7 +3881,7 @@ export class AppShell extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        height: 26px;
+        min-height: 26px;
         padding: 0 10px;
         border: 0;
         border-radius: 13px;
@@ -3916,14 +3918,14 @@ export class AppShell extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        height: 28px;
+        min-height: 28px;
         padding: 0 8px;
         border: 0;
         border-radius: var(--radius);
         background: none;
         color: var(--muted);
         cursor: pointer;
-        font-size: 13px;
+        font-size: 0.93rem;
       }
       .ghost:hover {
         background: var(--accent-softer);
@@ -3937,7 +3939,7 @@ export class AppShell extends LitElement {
       }
       .templates p {
         margin: 0 0 8px;
-        font-size: 12px;
+        font-size: 0.86rem;
         font-weight: 500;
         color: var(--muted);
       }
@@ -3987,7 +3989,7 @@ export class AppShell extends LitElement {
         box-shadow:
           0 0 0 1px var(--line),
           0 4px 14px -6px rgb(40 30 20 / 0.18);
-        transition: transform 180ms var(--ease);
+        transition: transform var(--medium) var(--ease);
       }
       .template:hover .sheet {
         transform: translateY(-4px);
@@ -4081,11 +4083,11 @@ export class AppShell extends LitElement {
         min-width: 0;
       }
       .t-label {
-        font-size: 14px;
+        font-size: 1rem;
         font-weight: 600;
       }
       .t-hint {
-        font-size: 12px;
+        font-size: 0.86rem;
         color: var(--muted);
         line-height: 1.35;
       }
@@ -4122,23 +4124,15 @@ export class AppShell extends LitElement {
         background: var(--accent-softer);
       }
       .picker {
-        position: absolute;
-        z-index: 20;
-        top: calc(100% + 4px);
-        left: 0;
-        width: 320px;
+        width: min(320px, calc(100vw - 32px));
         padding: 8px;
-        background: var(--bg-elev);
-        border-radius: 8px;
-        box-shadow: var(--shadow-pop);
-        animation: pop var(--fast) var(--ease);
       }
       .picker-head {
         display: flex;
         justify-content: space-between;
         align-items: center;
         padding: 2px 4px 8px;
-        font-size: 12px;
+        font-size: 0.86rem;
         color: var(--muted);
         font-weight: 500;
       }
@@ -4150,7 +4144,7 @@ export class AppShell extends LitElement {
       .page-icons button {
         display: grid;
         place-items: center;
-        height: 34px;
+        min-height: 34px;
         border: 0;
         border-radius: var(--radius);
         background: none;
@@ -4210,75 +4204,50 @@ export class AppShell extends LitElement {
         align-items: center;
         gap: 8px;
         font-weight: 500;
-        font-size: 14px;
+        font-size: 1rem;
       }
       .b-context {
         padding-left: 24px;
         color: var(--muted);
-        font-size: 13px;
+        font-size: 0.93rem;
         line-height: 1.45;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
       }
-      .nt-editor .wikilink {
-        color: var(--accent);
-        font-weight: 500;
-        border-radius: 3px;
-        cursor: pointer;
-        text-decoration: underline;
-        text-decoration-color: color-mix(in srgb, var(--accent) 35%, transparent);
-        text-underline-offset: 3px;
-      }
-      .nt-editor .wikilink:hover {
-        background: var(--accent-softer);
-        text-decoration-color: var(--accent);
-      }
-      .nt-editor .wikilink.missing {
-        color: var(--muted);
-        text-decoration-style: dashed;
-        text-decoration-color: currentColor;
-      }
-      .nt-editor .nt-tag {
-        color: var(--accent);
-        background: var(--accent-softer);
-        border-radius: 4px;
-        padding: 0 2px;
-        cursor: pointer;
-      }
-      .nt-editor .nt-tag:hover {
-        background: var(--accent-soft);
-      }
-      .nt-editor .wikilink.ProseMirror-selectednode {
-        outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
-      }
-
       /* Toast */
-      /* The live region holds no box of its own (the toasts are fixed), so it takes no grid cell. */
-      .live {
+      /* The region holds no box of its own (the toasts are in the top layer), so it takes no grid cell. */
+      .toasts {
         position: fixed;
       }
       .toast {
-        position: fixed;
-        right: 16px;
-        bottom: 16px;
-        z-index: 30;
-        display: flex;
+        inset: auto 16px 16px auto;
+        margin: 0;
+        border: 0;
         align-items: center;
         gap: 10px;
         max-width: min(420px, calc(100vw - 32px));
         padding: 10px 8px 10px 12px;
+        overflow: visible;
         background: var(--bg-elev);
+        color: var(--text);
         border-radius: 8px;
-        box-shadow: var(--shadow-pop);
-        font-size: 13px;
-        animation: pop var(--fast) var(--ease);
+        box-shadow: var(--shadow-modal);
+        font-size: 0.93rem;
+        transition-property: opacity, translate, display, overlay;
+        transition-duration: var(--fast);
+        transition-timing-function: var(--ease);
+        transition-behavior: allow-discrete;
+      }
+      .toast:popover-open {
+        display: flex;
+        @starting-style {
+          opacity: 0;
+          translate: 0 4px;
+        }
       }
       .toast > .icon {
         color: var(--danger);
-      }
-      .toast {
-        box-shadow: var(--shadow-modal);
       }
       .toast span {
         flex: 1;
@@ -4289,11 +4258,8 @@ export class AppShell extends LitElement {
       .toast.notice .link {
         font-weight: 550;
       }
-      aside header {
-        gap: 2px;
-      }
       aside header .brand {
-        margin-right: auto;
+        margin-inline-end: auto;
       }
       .fab {
         display: none;
@@ -4352,7 +4318,7 @@ export class AppShell extends LitElement {
       }
       .option small {
         color: var(--muted);
-        font-size: 13px;
+        font-size: 0.93rem;
       }
       .option.disabled {
         opacity: 0.55;
@@ -4360,12 +4326,12 @@ export class AppShell extends LitElement {
       }
       .sub {
         margin: -4px 0 10px 24px;
-        font-size: 13px;
+        font-size: 0.93rem;
         color: var(--text-2);
       }
       .hint {
         color: var(--muted);
-        font-size: 13px;
+        font-size: 0.93rem;
         margin: 8px 2px;
       }
       .backup {
@@ -4373,7 +4339,7 @@ export class AppShell extends LitElement {
       }
       .backup-text {
         margin: 0 0 10px;
-        font-size: 13px;
+        font-size: 0.93rem;
         color: var(--text-2);
       }
       .backup-text b {
@@ -4400,7 +4366,7 @@ export class AppShell extends LitElement {
       }
       .backup-status {
         color: var(--muted);
-        font-size: 13px;
+        font-size: 0.93rem;
       }
       .auto-backup {
         margin-top: 12px;
@@ -4409,7 +4375,7 @@ export class AppShell extends LitElement {
       }
       .auto-backup .sub-row {
         margin: 0;
-        font-size: 13px;
+        font-size: 0.93rem;
         color: var(--text-2);
         display: flex;
         align-items: center;
@@ -4433,7 +4399,7 @@ export class AppShell extends LitElement {
         margin-top: 12px;
         padding-top: 12px;
         box-shadow: 0 -1px 0 var(--line);
-        font-size: 13px;
+        font-size: 0.93rem;
       }
       .restore-plan p {
         margin: 0 0 6px;
@@ -4445,337 +4411,6 @@ export class AppShell extends LitElement {
       }
       .restore-plan .hint {
         margin: 0 0 10px;
-      }
-
-      /* Editor content (note-editor renders in this shadow root) */
-      /* ProseMirror base styles: TipTap injects them in <head>, which doesn't reach this shadow root. */
-      .ProseMirror {
-        position: relative;
-        word-wrap: break-word;
-        white-space: pre-wrap;
-        white-space: break-spaces;
-        font-variant-ligatures: none;
-      }
-      .ProseMirror [contenteditable='false'] {
-        white-space: normal;
-      }
-      .ProseMirror [contenteditable='false'] [contenteditable='true'],
-      .ProseMirror pre {
-        white-space: pre-wrap;
-      }
-      .ProseMirror-hideselection *::selection {
-        background: transparent;
-      }
-      .ProseMirror-gapcursor {
-        display: none;
-        pointer-events: none;
-        position: absolute;
-      }
-      img.ProseMirror-separator {
-        display: inline !important;
-        border: none !important;
-        margin: 0 !important;
-        width: 0 !important;
-        height: 0 !important;
-      }
-      .nt-editor .ProseMirror {
-        outline: none;
-        min-height: 50vh;
-        font-size: 16px;
-        line-height: 1.65;
-      }
-      .nt-editor p {
-        margin: 2px 0;
-        padding: 3px 0;
-      }
-      .nt-editor h1,
-      .nt-editor h2,
-      .nt-editor h3 {
-        letter-spacing: -0.015em;
-        line-height: 1.3;
-        margin: 1.4em 0 0.2em;
-      }
-      .nt-editor h1 {
-        font-size: 1.875em;
-      }
-      .nt-editor h2 {
-        font-size: 1.5em;
-      }
-      .nt-editor h3 {
-        font-size: 1.25em;
-      }
-      .nt-editor a {
-        color: var(--accent);
-        text-decoration: underline;
-        text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent);
-        text-underline-offset: 2px;
-      }
-      .nt-editor hr {
-        border: 0;
-        height: 1px;
-        background: linear-gradient(90deg, transparent, var(--line-strong) 15%, var(--line-strong) 85%, transparent);
-        margin: 1.4em 0;
-      }
-      .nt-editor p.is-editor-empty:first-child::before {
-        content: attr(data-placeholder);
-        color: var(--muted);
-        float: left;
-        height: 0;
-        pointer-events: none;
-      }
-      .nt-editor ul,
-      .nt-editor ol {
-        padding-left: 1.6em;
-        margin: 2px 0;
-      }
-      .nt-editor li p {
-        margin: 0;
-      }
-      .nt-editor ul[data-type='taskList'] {
-        list-style: none;
-        padding-left: 0.1em;
-      }
-      /* Rapid log (daily note): notes are dashes, events wear their ring instead of a bullet. */
-      .nt-editor.bujo ul:not([data-type='taskList']) > li::marker {
-        content: '–  ';
-        color: var(--muted);
-      }
-      .nt-editor.bujo ul:not([data-type='taskList']) > li.bujo-event {
-        list-style: none;
-        margin-left: -1.5em;
-      }
-      .nt-editor.bujo ul:not([data-type='taskList']) > li.bujo-event::marker {
-        content: none;
-      }
-      .nt-editor.bujo .bujo-ring {
-        display: inline-block;
-        width: 1.25em;
-        text-align: center;
-        color: var(--accent);
-        font-weight: 600;
-      }
-      .nt-editor ul[data-type='taskList'] li {
-        display: flex;
-        gap: 0.55em;
-        align-items: flex-start;
-        padding: 2px 0;
-      }
-      .nt-editor ul[data-type='taskList'] li > label {
-        margin-top: 0.32em;
-      }
-      .nt-editor ul[data-type='taskList'] input {
-        width: 16px;
-        height: 16px;
-        margin: 0;
-        accent-color: var(--accent);
-        cursor: pointer;
-      }
-      .nt-editor h1::selection,
-      .nt-editor h2::selection {
-        background: color-mix(in srgb, var(--accent) 28%, transparent);
-      }
-      .nt-editor ul[data-type='taskList'] li[data-checked='true'] > div {
-        text-decoration: line-through;
-        color: var(--muted);
-      }
-      .nt-editor pre {
-        background: var(--bg-sunken);
-        box-shadow: inset 0 0 0 1px var(--line);
-        padding: 14px 16px;
-        border-radius: var(--radius-lg);
-        overflow: auto;
-        font-size: 14px;
-      }
-      .nt-editor code {
-        font-family: var(--mono);
-        font-size: 0.85em;
-        background: var(--hover);
-        color: var(--danger);
-        padding: 0.15em 0.35em;
-        border-radius: var(--radius-sm);
-      }
-      .nt-editor pre code {
-        background: none;
-        color: inherit;
-        padding: 0;
-        font-size: inherit;
-      }
-      .nt-editor blockquote {
-        border-left: 3px solid var(--accent);
-        margin: 4px 0;
-        padding: 0 0 0 14px;
-      }
-      .nt-editor blockquote.callout {
-        position: relative;
-        border: 0;
-        border-radius: var(--radius-lg);
-        background: var(--hover);
-        box-shadow: inset 0 0 0 1px var(--line);
-        padding: 12px 16px 12px 46px;
-        margin: 8px 0;
-      }
-      /* Callout icons: line icons drawn in the callout's color (a mask over currentColor), never emoji. */
-      .nt-editor blockquote.callout::before {
-        content: '';
-        position: absolute;
-        left: 16px;
-        top: 15px;
-        width: 18px;
-        height: 18px;
-        background: var(--callout-ic, var(--accent));
-        -webkit-mask: var(--callout-icon) center / contain no-repeat;
-        mask: var(--callout-icon) center / contain no-repeat;
-        --callout-icon: ${unsafeCSS(iconUrl('lightbulb'))};
-      }
-      .nt-editor blockquote.callout[data-callout='info']::before {
-        --callout-icon: ${unsafeCSS(iconUrl('info'))};
-      }
-      .nt-editor blockquote.callout:is([data-callout='warning'], [data-callout='caution'], [data-callout='attention'])::before {
-        --callout-icon: ${unsafeCSS(iconUrl('warning'))};
-        --callout-ic: var(--warning);
-      }
-      .nt-editor blockquote.callout:is([data-callout='danger'], [data-callout='error'], [data-callout='bug'])::before {
-        --callout-icon: ${unsafeCSS(iconUrl('ban'))};
-        --callout-ic: var(--danger);
-      }
-      .nt-editor blockquote.callout:is([data-callout='success'], [data-callout='check'], [data-callout='done'])::before {
-        --callout-icon: ${unsafeCSS(iconUrl('circle-check'))};
-        --callout-ic: var(--success);
-      }
-      .nt-editor blockquote.callout:is([data-callout='question'], [data-callout='help'], [data-callout='faq'])::before {
-        --callout-icon: ${unsafeCSS(iconUrl('help'))};
-      }
-      .nt-editor blockquote.callout[data-callout='todo']::before {
-        --callout-icon: ${unsafeCSS(iconUrl('square-check'))};
-      }
-      .nt-editor blockquote.callout[data-callout='quote']::before {
-        --callout-icon: ${unsafeCSS(iconUrl('quote'))};
-      }
-      .nt-editor blockquote.callout[data-callout='warning'] {
-        background: color-mix(in srgb, var(--warning) 12%, transparent);
-      }
-      .nt-editor blockquote.callout[data-callout='danger'] {
-        background: color-mix(in srgb, var(--danger) 12%, transparent);
-      }
-      .nt-editor blockquote.callout[data-callout='success'] {
-        background: color-mix(in srgb, var(--success) 12%, transparent);
-      }
-      .nt-editor blockquote.callout[data-callout='info'] {
-        background: var(--accent-soft);
-      }
-      .nt-editor blockquote.callout[data-callout='note'],
-      .nt-editor
-        blockquote.callout:not([data-callout='warning'], [data-callout='danger'], [data-callout='success'], [data-callout='info']) {
-        background: var(--accent-softer);
-      }
-      .nt-editor .ProseMirror > * {
-        position: relative;
-      }
-      .nt-editor .ProseMirror-selectednode {
-        outline: 0;
-        background: var(--accent-soft);
-        border-radius: var(--radius-sm);
-      }
-      .nt-editor {
-        position: relative;
-      }
-      .block-handle {
-        position: absolute;
-        display: flex;
-        align-items: center;
-        gap: 1px;
-        padding: 0 6px 0 4px;
-        height: 28px;
-        animation: fade var(--fast) var(--ease);
-      }
-      .block-handle[hidden] {
-        display: none;
-      }
-      .block-handle button {
-        display: grid;
-        place-items: center;
-        width: 28px;
-        height: 28px;
-        padding: 0;
-        border: 0;
-        border-radius: var(--radius-sm);
-        background: none;
-        color: var(--muted);
-        cursor: pointer;
-        opacity: 0.75;
-      }
-      .block-handle button:hover {
-        background: var(--accent-soft);
-        color: var(--accent);
-        opacity: 1;
-      }
-      .block-handle .grip {
-        cursor: grab;
-        width: 22px;
-      }
-      .block-handle .grip:active {
-        cursor: grabbing;
-      }
-      @keyframes fade {
-        from {
-          opacity: 0;
-        }
-      }
-      @media (hover: none), (max-width: 720px) {
-        .block-handle {
-          display: none !important;
-        }
-      }
-      .ProseMirror-dropcursor,
-      .prosemirror-dropcursor-block {
-        background: var(--accent) !important;
-      }
-
-      /* Slash menu */
-      .slash-menu {
-        position: fixed;
-        z-index: 10;
-        width: 280px;
-        max-height: 340px;
-        overflow: auto;
-        padding: 4px;
-        background: var(--bg-elev);
-        border-radius: 8px;
-        box-shadow: var(--shadow-pop);
-        font-size: 14px;
-        animation: pop var(--fast) var(--ease);
-      }
-      .slash-menu button {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        width: 100%;
-        height: 32px;
-        padding: 0 8px;
-        border: 0;
-        border-radius: var(--radius-sm);
-        background: none;
-        color: inherit;
-        font: inherit;
-        text-align: left;
-        cursor: pointer;
-      }
-      .slash-menu button.active,
-      .slash-menu button:hover {
-        background: var(--accent-soft);
-        color: var(--accent);
-      }
-      .slash-menu button.active small {
-        color: var(--accent);
-      }
-      .slash-menu small {
-        color: var(--muted);
-        font-family: var(--mono);
-        font-size: 12px;
-      }
-      .slash-menu p {
-        margin: 6px 8px;
-        color: var(--muted);
       }
 
       @media (max-width: 720px) {
@@ -4816,7 +4451,7 @@ export class AppShell extends LitElement {
           border: 0;
           background: none;
           color: var(--muted);
-          font-size: 11px;
+          font-size: 0.79rem;
           cursor: pointer;
         }
         .tabbar button .icon {
@@ -4859,8 +4494,8 @@ export class AppShell extends LitElement {
         main.hidden-mobile ~ .fab {
           display: none;
         }
-        .fab ~ .toast,
-        .toast:has(~ .fab) {
+        /* Above the quick capture button when it shows. */
+        main:not(.hidden-mobile) ~ .toasts:has(~ .fab) .toast {
           bottom: calc(136px + env(safe-area-inset-bottom));
         }
         .hidden-mobile {
@@ -4879,6 +4514,7 @@ export class AppShell extends LitElement {
         }
       }
     `,
+    editorStyles,
   ];
 }
 customElements.define('app-shell', AppShell);

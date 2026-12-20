@@ -2,6 +2,7 @@ import { LitElement, css, html, nothing, type TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { icon } from '../ui/icon';
 import { base } from '../ui/base';
+import { Popup } from '../ui/popup';
 import { title, folderOf, type NoteMeta } from '../storage/types';
 import type { FolderNode } from '../notes/folders';
 
@@ -22,7 +23,6 @@ export class NoteTree extends LitElement {
     glyph: { attribute: false },
     emptyText: { attribute: false },
     editing: { state: true },
-    menu: { state: true },
     drop: { state: true },
   };
 
@@ -37,7 +37,7 @@ export class NoteTree extends LitElement {
   /** A folder being named: a new one in `parent`, or `path` being renamed. */
   declare editing?: Editing;
   /** Folder whose ⋯ menu is open. */
-  declare menu?: string;
+  private menu = new Popup<string>(this, '.folder-menu');
   /** Folder a dragged note would land in ("" = the root). */
   declare drop?: string;
   private dragged?: NoteMeta;
@@ -51,28 +51,13 @@ export class NoteTree extends LitElement {
 
   /** Shows a name field for a new folder in `parent` (from the sidebar's + button too). */
   newFolder(parent = '') {
-    this.menu = undefined;
+    this.menu.close();
     if (parent && !this.open.has(parent)) this.emit('toggle-folder', parent);
     this.editing = { parent };
   }
 
   private emit(type: string, detail: unknown) {
     this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
-  }
-
-  private closeMenu = (e: PointerEvent) => {
-    if (this.menu === undefined) return;
-    if (!e.composedPath().some((el) => el instanceof HTMLElement && el.classList.contains('folder-menu'))) this.menu = undefined;
-  };
-
-  connectedCallback() {
-    super.connectedCallback();
-    window.addEventListener('pointerdown', this.closeMenu);
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    window.removeEventListener('pointerdown', this.closeMenu);
   }
 
   protected updated(changed: Map<string, unknown>) {
@@ -166,10 +151,16 @@ export class NoteTree extends LitElement {
   private renderMenu(f: FolderNode) {
     const used = this.used.has(f.path);
     const pick = (fn: () => void) => () => {
-      this.menu = undefined;
+      this.menu.close();
       fn();
     };
-    return html`<div class="folder-menu" role="menu" @keydown=${(e: KeyboardEvent) => e.key === 'Escape' && (this.menu = undefined)}>
+    return html`<div
+      class="folder-menu popup end"
+      popover
+      role="menu"
+      aria-label=${`Actions du dossier ${f.name}`}
+      @toggle=${this.menu.toggled}
+    >
       <button role="menuitem" @click=${pick(() => this.emit('new-note', f.path))}>${icon('plus')}Nouvelle note</button>
       <button role="menuitem" @click=${() => this.newFolder(f.path)}>${icon('folder-plus')}Nouveau sous-dossier</button>
       <button role="menuitem" @click=${pick(() => (this.editing = { path: f.path }))}>${icon('pencil')}Renommer</button>
@@ -203,7 +194,7 @@ export class NoteTree extends LitElement {
               <span class="label">${f.name}</span>
               ${f.count ? html`<span class="count">${f.count}</span>` : nothing}
             </button>
-            <span class="actions ${this.menu === f.path ? 'shown' : ''}">
+            <span class="actions ${this.menu.is(f.path) ? 'shown' : ''}">
               <button
                 class="icon-btn small"
                 title="Nouvelle note dans ce dossier"
@@ -216,13 +207,15 @@ export class NoteTree extends LitElement {
                 class="icon-btn small"
                 title="Actions du dossier"
                 aria-label=${`Actions du dossier ${f.name}`}
-                aria-expanded=${this.menu === f.path}
-                @click=${() => (this.menu = this.menu === f.path ? undefined : f.path)}
+                aria-haspopup="menu"
+                aria-expanded=${this.menu.is(f.path)}
+                @pointerdown=${this.menu.press}
+                @click=${(e: Event) => this.menu.toggle(f.path, e)}
               >
                 ${icon('more')}
               </button>
             </span>
-            ${this.menu === f.path ? this.renderMenu(f) : nothing}
+            ${this.menu.is(f.path) ? this.renderMenu(f) : nothing}
           </li>`;
     return html`${row}${open ? this.renderChildren(f, depth + 1) : nothing}`;
   }
@@ -282,7 +275,7 @@ export class NoteTree extends LitElement {
         align-items: center;
         gap: 6px;
         width: 100%;
-        height: 30px;
+        min-height: 30px;
         padding: 0 8px 0 calc(4px + var(--depth, 0) * 14px);
         border: 0;
         border-radius: var(--radius);
@@ -322,7 +315,7 @@ export class NoteTree extends LitElement {
         white-space: nowrap;
       }
       .count {
-        font-size: 12px;
+        font-size: 0.86rem;
         color: var(--muted);
         font-variant-numeric: tabular-nums;
       }
@@ -382,44 +375,35 @@ export class NoteTree extends LitElement {
       input.name {
         flex: 1;
         min-width: 0;
-        height: 24px;
+        min-height: 24px;
         padding: 0 6px;
         border: 0;
         border-radius: var(--radius-sm);
         background: var(--bg-elev);
         box-shadow: 0 0 0 1px var(--accent);
-        outline: 0;
-        font-size: 14px;
+        outline: 2px solid transparent;
+        font-size: 1rem;
       }
       .none {
         padding: 4px 8px 4px calc(22px + var(--depth, 0) * 14px);
         color: var(--muted);
-        font-size: 13px;
+        font-size: 0.93rem;
       }
       .folder-menu {
-        position: absolute;
-        right: 0;
-        top: calc(100% + 2px);
-        z-index: 20;
         min-width: 210px;
-        padding: 4px;
-        background: var(--bg-elev);
-        border-radius: 8px;
-        box-shadow: var(--shadow-pop);
-        color: var(--text);
       }
       .folder-menu button {
         display: flex;
         align-items: center;
         gap: 8px;
         width: 100%;
-        height: 30px;
+        min-height: 30px;
         padding: 0 8px;
         border: 0;
         border-radius: var(--radius-sm);
         background: none;
         cursor: pointer;
-        text-align: left;
+        text-align: start;
       }
       .folder-menu button:hover:not(:disabled) {
         background: var(--accent-softer);
@@ -429,7 +413,7 @@ export class NoteTree extends LitElement {
         cursor: default;
       }
       .folder-menu .danger {
-        color: var(--danger, #c0392b);
+        color: var(--danger);
       }
       @media (hover: none) {
         .actions {

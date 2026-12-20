@@ -1,6 +1,7 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import { base } from '../ui/base';
+import { Popup } from '../ui/popup';
 import { icon } from '../ui/icon';
 import { title } from '../storage/types';
 import { isoDay } from '../tasks/parse';
@@ -56,7 +57,6 @@ export class EventsView extends LitElement {
     events: { attribute: false },
     adding: { state: true },
     typeFilter: { state: true },
-    menu: { state: true },
     allPast: { state: true },
     draft: { state: true },
   };
@@ -64,8 +64,8 @@ export class EventsView extends LitElement {
   declare adding: boolean;
   /** Type shown, or '' for every type. */
   declare typeFilter: string;
-  /** Note id whose status menu is open. */
-  declare menu?: string;
+  /** The event whose status menu is open, by note id. */
+  private menu = new Popup<string>(this, '.menu');
   declare allPast: boolean;
   /** The add form's type and status choices. */
   declare draft: { type: string; status: string };
@@ -79,26 +79,12 @@ export class EventsView extends LitElement {
     this.draft = { type: 'Concert', status: WISH };
   }
 
-  connectedCallback() {
-    super.connectedCallback();
-    document.addEventListener('pointerdown', this.outside);
-  }
-
-  disconnectedCallback() {
-    super.disconnectedCallback();
-    document.removeEventListener('pointerdown', this.outside);
-  }
-
-  private outside = (e: Event) => {
-    if (this.menu && !e.composedPath().some((el) => el instanceof HTMLElement && el.classList.contains('status'))) this.menu = undefined;
-  };
-
   private emit(name: string, detail: unknown) {
     this.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true }));
   }
 
   private setStatus(e: CulturalEvent, status: string) {
-    this.menu = undefined;
+    this.menu.close();
     if (status !== e.status) this.emit('set-event', { noteId: e.noteId, key: 'statut', value: status });
   }
 
@@ -167,7 +153,7 @@ export class EventsView extends LitElement {
   }
 
   private renderStatus(e: CulturalEvent) {
-    const open = this.menu === e.noteId;
+    const open = this.menu.is(e.noteId);
     return html`<div class="status">
       <button
         class="pill"
@@ -175,13 +161,14 @@ export class EventsView extends LitElement {
         aria-haspopup="listbox"
         aria-expanded=${open}
         aria-label=${`Statut : ${e.status}`}
-        @click=${() => (this.menu = open ? undefined : e.noteId)}
+        @pointerdown=${this.menu.press}
+        @click=${(ev: Event) => this.menu.toggle(e.noteId, ev)}
       >
         <span class="dot"></span>${e.status}
       </button>
       ${
         open
-          ? html`<div class="menu" role="listbox" aria-label="Statut">
+          ? html`<div class="menu popup end" popover role="listbox" aria-label="Statut" @toggle=${this.menu.toggled}>
               ${EVENT_STATUSES.map(
                 (o) =>
                   html`<button role="option" aria-selected=${o.value === e.status} @click=${() => this.setStatus(e, o.value)}>
@@ -334,6 +321,8 @@ export class EventsView extends LitElement {
     css`
       :host {
         display: block;
+        /* Its layout follows the width it gets, not the window's. */
+        container-type: inline-size;
         padding-bottom: 3rem;
       }
       .head {
@@ -391,7 +380,7 @@ export class EventsView extends LitElement {
         min-width: 0;
       }
       input:focus {
-        outline: 0;
+        outline: 2px solid transparent;
         border-color: var(--accent);
         box-shadow: 0 0 0 3px var(--accent-soft);
       }
@@ -429,11 +418,11 @@ export class EventsView extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        height: 24px;
+        min-height: 24px;
         padding: 0 9px 0 8px;
         border: 0;
         border-radius: 999px;
-        font-size: 13px;
+        font-size: 0.93rem;
         font-weight: 500;
         cursor: pointer;
         white-space: nowrap;
@@ -468,7 +457,7 @@ export class EventsView extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 6px;
-        height: 26px;
+        min-height: 26px;
         padding: 0 10px;
         border: 0;
         border-radius: 999px;
@@ -476,7 +465,7 @@ export class EventsView extends LitElement {
         box-shadow: inset 0 0 0 1px var(--line-strong);
         color: var(--text-2);
         cursor: pointer;
-        font-size: 13px;
+        font-size: 0.93rem;
       }
       .chip:hover {
         background: var(--hover);
@@ -611,24 +600,18 @@ export class EventsView extends LitElement {
         flex: none;
       }
       .menu {
-        position: absolute;
-        z-index: 30;
-        top: calc(100% + 4px);
-        right: 0;
         min-width: 180px;
-        padding: 4px;
-        background: var(--bg-elev);
-        border-radius: 8px;
-        box-shadow: var(--shadow-pop);
-        display: flex;
         flex-direction: column;
         gap: 1px;
+      }
+      .menu:popover-open {
+        display: flex;
       }
       .menu button {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        height: 32px;
+        min-height: 32px;
         padding: 0 8px;
         border: 0;
         border-radius: var(--radius);
@@ -688,7 +671,7 @@ export class EventsView extends LitElement {
         font-size: 0.88rem;
       }
 
-      @media (max-width: 720px) {
+      @container (width < 600px) {
         .event {
           flex-wrap: wrap;
         }

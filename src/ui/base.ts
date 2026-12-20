@@ -1,6 +1,6 @@
 import { css } from 'lit';
 
-/** Styles shared by every component: icons, buttons, page headings, focus rings. */
+/** Styles shared by every component: icons, buttons, page headings, focus rings, popups. */
 export const base = css`
   :host {
     color: var(--text);
@@ -14,6 +14,13 @@ export const base = css`
   button {
     font: inherit;
     color: inherit;
+  }
+  /* Every control stays big enough to hit (inline text links excepted). Zero specificity: components size them. */
+  :where(button:not(.link, .crumb-link), select, textarea, input:not([type='checkbox'], [type='radio'], [type='range'])) {
+    min-block-size: var(--target-min);
+  }
+  :where(button:not(.link, .crumb-link)) {
+    min-inline-size: var(--target-min);
   }
   :focus-visible {
     outline: 2px solid var(--accent);
@@ -36,6 +43,7 @@ export const base = css`
     letter-spacing: -0.02em;
     margin: 2rem 0 1.25rem;
     line-height: 1.2;
+    text-wrap: balance;
   }
   .section-label {
     font-size: 0.75rem;
@@ -47,7 +55,7 @@ export const base = css`
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
-    height: 30px;
+    min-height: max(30px, var(--target-size));
     padding: 0 0.75rem;
     border: 0;
     border-radius: var(--radius);
@@ -61,7 +69,7 @@ export const base = css`
       background var(--fast) var(--ease),
       box-shadow var(--fast) var(--ease);
   }
-  .btn:hover {
+  .btn:hover:not(:disabled) {
     background: var(--hover);
   }
   .btn.primary {
@@ -71,7 +79,7 @@ export const base = css`
       inset 0 1px 0 rgb(255 255 255 / 0.18),
       var(--accent-glow);
   }
-  .btn.primary:hover {
+  .btn.primary:hover:not(:disabled) {
     background: color-mix(in srgb, var(--accent) 88%, black);
   }
   .btn:disabled {
@@ -83,6 +91,8 @@ export const base = css`
     place-items: center;
     width: 28px;
     height: 28px;
+    min-width: var(--target-size);
+    min-height: var(--target-size);
     padding: 0;
     border: 0;
     border-radius: var(--radius);
@@ -93,7 +103,7 @@ export const base = css`
       background var(--fast) var(--ease),
       color var(--fast) var(--ease);
   }
-  .icon-btn:hover {
+  .icon-btn:hover:not(:disabled) {
     background: var(--accent-softer);
     color: var(--accent);
   }
@@ -108,7 +118,7 @@ export const base = css`
     cursor: pointer;
     padding: 0;
   }
-  .link:hover {
+  .link:hover:not(:disabled) {
     text-decoration: underline;
   }
   input,
@@ -117,7 +127,7 @@ export const base = css`
     color: inherit;
   }
   .field {
-    height: 32px;
+    min-height: max(32px, var(--target-size));
     padding: 0 0.6rem;
     border: 1px solid var(--line-strong);
     border-radius: var(--radius);
@@ -129,8 +139,64 @@ export const base = css`
       box-shadow var(--fast) var(--ease);
   }
   .field:focus {
-    outline: 0;
+    /* Transparent, so it only shows in forced colors, which drop the box-shadow ring. */
+    outline: 2px solid transparent;
     border-color: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+
+  /*
+   * Popups opened from a button (menus, pickers: see ui/popup.ts). A native popover, so in the top
+   * layer; CSS anchor positioning puts it under its trigger, left edges aligned (.end: right edges),
+   * and flips it when it would leave the viewport.
+   */
+  /* Zero specificity: components size and pad their own. */
+  :where([popover].popup) {
+    position-area: block-end span-inline-end;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+    inset: auto;
+    margin: 4px 0;
+    max-block-size: calc(100dvh - 16px);
+    border: 0;
+    padding: 4px;
+    background: var(--bg-elev);
+    border-radius: 8px;
+    box-shadow: var(--shadow-pop);
+    color: var(--text);
+    /* Closing state; :popover-open below is the open one. */
+    opacity: 0;
+    translate: 0 -4px;
+    transition-property: opacity, translate, display, overlay;
+    transition-duration: var(--fast);
+    transition-timing-function: var(--ease);
+    transition-behavior: allow-discrete;
+  }
+  :where([popover].popup.end) {
+    position-area: block-end span-inline-start;
+  }
+  :where([popover].popup):popover-open {
+    opacity: 1;
+    translate: 0 0;
+    @starting-style {
+      opacity: 0;
+      translate: 0 -4px;
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /* Forced colors drop box-shadows, which draw these frames: give them a real border. */
+  @media (forced-colors: active) {
+    .btn,
+    [popover],
+    dialog .panel {
+      border: 1px solid CanvasText;
+    }
   }
 `;

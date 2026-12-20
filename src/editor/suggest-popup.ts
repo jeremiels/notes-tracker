@@ -1,9 +1,14 @@
 /**
  * Suggestion popup rendered next to the editor (inside the same shadow root, so app styles apply):
  * used by the / menu and by [[ links. Pick with ↑ ↓ Enter or a click.
+ *
+ * A manual popover (the editor keeps focus, nothing closes it but the editor), anchored to a
+ * zero-width box laid over the typed text: CSS anchor positioning puts it under that line, or above
+ * when there is no room below, and keeps it on screen.
  */
 export class SuggestPopup<Item extends { label: string; hint: string }> {
   private el = document.createElement('div');
+  private anchor = document.createElement('div');
   private items: Item[] = [];
   private active = 0;
   private pick?: (item: Item) => void;
@@ -12,23 +17,24 @@ export class SuggestPopup<Item extends { label: string; hint: string }> {
     host: Element,
     private empty = 'Aucun résultat',
   ) {
-    this.el.className = 'slash-menu';
+    this.anchor.className = 'slash-anchor';
+    this.el.className = 'slash-menu popup';
+    this.el.popover = 'manual';
     this.el.setAttribute('role', 'listbox');
-    host.append(this.el);
+    host.append(this.anchor, this.el);
   }
 
   update(items: Item[], rect: DOMRect | null | undefined, pick: (item: Item) => void) {
     this.items = items;
     this.pick = pick;
     this.active = Math.min(this.active, Math.max(items.length - 1, 0));
-    this.render();
     if (rect) {
-      const below = rect.bottom + 6;
-      const tooLow = below + 320 > innerHeight;
-      this.el.style.left = `${Math.min(rect.left, innerWidth - 270)}px`;
-      this.el.style.top = tooLow ? '' : `${below}px`;
-      this.el.style.bottom = tooLow ? `${innerHeight - rect.top + 6}px` : '';
+      this.anchor.style.left = `${rect.left}px`;
+      this.anchor.style.top = `${rect.top}px`;
+      this.anchor.style.height = `${rect.height}px`;
     }
+    if (!this.el.matches(':popover-open')) this.el.showPopover({ source: this.anchor });
+    this.render();
   }
 
   private render() {
@@ -69,5 +75,6 @@ export class SuggestPopup<Item extends { label: string; hint: string }> {
 
   destroy() {
     this.el.remove();
+    this.anchor.remove();
   }
 }

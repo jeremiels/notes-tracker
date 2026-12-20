@@ -1206,7 +1206,7 @@ export class HomeView extends LitElement {
         background: var(--hover);
       }
       .seg button {
-        height: 22px;
+        min-height: 22px;
         padding: 0 0.6rem;
         border: 0;
         border-radius: 5px;
@@ -1246,7 +1246,7 @@ export class HomeView extends LitElement {
       }
       .g-edit input {
         width: 5.5rem;
-        height: 24px;
+        min-height: 24px;
         padding: 0 8px;
         border: 0;
         border-radius: var(--radius-sm);
@@ -1273,7 +1273,7 @@ export class HomeView extends LitElement {
         height: 100%;
         border-radius: 3px;
         background: var(--accent);
-        transition: width 300ms var(--ease);
+        transition: width var(--slow) var(--ease);
       }
 
       /* Steps, at the bottom of the same block */
@@ -1420,7 +1420,7 @@ export class HomeView extends LitElement {
         margin: 0 -0.5rem;
         padding: 0;
       }
-      .recent button {
+      .recent li button {
         display: grid;
         grid-template-columns: 20px minmax(0, 1fr) auto 16px;
         align-items: center;
@@ -1436,11 +1436,11 @@ export class HomeView extends LitElement {
       .recent li + li button {
         box-shadow: 0 -1px 0 var(--line);
       }
-      .recent button:hover,
+      .recent li button:hover,
       .recent li:hover + li button {
         box-shadow: none;
       }
-      .recent button:hover {
+      .recent li button:hover {
         background: var(--hover);
       }
       .n-icon {
@@ -1449,7 +1449,7 @@ export class HomeView extends LitElement {
         color: var(--muted);
       }
       .n-icon .emoji {
-        font-size: 15px;
+        font-size: 1.07rem;
         line-height: 1;
       }
       .n-icon .glyph {
@@ -1816,7 +1816,7 @@ export class HomeView extends LitElement {
       .dow,
       .month {
         fill: var(--muted);
-        font-size: 9px;
+        font-size: 0.64rem;
         font-family: var(--font);
       }
       .cell {

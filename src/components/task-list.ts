@@ -182,6 +182,11 @@ export class TaskList extends LitElement {
   static styles = [
     base,
     css`
+      :host {
+        display: block;
+        /* Its layout follows the width it gets, not the window's. */
+        container-type: inline-size;
+      }
       .total {
         margin-left: 0.6rem;
         font-size: 1rem;
@@ -200,12 +205,12 @@ export class TaskList extends LitElement {
         display: flex;
         align-items: center;
         gap: 8px;
-        height: 32px;
+        min-height: 32px;
         margin: 0;
         padding: 0 8px;
         background: var(--hover);
         border-radius: var(--radius);
-        font-size: 13px;
+        font-size: 0.93rem;
         font-weight: 500;
         color: var(--text);
         backdrop-filter: blur(8px);
@@ -232,7 +237,7 @@ export class TaskList extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        height: 24px;
+        min-height: 24px;
         margin-left: auto;
         padding: 0 8px;
         border: 0;
@@ -273,7 +278,7 @@ export class TaskList extends LitElement {
         gap: 1px;
       }
       .row:focus-visible {
-        outline: 0;
+        outline: 2px solid transparent;
         background: var(--active);
         box-shadow: inset 2px 0 0 var(--accent);
       }
@@ -331,12 +336,12 @@ export class TaskList extends LitElement {
         display: inline-flex;
         align-items: center;
         gap: 4px;
-        height: 22px;
+        min-height: 22px;
         padding: 0 7px;
         border: 0;
         box-shadow: inset 0 0 0 1px var(--line-strong);
         border-radius: 11px;
-        font-size: 12px;
+        font-size: 0.86rem;
         color: var(--text-2);
         white-space: nowrap;
       }
@@ -396,7 +401,7 @@ export class TaskList extends LitElement {
       .empty p {
         margin: 0.2rem 0;
       }
-      @media (max-width: 720px) {
+      @container (width < 600px) {
         .chip.note,
         .tag {
           display: none;

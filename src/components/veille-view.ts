@@ -220,7 +220,7 @@ export class VeilleView extends LitElement {
         background: var(--hover);
       }
       .seg button {
-        height: 26px;
+        min-height: 26px;
         padding: 0 0.7rem;
         border: 0;
         border-radius: 5px;

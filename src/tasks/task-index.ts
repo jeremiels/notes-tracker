@@ -14,6 +14,7 @@ import { isInbox, parseInbox, type Idea } from '../inbox/inbox';
 import { parseHabit, type Habit } from '../habits/habits';
 import { journalDay } from '../journal/daily';
 import { logMonth, parseMonth, type MonthLog } from '../journal/monthly';
+import { parseProgram, stepLines, type Program } from '../programs/programs';
 
 /** A note that links to another one, with the lines the links sit on. */
 export interface Backlink {
@@ -24,7 +25,7 @@ export interface Backlink {
 
 /** Tasks, sport trackers, templates, wiki links, tags, searchable text and previews of every note, re-reading only notes whose modified date changed. */
 export class TaskIndex {
-  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; event?: CulturalEvent; veille?: Bookmark[]; inbox?: Idea[]; habit?: Habit; taskDoc?: boolean; journal?: string; month?: MonthLog & { ym: string }; template?: string; space: Space; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
+  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; event?: CulturalEvent; veille?: Bookmark[]; inbox?: Idea[]; habit?: Habit; program?: Program; taskDoc?: boolean; journal?: string; month?: MonthLog & { ym: string }; template?: string; space: Space; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
 
   get all(): Task[] {
     return [...this.byNote.values()].flatMap((n) => n.tasks);
@@ -42,6 +43,12 @@ export class TaskIndex {
   /** Habits of the space (`habitude::`), by name. */
   habits(space: Space = 'perso'): Habit[] {
     return [...this.byNote.values()].flatMap((n) => (n.habit && n.space === space ? [n.habit] : [])).sort((a, b) => a.noteName.localeCompare(b.noteName));
+  }
+
+  /** Programmes of the space (`modele: programme`), by start day then name. */
+  programs(space: Space = 'perso'): Program[] {
+    return [...this.byNote.values()].flatMap((n) => (n.program && n.space === space ? [n.program] : []))
+      .sort((a, b) => (a.start ?? '9999').localeCompare(b.start ?? '9999') || a.noteName.localeCompare(b.noteName));
   }
 
   /** Whether the note is a habit: it lives on the Habitudes page, not among the notes. */
@@ -193,6 +200,8 @@ export class TaskIndex {
     const month = ym ? { ym, ...parseMonth(note.id, note.name, markdown) } : undefined;
     // A monthly log's goals are checkboxes, not tasks: they stay out of the task views.
     const goals = new Set(month?.goals.map((g) => g.line));
+    // A programme's undated checkboxes are its steps, not tasks.
+    for (const l of stepLines(markdown)) goals.add(l);
     this.byNote.set(note.id, {
       modified: note.modified,
       tasks: parseTasks(note.id, note.name, markdown).filter((t) => !goals.has(t.line)),
@@ -201,6 +210,7 @@ export class TaskIndex {
       veille: isVeille(markdown) ? parseVeille(markdown) : undefined,
       inbox: isInbox(markdown) ? parseInbox(markdown) : undefined,
       habit: parseHabit(note.id, note.name, markdown),
+      program: parseProgram(note.id, note.name, markdown),
       taskDoc: getProps(markdown).get('role') === 'taches' || undefined,
       event: parseEvent(note.id, note.name, markdown),
       journal: journalDay(markdown),

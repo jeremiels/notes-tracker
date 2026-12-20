@@ -12,6 +12,7 @@ import type { Bookmark } from '../veille/veille';
 import { findUrl, hostname } from '../veille/veille';
 import { linkTitle, pasteField, pasteStyles, savedLabel, thumb, thumbStyles } from './link-card';
 import { goalText, progress, type Habit } from '../habits/habits';
+import { count, shownWeek, weekTitle, whereText, type Program } from '../programs/programs';
 import { addDays, weekStart, bikeTrackers, distanceSummary, heatmap, homeDistance, relativeTime, stepsSummary, totalsByDay } from '../home/stats';
 
 /** Distance goals in km; stored in the notes folder's settings file, so every device shares them. */
@@ -53,6 +54,7 @@ function weekNumber(day: string): number {
  *  - `set-goals` Goals
  *  - `add-link` { url } (reading list)
  *  - `toggle-day` { habit, day, done } (habit tracker)
+ *  - `toggle` { task, done } also for a programme's step
  */
 export class HomeView extends LitElement {
   static properties = {
@@ -77,6 +79,7 @@ export class HomeView extends LitElement {
     bookmarks: { attribute: false },
     loadingLinks: { attribute: false },
     habits: { attribute: false },
+    programs: { attribute: false },
   };
   /** Tasks of both spaces, for the week calendar (`tasks` holds the active space's). */
   declare allTasks: Task[];
@@ -94,6 +97,8 @@ export class HomeView extends LitElement {
   declare bookmarks: Bookmark[];
   /** Habits of the active space. */
   declare habits: Habit[];
+  /** Programmes of the active space. */
+  declare programs: Program[];
   /** Links whose preview is being fetched. */
   declare loadingLinks: Set<string>;
   declare goals: Goals;
@@ -130,6 +135,7 @@ export class HomeView extends LitElement {
     this.bookmarks = [];
     this.loadingLinks = new Set();
     this.habits = [];
+    this.programs = [];
     this.editGoal = false;
     this.period = localStorage.getItem('nt.goalPeriod') === 'year' ? 'year' : 'month';
   }
@@ -434,6 +440,34 @@ export class HomeView extends LitElement {
       </article>`;
   }
 
+  /** « Cette semaine » : the steps of this week in each running programme (week 1 before the start). */
+  private renderPrograms(today: string) {
+    const shown = this.programs.flatMap((p) => {
+      const week = shownWeek(p, today);
+      return week ? [{ p, week }] : [];
+    });
+    if (!shown.length) return nothing;
+    return html`
+      <article class="card programs">
+        <p class="label">${icon('milestone')}Cette semaine
+          <button class="link more" @click=${() => this.emit('show-view', 'programs')}>Tout voir</button></p>
+        <div class="pg-list">${shown.map(({ p, week }) => {
+          const c = count([week]);
+          return html`<section>
+            <p class="pg-head"><b>${title(p.noteName)}</b><span>${whereText(p, today)}</span>
+              ${c.total ? html`<span class="pg-count ${c.done === c.total ? 'reached' : ''}">${c.done} sur ${c.total}</span>` : nothing}</p>
+            <p class="pg-week">${weekTitle(week)}</p>
+            ${week.items.length
+              ? html`<ul class="pg-steps">${week.items.map((t) => html`<li class=${t.done ? 'done' : ''}>
+                  <button class="hb-box ${t.done ? 'on' : ''}" aria-pressed=${t.done} aria-label=${t.text}
+                    @click=${() => this.emit('toggle', { task: t, done: !t.done })}>${t.done ? icon('check') : nothing}</button>
+                  <span>${t.text}</span></li>`)}</ul>`
+              : html`<p class="hint">Rien à cocher cette semaine.</p>`}
+          </section>`;
+        })}</div>
+      </article>`;
+  }
+
   private addLink = (text: string): boolean => {
     const url = findUrl(text);
     if (url) this.emit('add-link', { url });
@@ -509,9 +543,9 @@ export class HomeView extends LitElement {
       <div class="grid">
         ${this.renderWeek(today)}
         ${this.space === 'perso'
-          ? html`${this.renderDistance(km, today)}${this.renderNoteStats()}${this.renderRecent()}${this.renderTasks(today)}${this.renderHabits(today)}${this.renderVeille(today)}
+          ? html`${this.renderDistance(km, today)}${this.renderNoteStats()}${this.renderRecent()}${this.renderTasks(today)}${this.renderPrograms(today)}${this.renderHabits(today)}${this.renderVeille(today)}
               ${km ? this.renderHeatmap(trackers, today, km) : nothing}`
-          : html`${this.renderRecent()}${this.renderTasks(today)}${this.renderHabits(today)}${this.renderVeille(today)}${this.renderNoteStats()}`}
+          : html`${this.renderRecent()}${this.renderTasks(today)}${this.renderPrograms(today)}${this.renderHabits(today)}${this.renderVeille(today)}${this.renderNoteStats()}`}
       </div>`;
   }
 
@@ -675,6 +709,20 @@ export class HomeView extends LitElement {
 
     /* Reading list */
     .veille { grid-column: span 6; }
+
+    /* Programmes: this week's steps, counted, with no judgment on the pace. */
+    .programs { grid-column: span 6; }
+    .pg-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem 2rem; }
+    .pg-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: .2rem .6rem; margin: 0; }
+    .pg-head b { font-size: 1rem; font-weight: 650; }
+    .pg-head span { font-size: .8rem; color: var(--text-2); }
+    .pg-head .pg-count { margin-left: auto; color: var(--muted); }
+    .pg-count.reached { color: var(--accent); font-weight: 600; }
+    .pg-week { margin: .15rem 0 .5rem; font-size: .75rem; color: var(--muted); }
+    .pg-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+    .pg-steps li { display: flex; align-items: flex-start; gap: .6rem; padding: .3rem 0; font-size: .9rem; line-height: 1.35; }
+    .pg-steps .hb-box { width: 20px; height: 20px; flex: none; }
+    .pg-steps li.done span { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line-strong); }
 
     /* Habits: this week's boxes, a count against the goal, no judgment on the pace. */
     .habits { grid-column: span 6; }

@@ -2,6 +2,7 @@ import { frDay, isoDay } from '../tasks/parse';
 import { frontmatter, type PropValue } from './frontmatter';
 import type { IconName } from '../ui/icon';
 import { EVENT_STATUSES, EVENT_TEMPLATE, EVENT_TYPES, WISH, eventNote } from '../events/events';
+import { PROGRAM_TEMPLATE, programBody } from '../programs/programs';
 
 /**
  * Note templates offered on an empty note and in the Ctrl+K palette.
@@ -204,6 +205,22 @@ export const TEMPLATES: Template[] = [
     name: () => 'Nouvel événement',
     body(d) {
       return eventNote({ type: 'Concert', date: isoDay(d), end: '', place: '', status: WISH, link: '' });
+    },
+  },
+  {
+    id: PROGRAM_TEMPLATE,
+    label: 'Programme',
+    glyph: 'milestone',
+    hue: GREEN,
+    hint: 'Un plan sur plusieurs semaines, par phases',
+    fields: [
+      date('debut', 'Début'),
+      date('fin', 'Fin'),
+      { key: 'objectif', label: 'Objectif', type: 'text', icon: 'target', placeholder: 'Ce que le programme doit permettre', wide: true },
+    ],
+    name: () => 'Nouveau programme',
+    body(d) {
+      return programBody({ start: isoDay(d) });
     },
   },
 ];

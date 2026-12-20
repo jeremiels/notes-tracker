@@ -48,6 +48,8 @@ const isDailyKey = (e: KeyboardEvent) => e.altKey && !e.ctrlKey && !e.metaKey &&
 import { addIdea, appendLine, ideaToNote, newInbox, taskLine, TASK_DOC, removeIdea, stamp, type Idea } from '../inbox/inbox';
 import './veille-view';
 import './habits-view';
+import './programs-view';
+import { PROGRAM_FOLDER, pastedTitle, programBody, type NewProgram } from '../programs/programs';
 import { newHabit, setDone, type Goal, type Habit } from '../habits/habits';
 import { addBookmark, cleanUrl, newVeille, removeBookmark, setRead, urlKey, withPreview, type Bookmark } from '../veille/veille';
 import { fetchPreview, type PreviewMode } from '../veille/preview';
@@ -66,7 +68,7 @@ import { hasTag, tagKey } from '../notes/tags';
 import { SPACES, SPACE_LABELS, getActiveSpace, getSpace, setActiveSpace, setSpace, type Space } from '../notes/spaces';
 import { EVENT_TEMPLATE, eventNote, type CulturalEvent, type EventFields } from '../events/events';
 
-type View = 'home' | 'capture' | TaskView | 'review' | 'month' | 'habits' | 'sport' | 'events' | 'veille' | 'settings';
+type View = 'home' | 'capture' | TaskView | 'review' | 'month' | 'habits' | 'programs' | 'sport' | 'events' | 'veille' | 'settings';
 
 /** Shown instead of the app when storage needs a click (folder permission, Google sign-in). */
 interface Blocker {
@@ -92,15 +94,16 @@ const lastBackupLabel = (iso: string) => {
 const RETRY_DELAY = 60e3;
 /** Icons of the pages whose data notes are edited as raw text. */
 const DATA_ICONS = { habits: 'calendar-check', sport: 'activity', veille: 'bookmark', capture: 'inbox' } satisfies Record<string, IconName>;
-const VIEW_LABELS: Record<View, string> = { home: 'Accueil', capture: 'Inbox', today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', review: 'Faire le point', month: 'Mois', habits: 'Habitudes', sport: 'Sport', events: 'Événements', veille: 'Veille', settings: 'Réglages' };
+const VIEW_LABELS: Record<View, string> = { home: 'Accueil', capture: 'Inbox', today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', review: 'Faire le point', month: 'Mois', habits: 'Habitudes', programs: 'Programmes', sport: 'Sport', events: 'Événements', veille: 'Veille', settings: 'Réglages' };
 /** The « Tâches » page's tabs, in order (keys 1 to 4). « En retard » is the « Faire le point » review. */
 const TASK_TABS = ['today', 'upcoming', 'inbox', 'review'] as const;
 type TaskTab = (typeof TASK_TABS)[number];
 const TAB_LABELS: Record<TaskTab, string> = { today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', review: 'En retard' };
 const isTaskTab = (v: string): v is TaskTab => (TASK_TABS as readonly string[]).includes(v);
 /** Pages listed under « Collections » in the sidebar. Each can be hidden in Réglages; Sport and Événements are perso only. */
-const COLLECTIONS: { view: 'habits' | 'sport' | 'events' | 'veille'; icon: IconName; persoOnly?: boolean }[] = [
+const COLLECTIONS: { view: 'habits' | 'programs' | 'sport' | 'events' | 'veille'; icon: IconName; persoOnly?: boolean }[] = [
   { view: 'habits', icon: 'calendar-check' },
+  { view: 'programs', icon: 'milestone' },
   { view: 'sport', icon: 'activity', persoOnly: true },
   { view: 'events', icon: 'ticket', persoOnly: true },
   { view: 'veille', icon: 'bookmark' },
@@ -684,6 +687,19 @@ export class AppShell extends LitElement {
     const md = setSpace(newHabit(goal), this.space);
     const meta = await this.run(() => this.store.create(uniqueName(cleanName(name) || 'Habitude', this.takenNames()), md));
     if (!meta) return;
+    this.index.set(meta, md);
+    this.notes = [meta, ...this.notes];
+    this.syncIndex();
+  }
+
+  /** Creates a programme note in `Programmes`, from a pasted plan or an empty skeleton; stays on the page. */
+  private async newProgram(e: CustomEvent<NewProgram & { name: string }>) {
+    const { name, ...rest } = e.detail;
+    const md = setSpace(programBody(rest), this.space);
+    const base = cleanName(name || (rest.pasted && pastedTitle(rest.pasted)) || '') || 'Programme';
+    const meta = await this.run(() => this.store.create(uniqueName(base, this.takenNames()), md, PROGRAM_FOLDER));
+    if (!meta) return;
+    if (!this.folders.includes(PROGRAM_FOLDER)) this.folders = [...this.folders, PROGRAM_FOLDER];
     this.index.set(meta, md);
     this.notes = [meta, ...this.notes];
     this.syncIndex();
@@ -1574,7 +1590,7 @@ export class AppShell extends LitElement {
         id: `new:${t.id}`, label: `Nouvelle note : ${t.label}`, section: 'Actions', icon: t.glyph, color: t.hue,
         keywords: `creer ajouter modele template ${t.hint}`, run: () => void this.create(t),
       })),
-      nav('home', 'home'), nav('capture', 'inbox'), nav('today', 'sun'), nav('upcoming', 'calendar'), nav('inbox', 'calendar-off'), nav('month', 'calendar-range'), nav('habits', 'calendar-check'), ...(this.space === 'perso' ? [nav('sport', 'activity'), nav('events', 'ticket')] : []), nav('veille', 'bookmark'), nav('settings', 'settings'),
+      nav('home', 'home'), nav('capture', 'inbox'), nav('today', 'sun'), nav('upcoming', 'calendar'), nav('inbox', 'calendar-off'), nav('month', 'calendar-range'), nav('habits', 'calendar-check'), nav('programs', 'milestone'), ...(this.space === 'perso' ? [nav('sport', 'activity'), nav('events', 'ticket')] : []), nav('veille', 'bookmark'), nav('settings', 'settings'),
     ];
     const late = overdueTasks(this.spaceTasks).length;
     if (late) actions.push({ id: 'review', label: 'Faire le point sur les tâches en retard', section: 'Actions', icon: 'calendar-clock', hint: `${late}`, keywords: 'migrer migration reporter replanifier abandonner retard bullet journal revue', run: () => void this.showView('review') });
@@ -2139,6 +2155,15 @@ export class AppShell extends LitElement {
         @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
       ></habits-view></div>`;
     }
+    if (this.view === 'programs') {
+      return html`<div class="page wide programs"><programs-view
+        .programs=${this.index.programs(this.space)}
+        @toggle=${this.toggleTask}
+        @new-program=${this.newProgram}
+        @set-start=${(e: CustomEvent<{ noteId: string; start: string }>) => this.setEventProp(new CustomEvent('set-event', { detail: { noteId: e.detail.noteId, key: 'debut', value: e.detail.start } }))}
+        @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
+      ></programs-view></div>`;
+    }
     if (this.view === 'sport') {
       return html`<div class="page wide"><sport-view
         .trackers=${this.trackers}
@@ -2208,6 +2233,7 @@ export class AppShell extends LitElement {
         .goals=${this.goals}
         .bookmarks=${this.bookmarks}
         .habits=${this.habits}
+        .programs=${this.index.programs(this.space)}
         @toggle-day=${this.toggleHabit}
         .loadingLinks=${this.previewing}
         @add-link=${(e: CustomEvent<{ url: string }>) => this.addLink(e.detail.url)}
@@ -2384,6 +2410,7 @@ export class AppShell extends LitElement {
     .page { max-width: 720px; margin: 0 auto; padding: 0 clamp(16px, 5vw, 48px) 30vh; }
     .page.wide { max-width: 880px; padding-bottom: 4rem; }
     .page.wide.habits { max-width: 1080px; }
+    .page.wide.programs { max-width: 960px; }
     .page.wide.month { max-width: 1080px; }
     .page.home { max-width: 1080px; padding-bottom: 4rem; }
     .doc { padding-top: 6vh; }

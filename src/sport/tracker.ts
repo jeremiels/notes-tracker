@@ -1,3 +1,4 @@
+import { DAY, frDay, toIsoDay } from '../dates';
 /**
  * A tracker is a normal note with a `suivi::` line (its unit) and dated entries:
  *
@@ -25,7 +26,7 @@ export interface Tracker {
 }
 
 const FIELD = /^\s*(suivi|objectif)::\s*(.*?)\s*$/i;
-const ENTRY = /^\s*[-*+]\s+(\d{4}-\d{2}-\d{2})\s+(-?\d+(?:[.,]\d+)?)\s*(.*)$/;
+const ENTRY = new RegExp(String.raw`^\s*[-*+]\s+(${DAY})\s+(-?\d+(?:[.,]\d+)?)\s*(.*)$`);
 const num = (s: string) => Number(s.replace(',', '.'));
 
 export function parseTracker(noteId: string, noteName: string, markdown: string): Tracker | undefined {
@@ -40,7 +41,7 @@ export function parseTracker(noteId: string, noteName: string, markdown: string)
       continue;
     }
     const e = ENTRY.exec(line);
-    if (e) entries.push({ date: e[1], value: num(e[2]), comment: e[3].trim() });
+    if (e) entries.push({ date: toIsoDay(e[1]), value: num(e[2]), comment: e[3].trim() });
   }
   return unit === undefined ? undefined : { noteId, noteName, unit, goal, entries };
 }
@@ -61,11 +62,11 @@ export function daily(t: Tracker, today: string, days: number): { date: string; 
 /** Adds an entry line, keeping entries newest first. */
 export function addEntry(markdown: string, entry: Entry): string {
   const value = String(entry.value).replace('.', ',');
-  const line = `- ${entry.date} ${value}${entry.comment ? ` ${entry.comment}` : ''}`;
+  const line = `- ${frDay(entry.date)} ${value}${entry.comment ? ` ${entry.comment}` : ''}`;
   const lines = markdown.replace(/\n+$/, '').split('\n');
   const entryLines = lines.flatMap((l, i) => {
     const m = ENTRY.exec(l);
-    return m ? [{ i, date: m[1] }] : [];
+    return m ? [{ i, date: toIsoDay(m[1]) }] : [];
   });
   if (!entryLines.length) return `${lines.join('\n')}\n\n${line}\n`;
   const before = entryLines.find((e) => e.date <= entry.date);
@@ -86,7 +87,7 @@ export function mergeDaily(markdown: string, entries: Entry[]): string {
   const replaced = new Set(entries.map((e) => `${e.date}\n${e.comment}`));
   const kept = markdown.split('\n').filter((l) => {
     const m = ENTRY.exec(l);
-    return !m || !replaced.has(`${m[1]}\n${m[3].trim()}`);
+    return !m || !replaced.has(`${toIsoDay(m[1])}\n${m[3].trim()}`);
   });
   let md = kept.join('\n');
   for (const e of [...entries].sort((a, b) => a.date.localeCompare(b.date))) md = addEntry(md, e);

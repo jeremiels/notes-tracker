@@ -14,6 +14,7 @@
  * too) and the emoji markers of the Obsidian Tasks plugin (📅 🔁 ⏰ ✅).
  */
 import { nextDue, parseRule } from './recur';
+import { frDay, isoDates } from '../dates';
 
 export interface Task {
   /** Stable id: note id + task text. Editing the text makes a new task. */
@@ -42,12 +43,7 @@ const AT_WORDS = /@(?!\d|rappel\b|fait\b)([^@#📅⏰✅🔁]+?)\s*(?=@|\s#|$)/g
 const REMIND = /(?:⏰\uFE0F?|@rappel)\s*(?:(\d{4}-\d{2}-\d{2})\s+)?(\d{1,2}:\d{2})/u;
 const DONE_ON = /(?:✅\uFE0F?|@fait)\s*\d{4}-\d{2}-\d{2}/u;
 
-/** French dates (21-12-2026, 21/12/2026, 21.12.2026) as ISO (2026-12-21), for parsing. */
-export const isoDates = (s: string) =>
-  s.replace(/(^|[^\d])(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)/g, (_, pre: string, d: string, m: string, y: string) => `${pre}${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`);
-
-/** An ISO day as written in tasks: 2026-12-21 → 21-12-2026. */
-export const frDay = (iso: string) => iso.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3-$2-$1');
+export { frDay, isoDates };
 
 /** The recurrence marker of a task body: `@chaque semaine` (or the old `🔁 chaque semaine`), with the rule's text. */
 function findRecur(body: string): { marker: string; rule: string } | undefined {

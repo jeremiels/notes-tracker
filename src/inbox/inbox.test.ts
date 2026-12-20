@@ -4,11 +4,11 @@ import { parseTasks } from '../tasks/parse';
 
 const doc = `inbox::
 
-- 2026-12-19 19:02 Appeler le garage
-- 2026-12-19 08:15 Idée d'article
+- 19-12-2026 19:02 Appeler le garage
+- 19-12-2026 08:15 Idée d'article
   avec une deuxième ligne
 - [ ] Réserver le train
-- 2026-12-18 pas une idée (sans heure)
+- 18-12-2026 pas une idée (sans heure)
 `;
 
 describe('inbox document', () => {
@@ -27,8 +27,8 @@ describe('inbox document', () => {
 
   it('adds a new idea on top, and a first one after the marker', () => {
     const md = addIdea(doc, { added: '2026-12-19 20:00', text: '  Acheter du pain \n\n et du lait ' });
-    expect(md.split('\n').slice(2, 5)).toEqual(['- 2026-12-19 20:00 Acheter du pain', '  et du lait', '- 2026-12-19 19:02 Appeler le garage']);
-    expect(addIdea('inbox::\n', { added: '2026-12-19 20:00', text: 'Une' })).toBe('inbox::\n\n- 2026-12-19 20:00 Une\n');
+    expect(md.split('\n').slice(2, 5)).toEqual(['- 19-12-2026 20:00 Acheter du pain', '  et du lait', '- 19-12-2026 19:02 Appeler le garage']);
+    expect(addIdea('inbox::\n', { added: '2026-12-19 20:00', text: 'Une' })).toBe('inbox::\n\n- 19-12-2026 20:00 Une\n');
   });
 
   it('puts an undone removal back in its place, and ignores empty text', () => {

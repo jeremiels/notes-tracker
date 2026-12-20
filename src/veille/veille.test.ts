@@ -3,13 +3,13 @@ import { addBookmark, cleanUrl, findUrl, isVeille, parseVeille, removeBookmark, 
 
 const doc = `veille::
 
-- 2026-12-19 [Un \\[bon\\] article](https://exemple.com/article)
+- 19-12-2026 [Un \\[bon\\] article](https://exemple.com/article)
   ![](https://exemple.com/og.jpg)
   > Une description
   > sur deux lignes.
-- 2026-12-18 https://exemple.com/autre ✅ 2026-12-19
-- 2026-12-17 [Wiki](<https://fr.wikipedia.org/wiki/Lit_(logiciel)>)
-- 2026-12-16 pas un lien
+- 18-12-2026 https://exemple.com/autre ✅ 2026-12-19
+- 17-12-2026 [Wiki](<https://fr.wikipedia.org/wiki/Lit_(logiciel)>)
+- 16-12-2026 pas un lien
 `;
 
 describe('reading list document', () => {
@@ -28,9 +28,9 @@ describe('reading list document', () => {
 
   it('adds new links on top, under the marker', () => {
     const md = addBookmark('veille::\n', { url: 'https://a.fr/x', added: '2026-12-19' });
-    expect(md).toBe('veille::\n\n- 2026-12-19 https://a.fr/x\n');
+    expect(md).toBe('veille::\n\n- 19-12-2026 https://a.fr/x\n');
     const md2 = addBookmark(md, { url: 'https://b.fr/(y)', added: '2026-12-20', title: 'B' });
-    expect(md2).toBe('veille::\n\n- 2026-12-20 [B](<https://b.fr/(y)>)\n- 2026-12-19 https://a.fr/x\n');
+    expect(md2).toBe('veille::\n\n- 20-12-2026 [B](<https://b.fr/(y)>)\n- 19-12-2026 https://a.fr/x\n');
     expect(parseVeille(md2).map((b) => b.url)).toEqual(['https://b.fr/(y)', 'https://a.fr/x']);
   });
 
@@ -45,7 +45,7 @@ describe('reading list document', () => {
 
   it('adds a preview without replacing a written title', () => {
     const md = withPreview(doc, 'https://exemple.com/autre', { title: 'Autre', image: 'https://exemple.com/i.png', description: 'Desc' });
-    expect(md).toContain('- 2026-12-18 [Autre](https://exemple.com/autre) @lu 2026-12-19\n  ![](https://exemple.com/i.png)\n  > Desc\n');
+    expect(md).toContain('- 18-12-2026 [Autre](https://exemple.com/autre) @lu 19-12-2026\n  ![](https://exemple.com/i.png)\n  > Desc\n');
     expect(parseVeille(withPreview(doc, 'https://exemple.com/article', { title: 'Autre titre' }))[0].title).toBe('Un [bon] article');
   });
 
@@ -69,7 +69,7 @@ describe('reading list document', () => {
 
 describe('read mark', () => {
   it('reads « @lu date » and the older « ✅ date », and writes « @lu »', () => {
-    expect(parseVeille('veille::\n\n- 2026-12-18 https://a.fr @lu 2026-12-19\n')[0].read).toBe('2026-12-19');
-    expect(setRead('veille::\n\n- 2026-12-18 https://a.fr ✅ 2026-12-19\n', 'https://a.fr', '2026-12-20')).toContain('@lu 2026-12-20');
+    expect(parseVeille('veille::\n\n- 18-12-2026 https://a.fr @lu 19-12-2026\n')[0].read).toBe('2026-12-19');
+    expect(setRead('veille::\n\n- 18-12-2026 https://a.fr ✅ 2026-12-19\n', 'https://a.fr', '2026-12-20')).toContain('@lu 20-12-2026');
   });
 });

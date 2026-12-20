@@ -1,4 +1,4 @@
-import { LitElement, css, html, nothing } from 'lit';
+import { LitElement, css, html, nothing, unsafeCSS } from 'lit';
 import { CALENDAR_SCOPE, DRIVE_SCOPE, GoogleAuth } from '../auth/google';
 import { FolderStore } from '../storage/folder-store';
 import { settings, type StorageMode } from '../settings';
@@ -11,7 +11,7 @@ import { ancestors, baseName, buildTree, joinPath, parentPath, rebase, within, t
 import './note-tree';
 import type { NoteTree } from './note-tree';
 import { CalendarSync } from '../calendar/calendar-sync';
-import { completeTask, isoDay, recurAfterEdit, type Task } from '../tasks/parse';
+import { cleanTaskMarkers, completeTask, isoDay, recurAfterEdit, type Task } from '../tasks/parse';
 import { Reminders } from '../tasks/reminders';
 import { TaskIndex } from '../tasks/task-index';
 import './note-editor';
@@ -26,14 +26,14 @@ import { takeSharedFiles, takeSharedLinks, takeSharedTexts } from '../share/shar
 import './inbox-view';
 import './quick-capture';
 import { CAPTURE_KEY, isCaptureKey, type QuickCapture } from './quick-capture';
-import { addIdea, appendLine, ideaToNote, newInbox, taskLine, removeIdea, stamp, type Idea } from '../inbox/inbox';
+import { addIdea, appendLine, ideaToNote, newInbox, taskLine, TASK_DOC, removeIdea, stamp, type Idea } from '../inbox/inbox';
 import './veille-view';
 import { addBookmark, cleanUrl, newVeille, removeBookmark, setRead, urlKey, withPreview, type Bookmark } from '../veille/veille';
 import { fetchPreview, type PreviewMode } from '../veille/preview';
 import type { TaskView } from './task-list';
 import type { Goals } from './home-view';
 import { addEntry, mergeDaily, newTracker, type Entry, type Tracker } from '../sport/tracker';
-import { icon, type IconName } from '../ui/icon';
+import { icon, iconUrl, isIconName, PAGE_ICONS, type IconName } from '../ui/icon';
 import { base } from '../ui/base';
 import { getIcon, getTemplateId, setIcon, setProp, visibleProps, type PropValue } from '../notes/frontmatter';
 import { TEMPLATES, previewBlocks, templateById, uniqueName, type Field, type Template } from '../notes/templates';
@@ -58,7 +58,6 @@ const SAVE_DELAY = 800;
 const SYNC_DELAY = 5000;
 const TOAST_DELAY = 8000;
 const NOTICE_DELAY = 4000;
-const EMOJIS = [...'📝📌📚💡✅🎯🗓️⭐🔥🚀🏠🏃🚴🏊🧗🥗💪🧘🎵🎨📷✈️🌍🌱🐶☕🍕💼💰📈🧠🔧💻📱🎮🎁❤️😊🤔⚠️🔒🎓📖🛒🧹🌙🏆🎉'.matchAll(/\p{Extended_Pictographic}\uFE0F?/gu)].map((m) => m[0]);
 /** Icons of the pages whose data notes are edited as raw text. */
 const DATA_ICONS = { sport: 'activity', veille: 'bookmark', capture: 'inbox' } satisfies Record<string, IconName>;
 const VIEW_LABELS: Record<View, string> = { home: 'Accueil', capture: 'Inbox', today: "Aujourd'hui", upcoming: 'À venir', inbox: 'Sans date', sport: 'Sport', events: 'Événements', veille: 'Veille', settings: 'Réglages' };
@@ -256,12 +255,13 @@ export class AppShell extends LitElement {
   private async ideaToTask(idea: Idea, date?: string) {
     const space = this.space;
     const name = space === 'pro' ? 'Tâches pro' : 'Tâches';
-    const found = this.notes
-      .filter((n) => title(n.name) === name && !this.index.isData(n.id) && this.index.space(n.id) === space)
-      .sort((a, b) => folderOf(a).length - folderOf(b).length)[0];
+    const id = this.index.taskDocId(space);
+    // A « Tâches » note made before it was kept out of the notes (no `role:` yet) is taken over.
+    const found = (id && this.notes.find((n) => n.id === id))
+      || this.notes.find((n) => title(n.name) === name && !folderOf(n) && !this.index.isData(n.id) && this.index.space(n.id) === space);
     if (found && this.current?.id === found.id) await this.flush();
     const meta = await this.run(async () => {
-      const md = appendLine(found ? await this.store.read(found.id) : setSpace('', space), taskLine(idea, date));
+      const md = appendLine(setProp(found ? await this.store.read(found.id) : setSpace(TASK_DOC, space), 'role', 'taches'), taskLine(idea, date));
       const meta = found ? await this.store.write(found.id, md) : await this.store.create(uniqueName(name, this.takenNames()), md);
       this.index.set(meta, md);
       if (this.current?.id === meta.id) this.content = md;
@@ -665,6 +665,9 @@ export class AppShell extends LitElement {
     this.view = 'note';
     this.menu = false;
     this.expand(folderOf(note));
+    // Old emoji task markers (📅 🔁 ⏰ ✅) are rewritten in plain text, and saved, when the note is opened.
+    const clean = cleanTaskMarkers(text);
+    if (clean !== text) this.onChange(new CustomEvent('change', { detail: clean }));
   }
 
   /** A click on `[[Note]]`: opens the note, or creates it when it doesn't exist yet (as Obsidian does). */
@@ -1043,7 +1046,7 @@ export class AppShell extends LitElement {
                 <select @change=${(e: Event) => this.setLead(Number((e.target as HTMLSelectElement).value))}>
                   ${[0, 5, 10, 15, 30, 60].map((m) => html`<option value=${m} ?selected=${settings.reminderLead === m}>${m ? `${m} min avant` : "à l'heure"}</option>`)}
                 </select>
-                · ou <code>⏰ 08:30</code> sur une tâche</p>`
+                · ou <code>@rappel 08:30</code> sur une tâche</p>`
             : nothing}
         </div>
         <h2 class="section-label">Veille : aperçus des liens</h2>
@@ -1208,17 +1211,19 @@ export class AppShell extends LitElement {
     this.more = !this.more;
   }
 
-  private setPageIcon(emoji: string | undefined) {
+  private setPageIcon(name: IconName | undefined) {
     this.picker = false;
-    this.onChange(new CustomEvent('change', { detail: setIcon(this.content, emoji) }));
+    this.onChange(new CustomEvent('change', { detail: setIcon(this.content, name) }));
   }
 
   private renderPageHeader() {
-    const current = getIcon(this.content);
+    // An icon name (`icon: rocket`); an old emoji value counts as no icon.
+    const value = getIcon(this.content);
+    const current = isIconName(value) ? value : undefined;
     const picker = this.picker
       ? html`<div class="picker" role="dialog" aria-label="Choisir une icône" @keydown=${(e: KeyboardEvent) => e.key === 'Escape' && (this.picker = false)}>
           <div class="picker-head"><span>Icône</span>${current ? html`<button class="link" @click=${() => this.setPageIcon(undefined)}>Retirer</button>` : nothing}</div>
-          <div class="emojis">${EMOJIS.map((e) => html`<button @click=${() => this.setPageIcon(e)} aria-label=${e}>${e}</button>`)}</div>
+          <div class="page-icons">${PAGE_ICONS.map((n) => html`<button class=${n === current ? 'on' : ''} @click=${() => this.setPageIcon(n)} aria-label=${n} title=${n}>${icon(n)}</button>`)}</div>
         </div>`
       : nothing;
     const space = getSpace(this.content);
@@ -1229,7 +1234,7 @@ export class AppShell extends LitElement {
       <div class="page-head">
         ${this.current && this.index.isEvent(this.current.id) ? nothing : move}
         ${current
-          ? html`<button class="page-icon" @click=${() => (this.picker = !this.picker)} title="Changer l'icône">${current}</button>`
+          ? html`<button class="page-icon" @click=${() => (this.picker = !this.picker)} title="Changer l'icône">${icon(current)}</button>`
           : html`<div class="page-actions"><button class="ghost" @click=${() => (this.picker = !this.picker)}>${icon('smile')}Ajouter une icône</button></div>`}
         ${picker}
       </div>`;
@@ -1497,6 +1502,8 @@ export class AppShell extends LitElement {
           <nav class="crumbs" aria-label="Fil d'Ariane">
             ${this.editingData
               ? html`<button class="crumb-link" @click=${() => this.showView(this.editingData!)}>${VIEW_LABELS[this.editingData]}</button><span class="sep">/</span><span class="crumb"><span class="glyph">${icon(DATA_ICONS[this.editingData])}</span>${title(this.current.name)}</span>`
+              : this.index.isTaskDoc(this.current.id)
+              ? html`<span class="crumb"><span class="glyph">${icon('list-todo')}</span>${title(this.current.name)}</span>`
               : getTemplateId(this.content) === EVENT_TEMPLATE
               ? html`<button class="crumb-link" @click=${() => this.showView('events')}>Événements</button><span class="sep">/</span><span class="crumb">${this.noteIcon(EVENT_TEMPLATE)}${title(this.current.name)}</span>`
               : html`<span class="muted">Notes</span>${ancestors(folderOf(this.current)).map((f) => html`<span class="sep">/</span><button class="crumb-link" @click=${() => this.revealFolder(f)}>${baseName(f)}</button>`)}<span class="sep">/</span><span class="crumb">${this.noteIcon(getTemplateId(this.content))}${title(this.current.name)}</span>`}
@@ -1537,7 +1544,7 @@ export class AppShell extends LitElement {
           label: 'Contenu du suivi', back: 'Retour au sport',
         },
         veille: {
-          hint: html`Document de la veille, en texte brut : <code>veille::</code>, puis une ligne <code>- AAAA-MM-JJ [titre](lien)</code> par lien (<code>✅ AAAA-MM-JJ</code> s’il est lu), suivie si besoin de <code>![](image)</code> et <code>&gt; description</code>.`,
+          hint: html`Document de la veille, en texte brut : <code>veille::</code>, puis une ligne <code>- AAAA-MM-JJ [titre](lien)</code> par lien (<code>@lu AAAA-MM-JJ</code> s’il est lu), suivie si besoin de <code>![](image)</code> et <code>&gt; description</code>.`,
           label: 'Contenu de la veille', back: 'Retour à la veille',
         },
         capture: {
@@ -1685,7 +1692,8 @@ export class AppShell extends LitElement {
     .search { color: var(--muted); }
     kbd { font: 11px var(--font); padding: 1px 5px; border-radius: var(--radius-sm); color: var(--muted); background: var(--bg-elev); box-shadow: 0 0 0 1px var(--line-strong), 0 1px 0 var(--line-strong); }
     .tabbar { display: none; }
-    command-palette { position: absolute; }
+    /* Overlays: out of the page grid, so they don't add an empty row at the bottom. */
+    command-palette, quick-capture { position: absolute; }
     nav { display: flex; flex-direction: column; gap: 1px; }
     .section { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; padding-right: 2px; }
     .section-head { display: flex; align-items: center; gap: 4px; height: 26px; padding: 0 6px 0 4px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); font-size: 12px; font-weight: 500; cursor: pointer; }
@@ -1805,13 +1813,15 @@ export class AppShell extends LitElement {
     .t-hint { font-size: 12px; color: var(--muted); line-height: 1.35; }
     .glyph { display: inline-flex; color: var(--hue, currentColor); flex: none; }
     .crumb .glyph { display: inline-flex; vertical-align: -2px; margin-right: 6px; }
-    .page-icon { display: block; padding: 0; margin: 0 0 8px -4px; width: 78px; height: 78px; border: 0; border-radius: var(--radius-lg); background: none; font-size: 64px; line-height: 78px; cursor: pointer; transition: background var(--fast) var(--ease); }
+    .page-icon { display: grid; place-items: center; padding: 0; margin: 0 0 8px -4px; width: 72px; height: 72px; border: 0; border-radius: var(--radius-lg); background: none; color: var(--accent); cursor: pointer; transition: background var(--fast) var(--ease); }
+    .page-icon .icon { width: 52px; height: 52px; stroke-width: 1.4; }
     .page-icon:hover { background: var(--accent-softer); }
     .picker { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: 320px; padding: 8px; background: var(--bg-elev); border-radius: 8px; box-shadow: var(--shadow-pop); animation: pop var(--fast) var(--ease); }
     .picker-head { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px 8px; font-size: 12px; color: var(--muted); font-weight: 500; }
-    .emojis { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
-    .emojis button { height: 34px; border: 0; border-radius: var(--radius); background: none; font-size: 20px; cursor: pointer; }
-    .emojis button:hover { background: var(--accent-soft); }
+    .page-icons { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
+    .page-icons button { display: grid; place-items: center; height: 34px; border: 0; border-radius: var(--radius); background: none; color: var(--text-2); cursor: pointer; }
+    .page-icons button:hover, .page-icons button.on { background: var(--accent-soft); color: var(--accent); }
+    .page-icons .icon { width: 18px; height: 18px; }
     .title::placeholder { color: var(--muted); opacity: .6; }
     .backlinks { margin-top: 48px; padding-top: 16px; box-shadow: 0 -1px 0 var(--line); }
     .backlinks h2 { display: flex; align-items: center; gap: 6px; }
@@ -1894,14 +1904,15 @@ export class AppShell extends LitElement {
     .nt-editor pre code { background: none; color: inherit; padding: 0; font-size: inherit; }
     .nt-editor blockquote { border-left: 3px solid var(--accent); margin: 4px 0; padding: 0 0 0 14px; }
     .nt-editor blockquote.callout { position: relative; border: 0; border-radius: var(--radius-lg); background: var(--hover); box-shadow: inset 0 0 0 1px var(--line); padding: 12px 16px 12px 46px; margin: 8px 0; }
-    .nt-editor blockquote.callout::before { content: '💡'; position: absolute; left: 16px; top: 14px; font-size: 18px; line-height: 1.4; }
-    .nt-editor blockquote.callout[data-callout='info']::before { content: 'ℹ️'; }
-    .nt-editor blockquote.callout:is([data-callout='warning'], [data-callout='caution'], [data-callout='attention'])::before { content: '⚠️'; }
-    .nt-editor blockquote.callout:is([data-callout='danger'], [data-callout='error'], [data-callout='bug'])::before { content: '🚫'; }
-    .nt-editor blockquote.callout:is([data-callout='success'], [data-callout='check'], [data-callout='done'])::before { content: '✅'; }
-    .nt-editor blockquote.callout:is([data-callout='question'], [data-callout='help'], [data-callout='faq'])::before { content: '❓'; }
-    .nt-editor blockquote.callout[data-callout='todo']::before { content: '☑️'; }
-    .nt-editor blockquote.callout[data-callout='quote']::before { content: '❝'; }
+    /* Callout icons: line icons drawn in the callout's color (a mask over currentColor), never emoji. */
+    .nt-editor blockquote.callout::before { content: ''; position: absolute; left: 16px; top: 15px; width: 18px; height: 18px; background: var(--callout-ic, var(--accent)); -webkit-mask: var(--callout-icon) center / contain no-repeat; mask: var(--callout-icon) center / contain no-repeat; --callout-icon: ${unsafeCSS(iconUrl('lightbulb'))}; }
+    .nt-editor blockquote.callout[data-callout='info']::before { --callout-icon: ${unsafeCSS(iconUrl('info'))}; }
+    .nt-editor blockquote.callout:is([data-callout='warning'], [data-callout='caution'], [data-callout='attention'])::before { --callout-icon: ${unsafeCSS(iconUrl('warning'))}; --callout-ic: var(--warning); }
+    .nt-editor blockquote.callout:is([data-callout='danger'], [data-callout='error'], [data-callout='bug'])::before { --callout-icon: ${unsafeCSS(iconUrl('ban'))}; --callout-ic: var(--danger); }
+    .nt-editor blockquote.callout:is([data-callout='success'], [data-callout='check'], [data-callout='done'])::before { --callout-icon: ${unsafeCSS(iconUrl('circle-check'))}; --callout-ic: var(--success); }
+    .nt-editor blockquote.callout:is([data-callout='question'], [data-callout='help'], [data-callout='faq'])::before { --callout-icon: ${unsafeCSS(iconUrl('help'))}; }
+    .nt-editor blockquote.callout[data-callout='todo']::before { --callout-icon: ${unsafeCSS(iconUrl('square-check'))}; }
+    .nt-editor blockquote.callout[data-callout='quote']::before { --callout-icon: ${unsafeCSS(iconUrl('quote'))}; }
     .nt-editor blockquote.callout[data-callout='warning'] { background: color-mix(in srgb, var(--warning) 12%, transparent); }
     .nt-editor blockquote.callout[data-callout='danger'] { background: color-mix(in srgb, var(--danger) 12%, transparent); }
     .nt-editor blockquote.callout[data-callout='success'] { background: color-mix(in srgb, var(--success) 12%, transparent); }

@@ -1,6 +1,6 @@
 /**
  * YAML front matter at the top of a note (`---` … `---`), as Obsidian writes it.
- * The editor only sees the body; the page icon lives here as `icon: 🏠`.
+ * The editor only sees the body; the page icon lives here as `icon: rocket` (one of the app's line icons).
  */
 const FRONT = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 const ICON = /^icon:[ \t]*(.*)$/m;
@@ -32,7 +32,7 @@ export function setIcon(md: string, icon: string | undefined): string {
 export type PropValue = string | string[];
 
 /** Keys handled elsewhere (page icon, template, space), not shown as properties. */
-const HIDDEN = new Set(['icon', 'modele', 'espace']);
+const HIDDEN = new Set(['icon', 'modele', 'espace', 'role']);
 const KEY = /^([\p{L}\p{N}_-]+):[ \t]*(.*)$/u;
 const ITEM = /^[ \t]+-[ \t]*(.*)$/;
 

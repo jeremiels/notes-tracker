@@ -1,7 +1,7 @@
 import type { NoteMeta, NoteStore } from '../storage/types';
 import { parseTasks, type Task } from './parse';
 import { parseTracker, type Tracker } from '../sport/tracker';
-import { getTemplateId } from '../notes/frontmatter';
+import { getProps, getTemplateId } from '../notes/frontmatter';
 import { getSpace, type Space } from '../notes/spaces';
 import { excerpt, wordCount } from '../home/stats';
 import { linkKey, parseLinks, type WikiLink } from '../notes/links';
@@ -21,7 +21,7 @@ export interface Backlink {
 
 /** Tasks, sport trackers, templates, wiki links, tags, searchable text and previews of every note, re-reading only notes whose modified date changed. */
 export class TaskIndex {
-  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; event?: CulturalEvent; veille?: Bookmark[]; inbox?: Idea[]; template?: string; space: Space; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
+  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; event?: CulturalEvent; veille?: Bookmark[]; inbox?: Idea[]; taskDoc?: boolean; template?: string; space: Space; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
 
   get all(): Task[] {
     return [...this.byNote.values()].flatMap((n) => n.tasks);
@@ -65,6 +65,17 @@ export class TaskIndex {
     return id ? this.byNote.get(id)!.inbox! : [];
   }
 
+  /** The space's « Tâches » note (front matter `role: taches`), where ideas from the Inbox become tasks. */
+  taskDocId(space: Space = 'perso'): string | undefined {
+    const docs = [...this.byNote].filter(([, n]) => n.taskDoc && n.space === space).sort(([, a], [, b]) => a.name.localeCompare(b.name));
+    return docs[0]?.[0];
+  }
+
+  /** Whether the note is a « Tâches » note: its tasks show in the task views, the note itself stays out of the notes. */
+  isTaskDoc(noteId: string): boolean {
+    return !!this.byNote.get(noteId)?.taskDoc;
+  }
+
   /** Whether the note is an Inbox. */
   isInbox(noteId: string): boolean {
     return !!this.byNote.get(noteId)?.inbox;
@@ -83,12 +94,12 @@ export class TaskIndex {
   /** Sport trackers, the reading list and the Inbox are data, shown on their own pages, not among the notes. */
   isData(noteId: string): boolean {
     const n = this.byNote.get(noteId);
-    return !!(n?.tracker || n?.veille || n?.inbox);
+    return !!(n?.tracker || n?.veille || n?.inbox || n?.taskDoc);
   }
 
-  /** Every note but trackers, the reading list and the Inbox. */
+  /** Every note but trackers, the reading list, the Inbox and the « Tâches » notes. */
   private get prose() {
-    return [...this.byNote].filter(([, n]) => !n.tracker && !n.veille && !n.inbox);
+    return [...this.byNote].filter(([, n]) => !n.tracker && !n.veille && !n.inbox && !n.taskDoc);
   }
 
   /** Id of the template the note was made from, if any. */
@@ -150,6 +161,7 @@ export class TaskIndex {
       tracker: parseTracker(note.id, note.name, markdown),
       veille: isVeille(markdown) ? parseVeille(markdown) : undefined,
       inbox: isInbox(markdown) ? parseInbox(markdown) : undefined,
+      taskDoc: getProps(markdown).get('role') === 'taches' || undefined,
       event: parseEvent(note.id, note.name, markdown),
       template: getTemplateId(markdown),
       space: getSpace(markdown),

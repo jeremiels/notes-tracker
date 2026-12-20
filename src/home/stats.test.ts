@@ -51,6 +51,7 @@ describe('home stats', () => {
     expect(excerpt('\n\n> [!note] Un *rappel* [lien](http://x)')).toBe('Un rappel lien');
     expect(excerpt('')).toBe('');
     expect(excerpt('suivi:: km\n\n- 2026-12-19 8,4 Suunto')).toBe('');
+    expect(excerpt('- [ ] Pompes 📅 2026-12-21 @rappel 07:30 #sport ✨')).toBe('Pompes #sport');
   });
 
   it('counts words outside front matter', () => {

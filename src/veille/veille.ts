@@ -7,9 +7,9 @@
  *   - 2026-12-19 [Titre de l'article](https://exemple.com/article)
  *     ![](https://exemple.com/og.jpg)
  *     > Courte description.
- *   - 2026-12-18 https://exemple.com/autre ✅ 2026-12-19
+ *   - 2026-12-18 https://exemple.com/autre @lu 2026-12-19
  *
- * The date is when the link was saved; `✅ date` marks it read. The image and
+ * The date is when the link was saved; `@lu date` marks it read (the older `✅ date` is still read). The image and
  * description lines are optional: a link stays saved without a preview.
  */
 export interface Bookmark {
@@ -27,7 +27,7 @@ export type Preview = Pick<Bookmark, 'title' | 'image' | 'description'>;
 
 const MARK = /^\s*veille::/im;
 const ITEM = /^[-*+]\s+(\d{4}-\d{2}-\d{2})\s+(?:\[((?:\\.|[^\]\\])*)\]\((?:<([^>]+)>|(\S+?))\)|(\S+))(.*)$/;
-const READ = /✅\s*(\d{4}-\d{2}-\d{2})/;
+const READ = /(?:✅\uFE0F?|@lu)\s*(\d{4}-\d{2}-\d{2})/u;
 const IMAGE = /^\s+!\[[^\]]*\]\((?:<([^>]+)>|(\S+))\)\s*$/;
 const DESC = /^\s+>\s?(.*)$/;
 
@@ -118,7 +118,7 @@ const dest = (url: string) => (/[()]/.test(url) ? `<${url}>` : url);
 
 export function formatItem(b: Bookmark): string[] {
   const link = b.title ? `[${escapeTitle(b.title)}](${dest(b.url)})` : b.url;
-  const lines = [`- ${b.added} ${link}${b.read ? ` ✅ ${b.read}` : ''}`];
+  const lines = [`- ${b.added} ${link}${b.read ? ` @lu ${b.read}` : ''}`];
   if (b.image) lines.push(`  ![](${dest(b.image)})`);
   if (b.description) lines.push(`  > ${oneLine(b.description)}`);
   return lines;

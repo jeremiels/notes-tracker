@@ -8,6 +8,7 @@ import {
   Bookmark, BookmarkCheck, ExternalLink, Play, RotateCw, Undo2, Briefcase, ChevronLeft,
   Folder, FolderOpen, FolderPlus, FolderInput, Pencil, Download, ArchiveRestore,
   Zap, CalendarOff, FilePlus, ListTodo,
+  Star, Heart, Lightbulb, Flag, Music, Camera, Plane, Globe, Leaf, Coffee, Dumbbell, Bike, Mountain, Utensils, ShoppingCart, Wallet, ChartLine, Brain, Wrench, Laptop, Smartphone, Gamepad2, Gift, GraduationCap, Trophy, Sparkles, Info, TriangleAlert, Ban, CircleCheck, CircleHelp, SquareCheck, Quote, Palette, PawPrint,
   type IconNode,
 } from 'lucide';
 
@@ -77,6 +78,41 @@ const ICONS = {
   'calendar-off': CalendarOff,
   'file-plus': FilePlus,
   'list-todo': ListTodo,
+  star: Star,
+  heart: Heart,
+  lightbulb: Lightbulb,
+  flag: Flag,
+  music: Music,
+  camera: Camera,
+  plane: Plane,
+  globe: Globe,
+  leaf: Leaf,
+  coffee: Coffee,
+  dumbbell: Dumbbell,
+  bike: Bike,
+  mountain: Mountain,
+  utensils: Utensils,
+  cart: ShoppingCart,
+  wallet: Wallet,
+  chart: ChartLine,
+  brain: Brain,
+  wrench: Wrench,
+  laptop: Laptop,
+  phone: Smartphone,
+  gamepad: Gamepad2,
+  gift: Gift,
+  graduation: GraduationCap,
+  trophy: Trophy,
+  sparkles: Sparkles,
+  info: Info,
+  warning: TriangleAlert,
+  ban: Ban,
+  'circle-check': CircleCheck,
+  help: CircleHelp,
+  'square-check': SquareCheck,
+  quote: Quote,
+  palette: Palette,
+  paw: PawPrint,
 } satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof ICONS;
@@ -99,4 +135,18 @@ function markup(name: IconName): string {
 
 /** An inline 16 px icon (size it with `.icon` CSS). */
 export const icon = (name: IconName) => html`${unsafeSVG(markup(name))}`;
+
+/** The icon as a CSS `url()` (an SVG data URL), for a `mask-image` that takes the text color. */
+export const iconUrl = (name: IconName) => `url("data:image/svg+xml,${encodeURIComponent(markup(name).replace(' class="icon"', ''))}")`;
+
+/** Page icons offered in a note's icon picker (front matter `icon:`), all line icons like the rest of the app. */
+export const PAGE_ICONS: IconName[] = [
+  'file', 'notebook', 'book', 'lightbulb', 'star', 'heart', 'flag', 'target', 'rocket', 'sparkles',
+  'briefcase', 'chart', 'wallet', 'cart', 'calendar', 'home', 'users', 'graduation', 'brain', 'wrench',
+  'laptop', 'phone', 'music', 'camera', 'palette', 'gamepad', 'gift', 'trophy', 'activity', 'bike',
+  'dumbbell', 'mountain', 'plane', 'globe', 'pin', 'leaf', 'coffee', 'utensils', 'paw', 'sun',
+];
+
+/** Whether a front matter `icon:` value names one of the app's icons (an old emoji value doesn't). */
+export const isIconName = (v: string | undefined): v is IconName => !!v && Object.hasOwn(ICONS, v);
 

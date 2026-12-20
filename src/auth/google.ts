@@ -1,6 +1,7 @@
 /**
  * Google sign-in with Google Identity Services (token model), fully client-side.
- * Access tokens last about an hour; we re-request silently when one expires.
+ * Access tokens last about an hour: the last one is kept across reloads until then, and a new one
+ * is requested with the account as login_hint, so Google doesn't show its account chooser again.
  * Optional: only used when Drive storage or Calendar sync is turned on, with just those scopes.
  */
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
@@ -15,7 +16,7 @@ interface TokenResponse {
 }
 interface TokenClient {
   callback: (r: TokenResponse) => void;
-  requestAccessToken(o?: { prompt?: string }): void;
+  requestAccessToken(o?: { prompt?: string; login_hint?: string }): void;
 }
 declare global {
   interface Window {
@@ -31,6 +32,25 @@ declare global {
 }
 
 const SIGNED_IN = 'nt.signedIn';
+/** The last token, kept across reloads until it expires, so opening the app doesn't go back to Google. */
+const TOKEN = 'nt.googleToken';
+/** The account's email, passed as login_hint so Google doesn't ask to choose an account again. */
+const HINT = 'nt.googleHint';
+
+interface Saved {
+  token: string;
+  expires: number;
+  scopes: string;
+}
+
+function loadSaved(scopes: string): Saved | undefined {
+  try {
+    const s = JSON.parse(localStorage.getItem(TOKEN) ?? 'null') as Saved | null;
+    return s && s.scopes === scopes && Date.now() < s.expires ? s : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function loadGis(): Promise<void> {
   if (window.google?.accounts) return Promise.resolve();
@@ -58,7 +78,9 @@ export class GoogleAuth {
     if (next === this.scopes) return;
     this.scopes = next;
     this.client = undefined;
-    this.token = undefined;
+    const saved = loadSaved(next);
+    this.token = saved?.token;
+    this.expires = saved?.expires ?? 0;
   }
 
   get needed() {
@@ -87,9 +109,12 @@ export class GoogleAuth {
         this.token = r.access_token;
         this.expires = Date.now() + (r.expires_in - 60) * 1000;
         localStorage.setItem(SIGNED_IN, '1');
+        localStorage.setItem(TOKEN, JSON.stringify({ token: this.token, expires: this.expires, scopes: this.scopes } satisfies Saved));
+        if (!localStorage.getItem(HINT)) void this.rememberAccount(r.access_token);
         resolve(r.access_token);
       };
-      this.client!.requestAccessToken({ prompt });
+      const hint = localStorage.getItem(HINT);
+      this.client!.requestAccessToken({ prompt, ...(hint ? { login_hint: hint } : {}) });
     });
   }
 
@@ -103,9 +128,24 @@ export class GoogleAuth {
     return this.request('');
   };
 
+  /** Reads the account's email (Drive scope only: Calendar alone can't tell it). */
+  private async rememberAccount(token: string) {
+    if (!this.scopes.includes(DRIVE_SCOPE)) return;
+    try {
+      const res = await fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const email = res.ok ? ((await res.json()) as { user?: { emailAddress?: string } }).user?.emailAddress : undefined;
+      if (email) localStorage.setItem(HINT, email);
+    } catch {
+      /* no hint: Google shows the account chooser, as before */
+    }
+  }
+
   signOut() {
     if (this.token) window.google?.accounts.oauth2.revoke(this.token);
     this.token = undefined;
-    localStorage.removeItem(SIGNED_IN);
+    this.expires = 0;
+    for (const k of [SIGNED_IN, TOKEN, HINT]) localStorage.removeItem(k);
   }
 }

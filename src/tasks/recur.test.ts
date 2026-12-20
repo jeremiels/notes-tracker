@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { nextDate, nextDue, parseRule, ruleLabel } from './recur';
-import { completeTask, parseTasks, recurAfterEdit } from './parse';
+import { cleanTaskMarkers, completeTask, parseTasks, recurAfterEdit } from './parse';
 
 describe('recurrence rules', () => {
   it('reads French and Obsidian Tasks English', () => {
@@ -42,15 +42,15 @@ describe('recurring tasks', () => {
   it('adds the next occurrence above when checked', () => {
     const md = '# Maison\n- [ ] Poubelles 🔁 tous les lundis @2026-12-21 20:00\n- [ ] Autre';
     expect(completeTask(md, 1, true, '2026-12-21')).toBe(
-      '# Maison\n- [ ] Poubelles 🔁 tous les lundis @2026-12-28 20:00\n- [x] Poubelles 🔁 tous les lundis @2026-12-21 20:00 ✅ 2026-12-21\n- [ ] Autre',
+      '# Maison\n- [ ] Poubelles @tous les lundis @2026-12-28 20:00\n- [x] Poubelles @tous les lundis @2026-12-21 20:00 @fait 2026-12-21\n- [ ] Autre',
     );
     const tasks = parseTasks('n', 'N.md', completeTask(md, 1, true, '2026-12-21'));
     expect(tasks.map((t) => [t.text, t.done, t.date])).toEqual([['Poubelles', false, '2026-12-28'], ['Poubelles', true, '2026-12-21'], ['Autre', false, undefined]]);
   });
 
   it('gives an undated recurring task a date, and moves a dated reminder', () => {
-    expect(completeTask('- [ ] Arroser 🔁 every 3 days', 0, true, '2026-12-19')).toBe('- [ ] Arroser 🔁 every 3 days 📅 2026-12-22\n- [x] Arroser 🔁 every 3 days ✅ 2026-12-19');
-    expect(completeTask('- [ ] Loyer 📅 2026-12-19 🔁 chaque mois ⏰ 2026-12-18 09:00', 0, true, '2026-12-19').split('\n')[0]).toBe('- [ ] Loyer 📅 2027-01-19 🔁 chaque mois ⏰ 2027-01-18 09:00');
+    expect(completeTask('- [ ] Arroser 🔁 every 3 days', 0, true, '2026-12-19')).toBe('- [ ] Arroser @every 3 days @2026-12-22\n- [x] Arroser @every 3 days @fait 2026-12-19');
+    expect(completeTask('- [ ] Loyer 📅 2026-12-19 🔁 chaque mois ⏰ 2026-12-18 09:00', 0, true, '2026-12-19').split('\n')[0]).toBe('- [ ] Loyer @2027-01-19 @chaque mois @rappel 2027-01-18 09:00');
   });
 
   it('leaves plain tasks and unchecking alone', () => {
@@ -63,10 +63,24 @@ describe('checking a recurring task in the editor', () => {
   it('adds the next occurrence', () => {
     const before = 'Intro\n- [ ] Yoga 🔁 tous les jours @2026-12-19';
     const after = 'Intro\n- [x] Yoga 🔁 tous les jours @2026-12-19';
-    expect(recurAfterEdit(before, after, '2026-12-19')).toBe('Intro\n- [ ] Yoga 🔁 tous les jours @2026-12-20\n- [x] Yoga 🔁 tous les jours @2026-12-19 ✅ 2026-12-19');
+    expect(recurAfterEdit(before, after, '2026-12-19')).toBe('Intro\n- [ ] Yoga @tous les jours @2026-12-20\n- [x] Yoga @tous les jours @2026-12-19 @fait 2026-12-19');
   });
   it('ignores other edits', () => {
     expect(recurAfterEdit('- [ ] Yoga 🔁 tous les jours', '- [ ] Yoga 🔁 tous les jours !')).toBeUndefined();
     expect(recurAfterEdit('- [ ] Simple', '- [x] Simple')).toBeUndefined();
+  });
+
+  it('reads the plain-text markers', () => {
+    const [t] = parseTasks('n', 'N.md', '- [ ] Pompes @2026-12-21 @chaque semaine @rappel 07:30 #sport');
+    expect(t).toMatchObject({ text: 'Pompes', date: '2026-12-21', recur: 'chaque semaine', remind: { time: '07:30' }, tags: ['sport'] });
+    const [d] = parseTasks('n', 'N.md', '- [x] Pompes @2026-12-19 @chaque semaine @fait 2026-12-19');
+    expect(d).toMatchObject({ text: 'Pompes', done: true, recur: 'chaque semaine' });
+    expect(parseTasks('n', 'N.md', '- [ ] Écrire à @Paul')[0]).toMatchObject({ text: 'Écrire à @Paul' });
+    expect(parseTasks('n', 'N.md', '- [ ] Écrire à @Paul')[0].recur).toBeUndefined();
+  });
+
+  it('rewrites emoji markers in plain text, on task lines only', () => {
+    expect(cleanTaskMarkers('Le 📅 reste ici\n- [ ] Loyer 📅 2026-12-19 🔁 chaque mois ⏰ 2026-12-18 09:00\n- [x] R ✅ 2026-12-18'))
+      .toBe('Le 📅 reste ici\n- [ ] Loyer @2026-12-19 @chaque mois @rappel 2026-12-18 09:00\n- [x] R @fait 2026-12-18');
   });
 });

@@ -45,7 +45,7 @@ describe('reading list document', () => {
 
   it('adds a preview without replacing a written title', () => {
     const md = withPreview(doc, 'https://exemple.com/autre', { title: 'Autre', image: 'https://exemple.com/i.png', description: 'Desc' });
-    expect(md).toContain('- 2026-12-18 [Autre](https://exemple.com/autre) ✅ 2026-12-19\n  ![](https://exemple.com/i.png)\n  > Desc\n');
+    expect(md).toContain('- 2026-12-18 [Autre](https://exemple.com/autre) @lu 2026-12-19\n  ![](https://exemple.com/i.png)\n  > Desc\n');
     expect(parseVeille(withPreview(doc, 'https://exemple.com/article', { title: 'Autre titre' }))[0].title).toBe('Un [bon] article');
   });
 
@@ -64,5 +64,12 @@ describe('reading list document', () => {
     expect(findUrl('Regarde ça : https://youtu.be/dQw4w9WgXcQ.')).toBe('https://youtu.be/dQw4w9WgXcQ');
     expect(findUrl('rien ici')).toBeUndefined();
     expect(urlKey('https://www.A.fr/x/#y')).toBe(urlKey('https://a.fr/x'));
+  });
+});
+
+describe('read mark', () => {
+  it('reads « @lu date » and the older « ✅ date », and writes « @lu »', () => {
+    expect(parseVeille('veille::\n\n- 2026-12-18 https://a.fr @lu 2026-12-19\n')[0].read).toBe('2026-12-19');
+    expect(setRead('veille::\n\n- 2026-12-18 https://a.fr ✅ 2026-12-19\n', 'https://a.fr', '2026-12-20')).toContain('@lu 2026-12-20');
   });
 });

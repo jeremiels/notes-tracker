@@ -115,7 +115,7 @@ export class TaskList extends LitElement {
           ? html`<span class="chip ${late ? 'late' : ''}">${icon('calendar')}${shortDay(t.date)}</span>`
           : ''}
         ${t.time ? html`<span class="chip time">${t.time}</span>` : ''}
-        ${t.recur && !t.done ? html`<span class="chip" title=${`🔁 ${t.recur}`}>${icon('repeat')}${recurLabel(t.recur)}</span>` : ''}
+        ${t.recur && !t.done ? html`<span class="chip" title=${`Répétition : ${t.recur}`}>${icon('repeat')}${recurLabel(t.recur)}</span>` : ''}
         ${t.remind && !t.done ? html`<span class="chip" title="Rappel">${icon('bell')}${t.remind.time}</span>` : ''}
         <span class="chip note" title=${title(t.noteName)}>${icon('file')}<span>${title(t.noteName)}</span></span>
       </span>

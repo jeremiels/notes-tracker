@@ -101,9 +101,12 @@ function replace(markdown: string, idea: Idea, by: string[]): string {
 
 export const removeIdea = (markdown: string, idea: Idea) => replace(markdown, idea, []);
 
-/** The idea as an open task line, on one line, with its date if given: `- [ ] text 📅 2026-12-21`. */
+/** The idea as an open task line, on one line, with its date if given: `- [ ] text @2026-12-21`. */
 export const taskLine = (idea: Idea, date?: string) =>
-  `- [ ] ${idea.text.replace(/\s*\n\s*/g, ' ')}${date ? ` 📅 ${date}` : ''}`;
+  `- [ ] ${idea.text.replace(/\s*\n\s*/g, ' ')}${date ? ` @${date}` : ''}`;
+
+/** A new « Tâches » note: a front matter key keeps it out of the notes list (see task-index.ts). */
+export const TASK_DOC = '---\nrole: taches\n---\n';
 
 /** Adds a line at the end of a note (the « Tâches » note), after its last non-empty line. */
 export function appendLine(markdown: string, line: string): string {

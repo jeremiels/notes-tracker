@@ -1,12 +1,16 @@
 /**
- * Tasks live in notes as Markdown checkboxes, compatible with Obsidian Tasks:
+ * Tasks live in notes as Markdown checkboxes, with plain-text markers (no emoji):
  *
- *   - [ ] Appeler Anna 📅 2026-12-20 16:00 #travail
- *   - [x] Pompes ×100 @2026-12-19
+ *   - [ ] Appeler Anna @2026-12-20 16:00 #travail
+ *   - [ ] Pompes ×100 @2026-12-21 @chaque semaine @rappel 07:30
+ *   - [x] Pompes ×100 @2026-12-19 @chaque semaine @fait 2026-12-19
  *
- * A date is `📅 YYYY-MM-DD` or `@YYYY-MM-DD`, optionally followed by `HH:MM`.
- * `🔁 tous les lundis` makes it recurring (see recur.ts), `⏰ HH:MM` or `⏰ YYYY-MM-DD HH:MM`
- * sets a reminder, and `✅ YYYY-MM-DD` is the done date written when a recurring task is checked.
+ * A date is `@YYYY-MM-DD`, optionally followed by `HH:MM`. `@` + a rule (`@tous les lundis`,
+ * see recur.ts) makes it recurring, `@rappel HH:MM` or `@rappel YYYY-MM-DD HH:MM` sets a reminder,
+ * and `@fait YYYY-MM-DD` is the done date written when a recurring task is checked.
+ *
+ * The emoji markers of the Obsidian Tasks plugin (📅 🔁 ⏰ ✅) are still read, and
+ * `cleanTaskMarkers` rewrites them in plain text.
  */
 import { nextDue, parseRule } from './recur';
 
@@ -21,19 +25,45 @@ export interface Task {
   date?: string; // YYYY-MM-DD
   time?: string; // HH:MM
   tags: string[];
-  /** Recurrence rule as written after 🔁, if any. */
+  /** Recurrence rule as written after `@`, if any. */
   recur?: string;
-  /** Explicit reminder (`⏰`): date (defaults to the task's date) and time. */
+  /** Explicit reminder (`@rappel`): date (defaults to the task's date) and time. */
   remind?: { date?: string; time: string };
 }
 
 const TASK = /^(\s*[-*+]\s+\[)([ xX])(\]\s+)(.*)$/;
-const DATE = /(?:📅\s*|@)(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?/u;
+const DATE = /(?:📅\uFE0F?\s*|@)(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?/u;
 const TAG = /(?:^|\s)#([\p{L}\p{N}_/-]+)/gu;
-/** 🔁 rule: everything up to the next marker (date, tag, reminder, done date) or the end. */
-const RECUR = /🔁\uFE0F?\s*([^📅@#⏰✅]*?)\s*(?=📅|@\d|\s#|⏰|✅|$)/u;
-const REMIND = /⏰\uFE0F?\s*(?:(\d{4}-\d{2}-\d{2})\s+)?(\d{1,2}:\d{2})/u;
-const DONE_ON = /✅\uFE0F?\s*\d{4}-\d{2}-\d{2}/u;
+/** Old 🔁 rule: everything up to the next marker (date, tag, reminder, done date) or the end. */
+const RECUR_EMOJI = /🔁\uFE0F?\s*([^📅@#⏰✅]*?)\s*(?=📅|@|\s#|⏰|✅|$)/u;
+/** `@` + words that aren't a date or another marker, up to the next marker: a rule if recur.ts understands it. */
+const AT_WORDS = /@(?!\d|rappel\b|fait\b)([^@#📅⏰✅🔁]+?)\s*(?=@|\s#|$)/gu;
+const REMIND = /(?:⏰\uFE0F?|@rappel)\s*(?:(\d{4}-\d{2}-\d{2})\s+)?(\d{1,2}:\d{2})/u;
+const DONE_ON = /(?:✅\uFE0F?|@fait)\s*\d{4}-\d{2}-\d{2}/u;
+
+/** The recurrence marker of a task body: `@chaque semaine` (or the old `🔁 chaque semaine`), with the rule's text. */
+function findRecur(body: string): { marker: string; rule: string } | undefined {
+  const old = RECUR_EMOJI.exec(body);
+  if (old) return { marker: old[0], rule: old[1].trim() };
+  for (const m of body.matchAll(AT_WORDS)) if (parseRule(m[1])) return { marker: m[0], rule: m[1].trim() };
+  return undefined;
+}
+
+/**
+ * Rewrites the emoji markers of task lines in plain text: `📅 d` → `@d`, `🔁 rule` → `@rule`,
+ * `⏰ t` → `@rappel t`, `✅ d` → `@fait d`. Other lines are left as they are.
+ */
+export function cleanTaskMarkers(markdown: string): string {
+  if (!/[📅🔁⏰✅]/u.test(markdown)) return markdown;
+  return markdown.split('\n').map((line) => {
+    if (!TASK.test(line)) return line;
+    return line
+      .replace(/📅\uFE0F?\s*/gu, '@')
+      .replace(/🔁\uFE0F?\s*/gu, '@')
+      .replace(/⏰\uFE0F?\s*/gu, '@rappel ')
+      .replace(/✅\uFE0F?\s*(?=\d{4}-\d{2}-\d{2})/gu, '@fait ');
+  }).join('\n');
+}
 
 function hash(s: string): string {
   let h = 2166136261;
@@ -49,8 +79,10 @@ export function parseTasks(noteId: string, noteName: string, markdown: string): 
     if (!m) return;
     const body = m[4];
     const r = REMIND.exec(body);
-    const recur = RECUR.exec(body)?.[1].trim();
-    const rest = body.replace(REMIND, '').replace(DONE_ON, '').replace(RECUR, '');
+    const stripped = body.replace(REMIND, '').replace(DONE_ON, '');
+    const found = findRecur(stripped);
+    const recur = found?.rule;
+    const rest = found ? stripped.replace(found.marker, ' ') : stripped;
     const d = DATE.exec(rest);
     const tags = [...rest.matchAll(TAG)].map((t) => t[1]);
     const text = rest.replace(DATE, '').replace(TAG, '').replace(/\s+/g, ' ').trim();
@@ -85,20 +117,20 @@ export function setDone(markdown: string, line: number, done: boolean): string {
 }
 
 /**
- * Checks or unchecks the task on `line`. Checking a recurring task (`🔁`) works like Obsidian Tasks:
- * it gets `✅ today`, and a new open copy due on the next date is added above it.
+ * Checks or unchecks the task on `line`. Checking a recurring task (`@chaque semaine`) works like Obsidian Tasks:
+ * it gets `@fait today`, and a new open copy due on the next date is added above it.
  */
 export function completeTask(markdown: string, line: number, done: boolean, today = isoDay()): string {
   const lines = markdown.split('\n');
   const m = TASK.exec(lines[line] ?? '');
   if (!m || !done || m[2] !== ' ') return setDone(markdown, line, done);
   const body = m[4];
-  const rule = parseRule(RECUR.exec(body)?.[1] ?? '');
+  const rule = parseRule(findRecur(body.replace(REMIND, '').replace(DONE_ON, ''))?.rule ?? '');
   if (!rule) return setDone(markdown, line, done);
   const d = DATE.exec(body);
   const next = nextDue(rule, d?.[1], today);
   const reminder = REMIND.exec(body);
-  let copy = d ? body.replace(DATE, (whole, date: string) => whole.replace(date, next)) : `${body.trimEnd()} 📅 ${next}`;
+  let copy = d ? body.replace(DATE, (whole, date: string) => whole.replace(date, next)) : `${body.trimEnd()} @${next}`;
   // A reminder with its own date moves by the same number of days.
   if (reminder?.[1]) {
     const shift = (Date.parse(next) - Date.parse(d?.[1] ?? today)) / 864e5;
@@ -106,7 +138,7 @@ export function completeTask(markdown: string, line: number, done: boolean, toda
     at.setDate(at.getDate() + shift);
     copy = copy.replace(reminder[1], isoDay(at));
   }
-  lines.splice(line, 1, `${m[1]} ${m[3]}${copy}`, `${m[1]}x${m[3]}${body.trimEnd()} ✅ ${today}`);
+  lines.splice(line, 1, cleanTaskMarkers(`${m[1]} ${m[3]}${copy}`), cleanTaskMarkers(`${m[1]}x${m[3]}${body.trimEnd()} @fait ${today}`));
   return lines.join('\n');
 }
 

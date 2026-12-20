@@ -48,3 +48,17 @@ describe('TaskIndex and spaces', () => {
     expect(idx.bookmarks('pro').map((b) => b.url)).toEqual(['https://pro.example/b']);
   });
 });
+
+describe('TaskIndex and the « Tâches » note', () => {
+  const index = new TaskIndex();
+  index.set(meta('Tâches'), '---\nrole: taches\n---\n- [ ] Réserver le train @2026-12-21\n');
+  index.set(meta('Journal'), 'Matinée calme\n');
+
+  it('keeps its tasks but leaves the note out of the notes', () => {
+    expect(index.all.map((t) => t.text)).toEqual(['Réserver le train']);
+    expect(index.taskDocId()).toBe('Tâches');
+    expect(index.isData('Tâches')).toBe(true);
+    expect(index.isData('Journal')).toBe(false);
+    expect(index.search('train')).toEqual([]);
+  });
+});

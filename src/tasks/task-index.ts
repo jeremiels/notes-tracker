@@ -12,6 +12,7 @@ import { isVeille, parseVeille, type Bookmark } from '../veille/veille';
 import { parseEvent, type CulturalEvent } from '../events/events';
 import { isInbox, parseInbox, type Idea } from '../inbox/inbox';
 import { parseHabit, type Habit } from '../habits/habits';
+import { journalDay } from '../journal/daily';
 
 /** A note that links to another one, with the lines the links sit on. */
 export interface Backlink {
@@ -22,7 +23,7 @@ export interface Backlink {
 
 /** Tasks, sport trackers, templates, wiki links, tags, searchable text and previews of every note, re-reading only notes whose modified date changed. */
 export class TaskIndex {
-  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; event?: CulturalEvent; veille?: Bookmark[]; inbox?: Idea[]; habit?: Habit; taskDoc?: boolean; template?: string; space: Space; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
+  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; event?: CulturalEvent; veille?: Bookmark[]; inbox?: Idea[]; habit?: Habit; taskDoc?: boolean; journal?: string; template?: string; space: Space; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
 
   get all(): Task[] {
     return [...this.byNote.values()].flatMap((n) => n.tasks);
@@ -113,6 +114,14 @@ export class TaskIndex {
     return [...this.byNote].filter(([, n]) => !n.tracker && !n.veille && !n.inbox && !n.habit && !n.taskDoc);
   }
 
+  /** The space's daily notes by ISO day (journal notes with a `date:`), the first by name when a day has several. */
+  dailyNotes(space: Space = 'perso'): Map<string, string> {
+    const out = new Map<string, string>();
+    const docs = this.prose.filter(([, n]) => n.journal && n.space === space).sort(([, a], [, b]) => a.name.localeCompare(b.name));
+    for (const [id, n] of docs) if (!out.has(n.journal!)) out.set(n.journal!, id);
+    return out;
+  }
+
   /** Id of the template the note was made from, if any. */
   template(noteId: string): string | undefined {
     return this.byNote.get(noteId)?.template;
@@ -175,6 +184,7 @@ export class TaskIndex {
       habit: parseHabit(note.id, note.name, markdown),
       taskDoc: getProps(markdown).get('role') === 'taches' || undefined,
       event: parseEvent(note.id, note.name, markdown),
+      journal: journalDay(markdown),
       template: getTemplateId(markdown),
       space: getSpace(markdown),
       excerpt: excerpt(markdown),

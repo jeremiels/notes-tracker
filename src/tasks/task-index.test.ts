@@ -62,3 +62,16 @@ describe('TaskIndex and the « Tâches » note', () => {
     expect(index.search('train')).toEqual([]);
   });
 });
+
+describe('TaskIndex and daily notes', () => {
+  const index = new TaskIndex();
+  index.set(meta('20-12-2026'), '---\nmodele: journal\ndate: 2026-12-20\n---\nBelle journée\n');
+  index.set(meta('20-12-2026 pro'), '---\nmodele: journal\ndate: 2026-12-20\nespace: pro\n---\nStand-up\n');
+  index.set(meta('Ancien journal'), '---\nmodele: journal\ndate: 2026-12-19\n---\n');
+  index.set(meta('Réunion'), '---\nmodele: meeting\ndate: 2026-12-18\n---\n');
+
+  it('finds each space\'s daily notes by their date property', () => {
+    expect(Object.fromEntries(index.dailyNotes('perso'))).toEqual({ '2026-12-19': 'Ancien journal', '2026-12-20': '20-12-2026' });
+    expect(Object.fromEntries(index.dailyNotes('pro'))).toEqual({ '2026-12-20': '20-12-2026 pro' });
+  });
+});

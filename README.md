@@ -115,6 +115,7 @@ La page **Habitudes** (dans les deux espaces) est un tracker façon bullet journ
 
 - **Nouvelle habitude** : un nom et, si tu veux, un objectif par semaine ou par mois (par exemple prise de parole, 5 par semaine).
 - À droite, le compte de la semaine (du lundi) ou du mois face à l'objectif, sans jugement sur le rythme : il passe en couleur quand l'objectif est atteint, c'est tout.
+- Sur l'accueil, la carte **Habitudes** montre la semaine en cours de chaque habitude de l'espace : on coche aujourd'hui (ou un jour passé de la semaine) d'un clic, avec le compte face à l'objectif et ce qui reste à cocher aujourd'hui.
 - Une habitude se crée dans l'espace actif. Comme les suivis sport, elle ne figure pas parmi les notes ; un clic sur son nom ouvre son document brut.
 
 Chaque habitude est une note Markdown lisible dans Obsidian, une ligne par jour fait (un commentaire après la date est permis) :

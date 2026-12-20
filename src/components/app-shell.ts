@@ -1783,6 +1783,8 @@ export class AppShell extends LitElement {
         .words=${this.index.words(this.space)}
         .goals=${this.goals}
         .bookmarks=${this.bookmarks}
+        .habits=${this.habits}
+        @toggle-day=${this.toggleHabit}
         .loadingLinks=${this.previewing}
         @add-link=${(e: CustomEvent<{ url: string }>) => this.addLink(e.detail.url)}
         @set-goals=${this.setGoals}

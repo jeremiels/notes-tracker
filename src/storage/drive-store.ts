@@ -168,6 +168,7 @@ export class DriveStore implements NoteStore {
     const inside = await this.json<{ files: DriveFile[] }>(`${API}/files?q=${encodeURIComponent(`'${id}' in parents and trashed=false`)}&fields=files(id)&pageSize=1`);
     if (inside.files.length) throw new Error('Le dossier n’est pas vide');
     await this.fetch(`${API}/files/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) });
+    // oxlint-disable-next-line unicorn/no-useless-spread -- copy the keys before deleting from the map
     for (const p of [...this.dirs.keys()]) if (within(p, path)) this.dirs.delete(p);
   }
 

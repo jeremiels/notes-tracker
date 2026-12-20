@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "import", "promise", "oxc"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "env": { "browser": true, "es2024": true },
+  "ignorePatterns": ["dist/**", ".agents/**", ".claude/**"],
+  "rules": {
+    "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "varsIgnorePattern": "^_", "ignoreRestSiblings": true }],
+    // Lit components register themselves on import: `import './note-tree'` is the pattern.
+    "import/no-unassigned-import": "off",
+    "import/no-named-as-default": "off",
+    // Sorting a freshly built array in place is fine and reads better than toSorted() chains.
+    "unicorn/no-array-sort": "off",
+    "unicorn/no-array-reverse": "off",
+    // Small local helpers stay next to the code that uses them.
+    "unicorn/consistent-function-scoping": "off",
+    "no-shadow": "off",
+    // IndexedDB and FileReader requests are wrapped one-shot with onsuccess/onerror.
+    "unicorn/prefer-add-event-listener": "off"
+  },
+  "overrides": [
+    {
+      "files": ["public/*.js"],
+      "env": { "serviceworker": true, "browser": false }
+    }
+  ]
+}

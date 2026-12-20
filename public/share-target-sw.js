@@ -69,6 +69,7 @@ self.addEventListener('notificationclick', (event) => {
       const app = windows[0];
       if (app) {
         await app.focus();
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Client.postMessage has no targetOrigin
         app.postMessage({ type: 'open-note', noteId });
       } else {
         await self.clients.openWindow(`/?note=${encodeURIComponent(noteId)}`);

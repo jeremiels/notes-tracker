@@ -9,7 +9,7 @@ const linkPreview: Connect.NextHandleFunction = (req, res, next) => {
   void previewResponse(`http://localhost${req.url}`).then(async (r) => {
     res.statusCode = r.status;
     r.headers.forEach((v, k) => res.setHeader(k, v));
-    res.end(await r.text());
+    return res.end(await r.text());
   });
 };
 

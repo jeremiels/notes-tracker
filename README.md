@@ -12,6 +12,8 @@ cp .env.example .env.local   # puis remplir VITE_GOOGLE_CLIENT_ID
 npm run dev
 ```
 
+Vérifications (les mêmes que la CI sur chaque PR) : `npm run lint` ([oxlint](https://oxc.rs/docs/guide/usage/linter)), `npm run format:check` ([oxfmt](https://oxc.rs/docs/guide/usage/formatter) ; `npm run format` corrige), `npm run typecheck`, `npm test`, `npm run build`.
+
 Google est **optionnel**. Par défaut, les notes restent dans le navigateur, sans compte. Dans **Réglages**, tu peux choisir :
 
 - **Ce navigateur** (par défaut) : IndexedDB, hors ligne, aucun compte.

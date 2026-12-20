@@ -41,6 +41,7 @@ export class MigrationReview extends LitElement {
   static properties = {
     tasks: { attribute: false },
     canUndo: { attribute: false },
+    bare: { type: Boolean },
     dating: { state: true },
     done: { state: true },
   };
@@ -48,6 +49,8 @@ export class MigrationReview extends LitElement {
   declare tasks: Task[];
   /** Whether the last migration can be undone. */
   declare canUndo: boolean;
+  /** Inside the « Tâches » page, which shows the title and the tabs itself. */
+  declare bare: boolean;
   /** Key of the task whose new date is being picked. */
   declare dating?: string;
   /** What the last action did, shown with « Annuler ». */
@@ -57,6 +60,7 @@ export class MigrationReview extends LitElement {
     super();
     this.tasks = [];
     this.canUndo = false;
+    this.bare = false;
     this.done = '';
   }
 
@@ -120,7 +124,7 @@ export class MigrationReview extends LitElement {
     const today = isoDay();
     const late = overdueTasks(this.tasks, today);
     return html`
-      <h1 class="page-title">Faire le point${late.length ? html` <small>${late.length}</small>` : nothing}</h1>
+      ${this.bare ? nothing : html`<h1 class="page-title">Faire le point${late.length ? html` <small>${late.length}</small>` : nothing}</h1>`}
       <p class="lede">Chaque tâche en retard mérite une décision : la refaire aujourd’hui, la replanifier, ou l’abandonner si elle ne compte plus.</p>
       ${this.canUndo
         ? html`<div class="undo" role="status"><span>${this.done}</span><button class="link" @click=${() => this.emit('undo-migration')}>${icon('undo')}Annuler</button></div>`
@@ -139,6 +143,7 @@ export class MigrationReview extends LitElement {
   static styles = [base, css`
     :host { display: block; }
     .page-title small { font-size: .55em; font-weight: 550; color: var(--danger); vertical-align: middle; }
+    :host([bare]) .lede { margin-top: 0; }
     .lede { margin: -.25rem 0 1.5rem; max-width: 36rem; color: var(--text-2); line-height: 1.5; }
     .undo { display: flex; align-items: center; gap: .75rem; margin: 0 0 1rem; padding: .5rem .8rem; border-radius: var(--radius); background: var(--accent-softer); font-size: .85rem; }
     .undo .link { flex: none; display: inline-flex; align-items: center; gap: .3rem; font-weight: 550; }

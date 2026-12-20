@@ -95,9 +95,12 @@ export class DriveStore implements NoteStore {
       // A few parents per query keeps the query short.
       const ids = [...byId.keys()];
       for (let i = 0; i < ids.length; i += 20) {
-        const parents = ids.slice(i, i + 20).map((id) => `'${id}' in parents`).join(' or ');
+        const parents = ids
+          .slice(i, i + 20)
+          .map((id) => `'${id}' in parents`)
+          .join(' or ');
         const query = `(${parents}) and trashed=false and (mimeType='${FOLDER}' or name contains '.md')`;
-        for (const f of await this.query(query, `${FIELDS},mimeType,parents`) as (DriveFile & { parents: string[] })[]) {
+        for (const f of (await this.query(query, `${FIELDS},mimeType,parents`)) as (DriveFile & { parents: string[] })[]) {
           const folder = byId.get(f.parents.find((p) => byId.has(p))!)!;
           if (f.mimeType === FOLDER) {
             if (f.name.startsWith('.')) continue;
@@ -146,7 +149,14 @@ export class DriveStore implements NoteStore {
     if (from === folder) return this.meta(await this.json<DriveFile>(`${API}/files/${id}?fields=${FIELDS}`));
     await this.createFolder(folder);
     const params = `addParents=${await this.dirId(folder)}&removeParents=${await this.dirId(from)}&fields=${FIELDS}`;
-    return this.meta(await this.json<DriveFile>(`${API}/files/${id}?${params}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}' }), folder);
+    return this.meta(
+      await this.json<DriveFile>(`${API}/files/${id}?${params}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      }),
+      folder,
+    );
   }
 
   async renameFolder(path: string, name: string) {
@@ -165,9 +175,15 @@ export class DriveStore implements NoteStore {
   /** Moves the folder to the Drive trash, only when nothing is left in it. */
   async removeFolder(path: string) {
     const id = await this.dirId(path);
-    const inside = await this.json<{ files: DriveFile[] }>(`${API}/files?q=${encodeURIComponent(`'${id}' in parents and trashed=false`)}&fields=files(id)&pageSize=1`);
+    const inside = await this.json<{ files: DriveFile[] }>(
+      `${API}/files?q=${encodeURIComponent(`'${id}' in parents and trashed=false`)}&fields=files(id)&pageSize=1`,
+    );
     if (inside.files.length) throw new Error('Le dossier n’est pas vide');
-    await this.fetch(`${API}/files/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) });
+    await this.fetch(`${API}/files/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trashed: true }),
+    });
     // oxlint-disable-next-line unicorn/no-useless-spread -- copy the keys before deleting from the map
     for (const p of [...this.dirs.keys()]) if (within(p, path)) this.dirs.delete(p);
   }

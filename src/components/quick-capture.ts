@@ -93,10 +93,27 @@ export class QuickCapture extends LitElement {
     if (!this.open) return nothing;
     return html`
       <div class="backdrop" @pointerdown=${(e: Event) => e.target === e.currentTarget && this.hide()}>
-        <form class="panel" role="dialog" aria-label="Capture rapide" @submit=${(e: Event) => { e.preventDefault(); this.submit(); }}>
-          <div class="head">${icon('zap')}<span>Capture rapide</span><span class="space ${this.space}"><span class="dot"></span>Inbox ${SPACE_LABELS[this.space]}</span></div>
-          <textarea rows="2" placeholder="Une idée, une chose à ne pas oublier…" aria-label="Idée" enterkeyhint="done"
-            @input=${this.onInput} @keydown=${this.onKey}></textarea>
+        <form
+          class="panel"
+          role="dialog"
+          aria-label="Capture rapide"
+          @submit=${(e: Event) => {
+            e.preventDefault();
+            this.submit();
+          }}
+        >
+          <div class="head">
+            ${icon('zap')}<span>Capture rapide</span
+            ><span class="space ${this.space}"><span class="dot"></span>Inbox ${SPACE_LABELS[this.space]}</span>
+          </div>
+          <textarea
+            rows="2"
+            placeholder="Une idée, une chose à ne pas oublier…"
+            aria-label="Idée"
+            enterkeyhint="done"
+            @input=${this.onInput}
+            @keydown=${this.onKey}
+          ></textarea>
           <div class="foot">
             <span class="keys"><kbd>Entrée</kbd> enregistrer · <kbd>Maj Entrée</kbd> à la ligne · <kbd>Échap</kbd> fermer</span>
             <button type="button" class="btn" @click=${() => this.hide()}>Annuler</button>
@@ -107,26 +124,127 @@ export class QuickCapture extends LitElement {
     `;
   }
 
-  static styles = [base, css`
-    .backdrop { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: center; align-items: flex-start; padding-top: 18vh; background: light-dark(rgb(0 0 0 / .18), rgb(0 0 0 / .45)); backdrop-filter: blur(2px); animation: fade var(--fast) var(--ease); }
-    .panel { width: min(560px, calc(100vw - 24px)); display: flex; flex-direction: column; background: var(--bg-elev); border-radius: 12px; box-shadow: inset 0 1px 0 var(--highlight), 0 0 0 1px color-mix(in srgb, var(--accent) 30%, var(--line-strong)), 0 4px 8px rgb(0 0 0 / .08), 0 24px 64px -8px color-mix(in srgb, var(--accent) 25%, rgb(0 0 0 / .45)); overflow: hidden; animation: pop var(--fast) var(--ease); }
-    .head { display: flex; align-items: center; gap: 8px; padding: 12px 16px 0; font-size: 12px; font-weight: 550; color: var(--accent); }
-    .head .icon { width: 15px; height: 15px; }
-    .space { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-weight: 500; color: var(--muted); }
-    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--perso); }
-    .space.pro .dot { background: var(--pro); }
-    textarea { display: block; width: 100%; min-height: 64px; padding: 10px 16px 14px; border: 0; outline: 0; resize: none; background: none; color: var(--text); font: inherit; font-size: 16px; line-height: 1.5; }
-    textarea:focus, textarea:focus-visible { outline: none; box-shadow: none; }
-    textarea::placeholder { color: var(--muted); }
-    .foot { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 16px; border-top: 1px solid var(--line); }
-    .keys { flex: 1; font-size: 11.5px; color: var(--muted); }
-    kbd { font: 11px var(--font); padding: 1px 5px; box-shadow: 0 0 0 1px var(--line-strong), 0 1px 0 var(--line-strong); border-radius: var(--radius-sm); }
-    @keyframes fade { from { opacity: 0; } }
-    @keyframes pop { from { opacity: 0; transform: translateY(-6px) scale(.98); } }
-    @media (max-width: 720px) {
-      .backdrop { padding-top: 8px; }
-      .keys { visibility: hidden; }
-    }
-  `];
+  static styles = [
+    base,
+    css`
+      .backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 50;
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        padding-top: 18vh;
+        background: light-dark(rgb(0 0 0 / 0.18), rgb(0 0 0 / 0.45));
+        backdrop-filter: blur(2px);
+        animation: fade var(--fast) var(--ease);
+      }
+      .panel {
+        width: min(560px, calc(100vw - 24px));
+        display: flex;
+        flex-direction: column;
+        background: var(--bg-elev);
+        border-radius: 12px;
+        box-shadow:
+          inset 0 1px 0 var(--highlight),
+          0 0 0 1px color-mix(in srgb, var(--accent) 30%, var(--line-strong)),
+          0 4px 8px rgb(0 0 0 / 0.08),
+          0 24px 64px -8px color-mix(in srgb, var(--accent) 25%, rgb(0 0 0 / 0.45));
+        overflow: hidden;
+        animation: pop var(--fast) var(--ease);
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 16px 0;
+        font-size: 12px;
+        font-weight: 550;
+        color: var(--accent);
+      }
+      .head .icon {
+        width: 15px;
+        height: 15px;
+      }
+      .space {
+        margin-left: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--perso);
+      }
+      .space.pro .dot {
+        background: var(--pro);
+      }
+      textarea {
+        display: block;
+        width: 100%;
+        min-height: 64px;
+        padding: 10px 16px 14px;
+        border: 0;
+        outline: 0;
+        resize: none;
+        background: none;
+        color: var(--text);
+        font: inherit;
+        font-size: 16px;
+        line-height: 1.5;
+      }
+      textarea:focus,
+      textarea:focus-visible {
+        outline: none;
+        box-shadow: none;
+      }
+      textarea::placeholder {
+        color: var(--muted);
+      }
+      .foot {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 12px 10px 16px;
+        border-top: 1px solid var(--line);
+      }
+      .keys {
+        flex: 1;
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+      kbd {
+        font: 11px var(--font);
+        padding: 1px 5px;
+        box-shadow:
+          0 0 0 1px var(--line-strong),
+          0 1px 0 var(--line-strong);
+        border-radius: var(--radius-sm);
+      }
+      @keyframes fade {
+        from {
+          opacity: 0;
+        }
+      }
+      @keyframes pop {
+        from {
+          opacity: 0;
+          transform: translateY(-6px) scale(0.98);
+        }
+      }
+      @media (max-width: 720px) {
+        .backdrop {
+          padding-top: 8px;
+        }
+        .keys {
+          visibility: hidden;
+        }
+      }
+    `,
+  ];
 }
 customElements.define('quick-capture', QuickCapture);

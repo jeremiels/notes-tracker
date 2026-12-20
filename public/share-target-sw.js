@@ -8,7 +8,8 @@ function save(storeName, items) {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB, 3);
     req.onupgradeneeded = () => {
-      for (const s of ['files', 'links', 'texts']) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { autoIncrement: true });
+      for (const s of ['files', 'links', 'texts'])
+        if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { autoIncrement: true });
     };
     req.onerror = () => reject(req.error);
     req.onsuccess = () => {
@@ -50,7 +51,10 @@ self.addEventListener('fetch', (event) => {
         return Response.redirect('/?shared=link', 303);
       }
       // Text without a link (a note app, a message, a selection): an idea for the Inbox.
-      const text = [form.get('title'), form.get('text')].map((v) => String(v || '').trim()).filter(Boolean).join('\n');
+      const text = [form.get('title'), form.get('text')]
+        .map((v) => String(v || '').trim())
+        .filter(Boolean)
+        .join('\n');
       if (text) await save('texts', [text]);
       return Response.redirect('/?shared=text', 303);
     })(),

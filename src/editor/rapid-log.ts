@@ -31,10 +31,13 @@ const key = new PluginKey<DecorationSet>('rapidLog');
 
 const decorate = (doc: PMNode, on: boolean) =>
   on
-    ? DecorationSet.create(doc, findEvents(doc).flatMap((e) => [
-      Decoration.node(e.item, e.item + e.size, { class: 'bujo-event' }),
-      Decoration.inline(e.ring, e.ring + 1, { class: 'bujo-ring' }),
-    ]))
+    ? DecorationSet.create(
+        doc,
+        findEvents(doc).flatMap((e) => [
+          Decoration.node(e.item, e.item + e.size, { class: 'bujo-event' }),
+          Decoration.inline(e.ring, e.ring + 1, { class: 'bujo-ring' }),
+        ]),
+      )
     : DecorationSet.empty;
 
 export const RapidLog = Extension.create<RapidLogOptions>({
@@ -79,5 +82,7 @@ export const RapidLog = Extension.create<RapidLogOptions>({
 });
 
 /** Redraws the event marks after `enabled()` changed. */
-export const refreshRapidLog = (view: { state: import('@tiptap/pm/state').EditorState; dispatch: (tr: import('@tiptap/pm/state').Transaction) => void }) =>
-  view.dispatch(view.state.tr.setMeta(key, true));
+export const refreshRapidLog = (view: {
+  state: import('@tiptap/pm/state').EditorState;
+  dispatch: (tr: import('@tiptap/pm/state').Transaction) => void;
+}) => view.dispatch(view.state.tr.setMeta(key, true));

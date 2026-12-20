@@ -17,7 +17,10 @@ interface Item {
 const chain = (e: Editor, r: Range) => e.chain().focus().deleteRange(r);
 /** Makes a task that starts with its date (`- [ ] @19-12-2026 …`), cursor after it. */
 const datedTask = (e: Editor, r: Range, date: string) =>
-  chain(e, r).toggleTaskList().insertContent({ type: 'text', text: `@${frDay(date)} ` }).run();
+  chain(e, r)
+    .toggleTaskList()
+    .insertContent({ type: 'text', text: `@${frDay(date)} ` })
+    .run();
 const tomorrow = () => {
   const d = new Date();
   d.setDate(d.getDate() + 1);
@@ -30,7 +33,12 @@ export const ITEMS: Item[] = [
   { label: 'Titre 2', hint: '##', keywords: 'titre h2 heading', run: (e, r) => chain(e, r).setHeading({ level: 2 }).run() },
   { label: 'Titre 3', hint: '###', keywords: 'titre h3 heading', run: (e, r) => chain(e, r).setHeading({ level: 3 }).run() },
   { label: 'Liste à puces', hint: '-', keywords: 'liste puces bullet ul', run: (e, r) => chain(e, r).toggleBulletList().run() },
-  { label: 'Liste numérotée', hint: '1.', keywords: 'liste numerotee numérotée ordered ol', run: (e, r) => chain(e, r).toggleOrderedList().run() },
+  {
+    label: 'Liste numérotée',
+    hint: '1.',
+    keywords: 'liste numerotee numérotée ordered ol',
+    run: (e, r) => chain(e, r).toggleOrderedList().run(),
+  },
   { label: 'Tâche', hint: '[ ]', keywords: 'tache tâche todo case checkbox', run: (e, r) => chain(e, r).toggleTaskList().run() },
   {
     label: "Tâche pour aujourd'hui",
@@ -48,9 +56,21 @@ export const ITEMS: Item[] = [
     label: 'Tâche récurrente',
     hint: '@chaque semaine',
     keywords: 'tache tâche recurrente récurrente repeter répéter chaque tous les routine',
-    run: (e, r) => chain(e, r).toggleTaskList().insertContent({ type: 'text', text: `@${frDay(isoDay())} @chaque semaine ` }).run(),
+    run: (e, r) =>
+      chain(e, r)
+        .toggleTaskList()
+        .insertContent({ type: 'text', text: `@${frDay(isoDay())} @chaque semaine ` })
+        .run(),
   },
-  { label: 'Date du jour', hint: frDay(isoDay()), keywords: 'date jour aujourdhui today', run: (e, r) => chain(e, r).insertContent({ type: 'text', text: `@${frDay(isoDay())} ` }).run() },
+  {
+    label: 'Date du jour',
+    hint: frDay(isoDay()),
+    keywords: 'date jour aujourdhui today',
+    run: (e, r) =>
+      chain(e, r)
+        .insertContent({ type: 'text', text: `@${frDay(isoDay())} ` })
+        .run(),
+  },
   { label: 'Citation', hint: '>', keywords: 'citation quote blockquote', run: (e, r) => chain(e, r).toggleBlockquote().run() },
   {
     label: 'Encadré',
@@ -59,10 +79,19 @@ export const ITEMS: Item[] = [
     run: (e, r) => chain(e, r).setBlockquote().updateAttributes('blockquote', { callout: 'note' }).run(),
   },
   { label: 'Code', hint: '```', keywords: 'code bloc block', run: (e, r) => chain(e, r).toggleCodeBlock().run() },
-  { label: 'Séparateur', hint: '---', keywords: 'separateur séparateur ligne divider hr', run: (e, r) => chain(e, r).setHorizontalRule().run() },
+  {
+    label: 'Séparateur',
+    hint: '---',
+    keywords: 'separateur séparateur ligne divider hr',
+    run: (e, r) => chain(e, r).setHorizontalRule().run(),
+  },
 ];
 
-const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const norm = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
 
 export function filterItems(query: string): Item[] {
   const q = norm(query.trim());

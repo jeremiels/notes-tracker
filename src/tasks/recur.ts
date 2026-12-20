@@ -10,9 +10,7 @@
  *   🔁 tous les 2 mois       🔁 every 2 months
  *   🔁 chaque année          🔁 every year
  */
-export type Rule =
-  | { unit: 'day' | 'week' | 'month' | 'year'; every: number }
-  | { unit: 'weekdays'; days: number[] }; // 0 = Sunday … 6 = Saturday
+export type Rule = { unit: 'day' | 'week' | 'month' | 'year'; every: number } | { unit: 'weekdays'; days: number[] }; // 0 = Sunday … 6 = Saturday
 
 const DAYS: [RegExp, number][] = [
   [/\b(dimanches?|sundays?)\b/, 0],
@@ -31,7 +29,11 @@ const UNITS: [RegExp, 'day' | 'week' | 'month' | 'year'][] = [
   [/\b(ans?|annees?|years?|annuel(le)?|yearly)\b/, 'year'],
 ];
 
-const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const norm = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
 
 /** Reads a rule, or undefined if it isn't understood. */
 export function parseRule(text: string): Rule | undefined {
@@ -84,7 +86,9 @@ export function ruleLabel(rule: Rule): string {
   if (rule.unit === 'weekdays') {
     if (rule.days.join() === '1,2,3,4,5') return 'en semaine';
     const names = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
-    return rule.days.length === 1 ? `chaque ${['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'][rule.days[0]]}` : rule.days.map((d) => names[d]).join(' ');
+    return rule.days.length === 1
+      ? `chaque ${['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'][rule.days[0]]}`
+      : rule.days.map((d) => names[d]).join(' ');
   }
   const one = { day: 'chaque jour', week: 'chaque semaine', month: 'chaque mois', year: 'chaque année' }[rule.unit];
   const many = { day: 'jours', week: 'semaines', month: 'mois', year: 'ans' }[rule.unit];

@@ -45,8 +45,6 @@ export interface Template {
   body(now: Date): string;
 }
 
-
-
 /** ISO 8601 week number (weeks start on Monday, week 1 holds the first Thursday). */
 export function isoWeek(d: Date): number {
   const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
@@ -107,12 +105,31 @@ export const TEMPLATES: Template[] = [
     ],
     name: (d) => `Réunion ${isoDay(d)}`,
     body(d) {
-      return note(this, [['date', isoDay(d)], ['lieu', ''], ['participants', []]], [
-        '## Ordre du jour', '', '1. Premier sujet', '',
-        '## Notes', '', '- Point important', '',
-        '## Décisions', '', '- Décision prise', '',
-        '## Actions', '', `- [ ] À faire @${frDay(isoDay(d))}`,
-      ]);
+      return note(
+        this,
+        [
+          ['date', isoDay(d)],
+          ['lieu', ''],
+          ['participants', []],
+        ],
+        [
+          '## Ordre du jour',
+          '',
+          '1. Premier sujet',
+          '',
+          '## Notes',
+          '',
+          '- Point important',
+          '',
+          '## Décisions',
+          '',
+          '- Décision prise',
+          '',
+          '## Actions',
+          '',
+          `- [ ] À faire @${frDay(isoDay(d))}`,
+        ],
+      );
     },
   },
   {
@@ -124,11 +141,28 @@ export const TEMPLATES: Template[] = [
     fields: [date('date', 'Date'), { key: 'humeur', label: 'Humeur', type: 'select', icon: 'smile', options: MOOD }],
     name: (d) => frDay(isoDay(d)),
     body(d) {
-      return note(this, [['date', isoDay(d)], ['humeur', '']], [
-        '## Priorités du jour', '', `- [ ] Priorité 1 @${frDay(isoDay(d))}`, '',
-        '## Journal', '', '- ○ Un rendez-vous, un moment', '- Une idée, une pensée', '',
-        '## Bilan', '', '> [!tip] Ce qui s’est bien passé', '> Une victoire, même petite.',
-      ]);
+      return note(
+        this,
+        [
+          ['date', isoDay(d)],
+          ['humeur', ''],
+        ],
+        [
+          '## Priorités du jour',
+          '',
+          `- [ ] Priorité 1 @${frDay(isoDay(d))}`,
+          '',
+          '## Journal',
+          '',
+          '- ○ Un rendez-vous, un moment',
+          '- Une idée, une pensée',
+          '',
+          '## Bilan',
+          '',
+          '> [!tip] Ce qui s’est bien passé',
+          '> Une victoire, même petite.',
+        ],
+      );
     },
   },
   {
@@ -144,12 +178,31 @@ export const TEMPLATES: Template[] = [
     ],
     name: () => 'Nouveau projet',
     body(d) {
-      return note(this, [['statut', 'À démarrer'], ['echeance', ''], ['objectif', '']], [
-        '## Contexte', '', '- Pourquoi ce projet', '',
-        '## Tâches', '', '- [ ] Première étape', '',
-        '## Ressources', '', '- Liens, documents', '',
-        '## Journal', '', `- ${isoDay(d)} Lancement`,
-      ]);
+      return note(
+        this,
+        [
+          ['statut', 'À démarrer'],
+          ['echeance', ''],
+          ['objectif', ''],
+        ],
+        [
+          '## Contexte',
+          '',
+          '- Pourquoi ce projet',
+          '',
+          '## Tâches',
+          '',
+          '- [ ] Première étape',
+          '',
+          '## Ressources',
+          '',
+          '- Liens, documents',
+          '',
+          '## Journal',
+          '',
+          `- ${isoDay(d)} Lancement`,
+        ],
+      );
     },
   },
   {
@@ -161,11 +214,26 @@ export const TEMPLATES: Template[] = [
     fields: [date('debut', 'Du'), date('fin', 'Au')],
     name: (d) => `Semaine ${isoWeek(d)}`,
     body(d) {
-      return note(this, [['debut', isoDay(weekDay(d, 0))], ['fin', isoDay(weekDay(d, 6))]], [
-        '## Ce qui s’est bien passé', '', '- Une réussite', '',
-        '## À améliorer', '', '- Une chose à changer', '',
-        '## Objectifs de la semaine', '', `- [ ] Objectif 1 @${frDay(isoDay(weekDay(d, 6)))}`,
-      ]);
+      return note(
+        this,
+        [
+          ['debut', isoDay(weekDay(d, 0))],
+          ['fin', isoDay(weekDay(d, 6))],
+        ],
+        [
+          '## Ce qui s’est bien passé',
+          '',
+          '- Une réussite',
+          '',
+          '## À améliorer',
+          '',
+          '- Une chose à changer',
+          '',
+          '## Objectifs de la semaine',
+          '',
+          `- [ ] Objectif 1 @${frDay(isoDay(weekDay(d, 6)))}`,
+        ],
+      );
     },
   },
   {
@@ -181,11 +249,27 @@ export const TEMPLATES: Template[] = [
     ],
     name: () => 'Nouvelle lecture',
     body() {
-      return note(this, [['auteur', ''], ['type', 'Livre'], ['statut', 'À lire']], [
-        '## En bref', '', 'Le livre en deux phrases.', '',
-        '## Idées clés', '', '- Idée 1', '',
-        '## Citations', '', '> « Une phrase marquante » (p. )',
-      ]);
+      return note(
+        this,
+        [
+          ['auteur', ''],
+          ['type', 'Livre'],
+          ['statut', 'À lire'],
+        ],
+        [
+          '## En bref',
+          '',
+          'Le livre en deux phrases.',
+          '',
+          '## Idées clés',
+          '',
+          '- Idée 1',
+          '',
+          '## Citations',
+          '',
+          '> « Une phrase marquante » (p. )',
+        ],
+      );
     },
   },
   {
@@ -243,11 +327,17 @@ export function previewBlocks(md: string, max = 7): { kind: PreviewKind; width: 
   for (const raw of body.split('\n')) {
     const line = raw.trim();
     if (!line || (line.startsWith('>') && blocks.at(-1)?.kind === 'quote')) continue;
-    const kind: PreviewKind = line.startsWith('#') ? 'heading'
-      : /^- \[[ x]\]/.test(line) ? 'task'
-      : line.startsWith('- ') ? 'bullet'
-      : /^\d+\. /.test(line) ? 'number'
-      : line.startsWith('>') ? 'quote' : 'text';
+    const kind: PreviewKind = line.startsWith('#')
+      ? 'heading'
+      : /^- \[[ x]\]/.test(line)
+        ? 'task'
+        : line.startsWith('- ')
+          ? 'bullet'
+          : /^\d+\. /.test(line)
+            ? 'number'
+            : line.startsWith('>')
+              ? 'quote'
+              : 'text';
     const text = line.replace(/^(#+|- \[[ x]\]|-|\d+\.|>)\s*/, '').replace(/\[!\w+\]\s*/, '');
     blocks.push({ kind, width: Math.max(18, Math.min(kind === 'heading' ? 55 : 85, text.length * 3)) });
     if (blocks.length >= max) break;

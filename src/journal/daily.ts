@@ -16,8 +16,16 @@ export const dailyName = (day: string, space: Space) => (space === 'pro' ? `${fr
 /** Markdown of a new daily note: the journal's properties and empty sections, no placeholder task.
  * « Journal » holds the rapid log (src/journal/rapid-log.ts). */
 export function dailyBody(day: string, space: Space): string {
-  return frontmatter([['modele', 'journal'], ['date', day], ['humeur', ''], ...(space === 'pro' ? [['espace', 'pro'] as [string, string]] : [])])
-    + ['## Priorités du jour', '', '- [ ] ', '', '## Journal', '', '', '## Bilan', ''].join('\n') + '\n';
+  return (
+    frontmatter([
+      ['modele', 'journal'],
+      ['date', day],
+      ['humeur', ''],
+      ...(space === 'pro' ? [['espace', 'pro'] as [string, string]] : []),
+    ]) +
+    ['## Priorités du jour', '', '- [ ] ', '', '## Journal', '', '', '## Bilan', ''].join('\n') +
+    '\n'
+  );
 }
 
 /** The ISO day of a daily note (journal template with an ISO `date:`), undefined for any other note. */

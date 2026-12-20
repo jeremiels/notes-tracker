@@ -5,8 +5,7 @@ import { Markdown } from '@tiptap/markdown';
 import { WikiLink } from './wiki-link';
 import { Tag, findTags, tagItems } from './tag';
 
-const editor = (md: string) =>
-  new Editor({ extensions: [StarterKit, Markdown, WikiLink, Tag], content: md, contentType: 'markdown' });
+const editor = (md: string) => new Editor({ extensions: [StarterKit, Markdown, WikiLink, Tag], content: md, contentType: 'markdown' });
 
 describe('editor tags', () => {
   it('finds tags at their document positions, after links too, not in code', () => {

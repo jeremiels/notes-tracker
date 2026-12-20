@@ -34,7 +34,11 @@ interface Item {
 const COMPLETE = /\[\[([^[\]|\n]+?)(?:\|([^[\]\n]+?))?\]\]$/;
 const AT_START = /^\[\[([^[\]|\n]+?)(?:\|([^[\]\n]+?))?\]\]/;
 const MAX_ITEMS = 8;
-const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const norm = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
 const refresh = new PluginKey('wikiLinkRefresh');
 
 /** Notes whose title contains the query, starting matches first; plus "create" when nothing matches exactly. */
@@ -46,7 +50,8 @@ export function linkItems(query: string, notes: LinkTarget[]): Item[] {
     .slice(0, MAX_ITEMS)
     .map((n) => ({ label: n.title, hint: n.folder, target: n.title }));
   const name = query.trim();
-  if (name && !notes.some((n) => linkKey(n.title) === linkKey(name))) hits.push({ label: `Créer « ${name} »`, hint: 'nouvelle note', target: name });
+  if (name && !notes.some((n) => linkKey(n.title) === linkKey(name)))
+    hits.push({ label: `Créer « ${name} »`, hint: 'nouvelle note', target: name });
   return hits;
 }
 
@@ -140,7 +145,8 @@ export const WikiLink = Node.create<WikiLinkOptions>({
       const known = new Set(notes().map((n) => linkKey(n.title)));
       const decos: Decoration[] = [];
       doc.descendants((node, pos) => {
-        if (node.type === type && !known.has(linkKey(node.attrs.target))) decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'missing' }));
+        if (node.type === type && !known.has(linkKey(node.attrs.target)))
+          decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'missing' }));
       });
       return DecorationSet.create(doc, decos);
     };
@@ -171,8 +177,15 @@ export const WikiLink = Node.create<WikiLinkOptions>({
         allowedPrefixes: null,
         items: ({ query }) => linkItems(query, notes()),
         command: ({ editor, range, props }) =>
-          editor.chain().focus().deleteRange(range)
-            .insertContent([{ type: 'wikiLink', attrs: { target: props.target } }, { type: 'text', text: ' ' }]).run(),
+          editor
+            .chain()
+            .focus()
+            .deleteRange(range)
+            .insertContent([
+              { type: 'wikiLink', attrs: { target: props.target } },
+              { type: 'text', text: ' ' },
+            ])
+            .run(),
         render: () => {
           let popup: SuggestPopup<Item> | undefined;
           return {

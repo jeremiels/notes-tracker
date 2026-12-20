@@ -11,12 +11,12 @@
   --bg-elev: light-dark(#f8f6f0, #342738);
   --bg-sunken: light-dark(#e8e4da, #231927);
   /* Lines are translucent so they read the same on every surface. */
-  --line: light-dark(rgb(38 40 35 / .1), rgb(240 232 222 / .07));
-  --line-strong: light-dark(rgb(38 40 35 / .18), rgb(240 232 222 / .13));
-  --hover: light-dark(rgb(38 40 35 / .05), rgb(240 232 222 / .055));
-  --active: light-dark(rgb(38 40 35 / .08), rgb(240 232 222 / .09));
+  --line: light-dark(rgb(38 40 35 / 0.1), rgb(240 232 222 / 0.07));
+  --line-strong: light-dark(rgb(38 40 35 / 0.18), rgb(240 232 222 / 0.13));
+  --hover: light-dark(rgb(38 40 35 / 0.05), rgb(240 232 222 / 0.055));
+  --active: light-dark(rgb(38 40 35 / 0.08), rgb(240 232 222 / 0.09));
   /* Top-edge highlight that gives raised dark surfaces a lit edge. */
-  --highlight: light-dark(rgb(255 255 255 / .5), rgb(255 240 250 / .06));
+  --highlight: light-dark(rgb(255 255 255 / 0.5), rgb(255 240 250 / 0.06));
   /* Text */
   --text: light-dark(#262823, #ebe5da);
   --text-2: light-dark(#4b4a43, #c2b8bc);
@@ -25,7 +25,8 @@
   --accent: light-dark(#2443d6, #7189ff);
   --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
   --accent-softer: color-mix(in srgb, var(--accent) 7%, transparent);
-  --accent-glow: 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), 0 4px 16px color-mix(in srgb, var(--accent) 30%, transparent);
+  --accent-glow:
+    0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), 0 4px 16px color-mix(in srgb, var(--accent) 30%, transparent);
   --on-accent: #fff;
   /* Spaces: perso in terracotta, pro in the ultramarine accent. The active one becomes the accent. */
   --perso: light-dark(#a84a18, #e8925f);
@@ -40,15 +41,21 @@
   --radius: 6px;
   --radius-lg: 10px;
   /* Elevation: a hairline ring + a tight key shadow + a soft ambient one. */
-  --shadow-sm: 0 0 0 1px var(--line), 0 1px 2px light-dark(rgb(60 50 30 / .05), rgb(0 0 0 / .3));
-  --shadow-panel: 0 0 0 1px var(--line), 0 1px 3px light-dark(rgb(0 0 0 / .04), rgb(0 0 0 / .35)), 0 8px 24px -12px light-dark(rgb(0 0 0 / .08), rgb(0 0 0 / .5));
-  --shadow-pop: inset 0 1px 0 var(--highlight), 0 0 0 1px var(--line-strong), 0 2px 4px light-dark(rgb(60 50 30 / .05), rgb(0 0 0 / .3)), 0 12px 32px -4px light-dark(rgb(0 0 0 / .12), rgb(0 0 0 / .55));
-  --shadow-modal: inset 0 1px 0 var(--highlight), 0 0 0 1px var(--line-strong), 0 4px 8px light-dark(rgb(60 50 30 / .05), rgb(0 0 0 / .3)), 0 24px 64px -8px light-dark(rgb(0 0 0 / .22), rgb(0 0 0 / .7));
+  --shadow-sm: 0 0 0 1px var(--line), 0 1px 2px light-dark(rgb(60 50 30 / 0.05), rgb(0 0 0 / 0.3));
+  --shadow-panel:
+    0 0 0 1px var(--line), 0 1px 3px light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.35)),
+    0 8px 24px -12px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.5));
+  --shadow-pop:
+    inset 0 1px 0 var(--highlight), 0 0 0 1px var(--line-strong), 0 2px 4px light-dark(rgb(60 50 30 / 0.05), rgb(0 0 0 / 0.3)),
+    0 12px 32px -4px light-dark(rgb(0 0 0 / 0.12), rgb(0 0 0 / 0.55));
+  --shadow-modal:
+    inset 0 1px 0 var(--highlight), 0 0 0 1px var(--line-strong), 0 4px 8px light-dark(rgb(60 50 30 / 0.05), rgb(0 0 0 / 0.3)),
+    0 24px 64px -8px light-dark(rgb(0 0 0 / 0.22), rgb(0 0 0 / 0.7));
   /* Type */
   --font: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, monospace;
   /* Motion */
-  --ease: cubic-bezier(.2, 0, 0, 1);
+  --ease: cubic-bezier(0.2, 0, 0, 1);
   --fast: 120ms;
   font-family: var(--font);
   font-size: 14px;
@@ -57,11 +64,26 @@
   font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
 }
-:root[data-space='perso'] { --accent: var(--perso); }
-:root[data-space='pro'] { --accent: var(--pro); }
-html, body { margin: 0; background: var(--canvas); color: var(--text); }
-::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
-* { caret-color: var(--accent); }
+:root[data-space='perso'] {
+  --accent: var(--perso);
+}
+:root[data-space='pro'] {
+  --accent: var(--pro);
+}
+html,
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--text);
+}
+::selection {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+* {
+  caret-color: var(--accent);
+}
 @media (prefers-reduced-motion: reduce) {
-  :root { --fast: 0ms; }
+  :root {
+    --fast: 0ms;
+  }
 }

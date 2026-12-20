@@ -27,7 +27,11 @@ describe('inbox document', () => {
 
   it('adds a new idea on top, and a first one after the marker', () => {
     const md = addIdea(doc, { added: '2026-12-19 20:00', text: '  Acheter du pain \n\n et du lait ' });
-    expect(md.split('\n').slice(2, 5)).toEqual(['- 19-12-2026 20:00 Acheter du pain', '  et du lait', '- 19-12-2026 19:02 Appeler le garage']);
+    expect(md.split('\n').slice(2, 5)).toEqual([
+      '- 19-12-2026 20:00 Acheter du pain',
+      '  et du lait',
+      '- 19-12-2026 19:02 Appeler le garage',
+    ]);
     expect(addIdea('inbox::\n', { added: '2026-12-19 20:00', text: 'Une' })).toBe('inbox::\n\n- 19-12-2026 20:00 Une\n');
   });
 
@@ -51,7 +55,10 @@ describe('inbox document', () => {
   });
 
   it('makes a note title from the first line', () => {
-    expect(ideaToNote({ added: '', text: 'Projet : carnet/terrain\nDétails ici' })).toEqual({ name: 'Projet – carnet terrain', body: 'Détails ici\n' });
+    expect(ideaToNote({ added: '', text: 'Projet : carnet/terrain\nDétails ici' })).toEqual({
+      name: 'Projet – carnet terrain',
+      body: 'Détails ici\n',
+    });
     const long = 'Une idée vraiment très longue qui ne tiendrait jamais dans un titre de note raisonnable';
     const note = ideaToNote({ added: '', text: long });
     expect(note.name.length).toBeLessThanOrEqual(61);

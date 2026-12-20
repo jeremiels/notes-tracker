@@ -1,9 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { distanceSummary, distanceTrackers, excerpt, heatmap, homeDistance, stepsSummary, relativeTime, totalsByDay, weekStart, wordCount } from './stats';
+import {
+  distanceSummary,
+  distanceTrackers,
+  excerpt,
+  heatmap,
+  homeDistance,
+  stepsSummary,
+  relativeTime,
+  totalsByDay,
+  weekStart,
+  wordCount,
+} from './stats';
 import type { Tracker } from '../sport/tracker';
 
 const run: Tracker = {
-  noteId: 'r', noteName: 'Course.md', unit: 'km',
+  noteId: 'r',
+  noteName: 'Course.md',
+  unit: 'km',
   entries: [
     { date: '2026-12-19', value: 8, comment: '' }, // Saturday
     { date: '2026-12-18', value: 5, comment: '' },
@@ -34,7 +47,10 @@ describe('home stats', () => {
     expect(s.month).toBe(72);
     expect(s.year).toBe(72);
     expect(s.weeks.map((w) => w.total)).toEqual([0, 0, 19, 53]);
-    expect(s.bySport.map((x) => [x.name, x.total])).toEqual([['Vélo.md', 30], ['Course.md', 23]]);
+    expect(s.bySport.map((x) => [x.name, x.total])).toEqual([
+      ['Vélo.md', 30],
+      ['Course.md', 23],
+    ]);
     expect(s.streak).toBe(2);
     expect(s.activeDays30).toBe(6);
   });
@@ -69,15 +85,35 @@ describe('home stats', () => {
 });
 
 describe('home distance and steps', () => {
-  const t = (noteName: string, unit: string, entries: [string, number][], goal?: number): Tracker =>
-    ({ noteId: noteName, noteName, unit, goal, entries: entries.map(([date, value]) => ({ date, value, comment: '' })) });
+  const t = (noteName: string, unit: string, entries: [string, number][], goal?: number): Tracker => ({
+    noteId: noteName,
+    noteName,
+    unit,
+    goal,
+    entries: entries.map(([date, value]) => ({ date, value, comment: '' })),
+  });
   it('prefers bike trackers', () => {
     const all = [t('Course.md', 'km', []), t('Vélo.md', 'km', []), t('Gravel.md', 'km', []), t('Pas.md', 'pas', [])];
     expect(homeDistance(all).map((x) => x.noteName)).toEqual(['Vélo.md', 'Gravel.md']);
     expect(homeDistance([t('Course.md', 'km', [])]).map((x) => x.noteName)).toEqual(['Course.md']);
   });
   it('sums steps per day over a week', () => {
-    const st = stepsSummary([t('Pas.md', 'pas', [['2026-12-19', 4000], ['2026-12-19', 1000], ['2026-12-13', 7000], ['2026-12-12', 99]], 10000)], '2026-12-19')!;
+    const st = stepsSummary(
+      [
+        t(
+          'Pas.md',
+          'pas',
+          [
+            ['2026-12-19', 4000],
+            ['2026-12-19', 1000],
+            ['2026-12-13', 7000],
+            ['2026-12-12', 99],
+          ],
+          10000,
+        ),
+      ],
+      '2026-12-19',
+    )!;
     expect([st.today, st.goal, st.days.length, st.days[0].date, st.average]).toEqual([5000, 10000, 7, '2026-12-13', 12000 / 7]);
     expect(stepsSummary([t('Course.md', 'km', [])], '2026-12-19')).toBeUndefined();
   });

@@ -44,26 +44,26 @@ Tester en local avec le vrai runtime Cloudflare : `npm run cf:dev` (build puis `
 
 1. Dans [Google Cloud Console](https://console.cloud.google.com/), crée un projet.
 2. **APIs & Services → Library** : active **Google Drive API** et **Google Calendar API**.
-3. **OAuth consent screen** : type *External*, statut *Testing*, ajoute ton adresse Gmail comme *test user*.
-4. **Credentials → Create credentials → OAuth client ID** : type *Web application*, origines JavaScript autorisées :
+3. **OAuth consent screen** : type _External_, statut _Testing_, ajoute ton adresse Gmail comme _test user_.
+4. **Credentials → Create credentials → OAuth client ID** : type _Web application_, origines JavaScript autorisées :
    `http://localhost:5173`, `http://localhost:4173` et l'URL de déploiement.
 5. Copie le Client ID dans `.env.local`.
 
-L'app demande le scope `drive` complet pour voir aussi les `.md` créés hors de l'app (Obsidian, Drive pour ordinateur). En mode *Testing*, Google demande de se reconnecter environ tous les 7 jours.
+L'app demande le scope `drive` complet pour voir aussi les `.md` créés hors de l'app (Obsidian, Drive pour ordinateur). En mode _Testing_, Google demande de se reconnecter environ tous les 7 jours.
 
 ## Adresses des pages
 
 Chaque page a sa propre adresse : les boutons Précédent et Suivant du navigateur, le bouton retour d’Android et le rechargement restent sur la bonne page, et un lien copié rouvre la même chose.
 
-| Page | Adresse |
-| --- | --- |
-| Accueil | `/` |
-| Inbox | `/inbox` |
-| Tâches | `/taches/aujourdhui`, `/taches/a-venir`, `/taches/sans-date`, `/taches/en-retard` (`/taches` : le dernier onglet) |
-| Journal | `/journal/20-12-2026` (note du jour), `/journal/mois/12-2026` (`/journal` : le dernier onglet) |
-| Collections | `/habitudes`, `/programmes`, `/sport`, `/evenements`, `/veille` |
-| Réglages | `/reglages` |
-| Une note | `/notes/Dossier/Sous-dossier/Titre` |
+| Page        | Adresse                                                                                                           |
+| ----------- | ----------------------------------------------------------------------------------------------------------------- |
+| Accueil     | `/`                                                                                                               |
+| Inbox       | `/inbox`                                                                                                          |
+| Tâches      | `/taches/aujourdhui`, `/taches/a-venir`, `/taches/sans-date`, `/taches/en-retard` (`/taches` : le dernier onglet) |
+| Journal     | `/journal/20-12-2026` (note du jour), `/journal/mois/12-2026` (`/journal` : le dernier onglet)                    |
+| Collections | `/habitudes`, `/programmes`, `/sport`, `/evenements`, `/veille`                                                   |
+| Réglages    | `/reglages`                                                                                                       |
+| Une note    | `/notes/Dossier/Sous-dossier/Titre`                                                                               |
 
 L’espace Pro ajoute `?espace=pro` (sauf aux notes, qui ont leur espace). Le routeur (`src/router.ts`) utilise la Navigation API ; sur un navigateur qui ne l’a pas encore, il passe par l’History API. Le Worker et le service worker répondent `index.html` à toutes ces adresses.
 
@@ -163,6 +163,7 @@ debut: 2026-12-22
 fin: 2027-03-12
 objectif: Donner un talk de 35 minutes au DevFest Nantes
 ---
+
 ## Phase 1 · Fondations
 
 Installer la routine, mesurer ton point de départ.
@@ -244,13 +245,14 @@ veille::
 - 18-12-2026 https://exemple.com/autre @lu 19-12-2026
 ```
 
-**Aperçus et CORS.** Un navigateur ne peut pas lire le HTML d'un autre site, donc l'aperçu passe par un serveur. Réglages › *Veille : aperçus des liens* :
+**Aperçus et CORS.** Un navigateur ne peut pas lire le HTML d'un autre site, donc l'aperçu passe par un serveur. Réglages › _Veille : aperçus des liens_ :
 
 - **Par le serveur de l'app** (par défaut) : `/api/preview?url=…`, servi par Vite en `npm run dev` / `npm run preview`, et par le Worker Cloudflare `worker/index.ts` une fois déployé. Aucun service tiers ; seul le titre, l'image et la description sont renvoyés. Sur un hébergement statique sans ce serveur, les liens sont gardés sans aperçu.
 - **Par Microlink** : service externe (microlink.io) qui répond aux navigateurs, gratuit pour ~50 liens par jour. Il reçoit l'adresse des liens.
 - **Désactivés** : aucune requête.
 
 Les miniatures YouTube ne demandent aucune requête (leur adresse est connue), quel que soit le réglage. Les images sont affichées depuis leur site d'origine, donc pas hors ligne.
+
 ## Événements (concerts, festivals…)
 
 La page **Événements** rassemble les concerts, festivals, spectacles, expos et séances de cinéma auxquels tu veux aller. **Ajouter** ouvre un petit formulaire : nom, type, date (et « jusqu’au » pour un festival), lieu, statut, lien vers la billetterie.

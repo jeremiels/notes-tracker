@@ -78,7 +78,10 @@ function weekLabel(rest: string): string {
   if (inParens) return inParens;
   const text = rest
     .replace(/\d{1,2}[-/.]\d{1,2}[-/.]\d{4}/g, '')
-    .replace(/\b\d{1,2}(?:er)?\s*(?:[–—-]\s*\d{1,2}(?:er)?\s*)?(?:janv|févr?|fev|mars|avr|mai|juin|juil|août|aout|sept?|oct|nov|déc|dec)[a-zéû]*\.?(?:\s*[–—-]\s*\d{1,2}(?:er)?\s*(?:janv|févr?|fev|mars|avr|mai|juin|juil|août|aout|sept?|oct|nov|déc|dec)[a-zéû]*\.?)?/gi, '')
+    .replace(
+      /\b\d{1,2}(?:er)?\s*(?:[–—-]\s*\d{1,2}(?:er)?\s*)?(?:janv|févr?|fev|mars|avr|mai|juin|juil|août|aout|sept?|oct|nov|déc|dec)[a-zéû]*\.?(?:\s*[–—-]\s*\d{1,2}(?:er)?\s*(?:janv|févr?|fev|mars|avr|mai|juin|juil|août|aout|sept?|oct|nov|déc|dec)[a-zéû]*\.?)?/gi,
+      '',
+    )
     .replace(/\b(?:au|du)\b/gi, ' ')
     .replace(SEPARATORS, '')
     .replace(/\s{2,}/g, ' ')
@@ -164,10 +167,11 @@ export function parseProgram(noteId: string, noteName: string, md: string): Prog
   close(lines.length);
   for (const r of ranges) r.week.items = tasks.filter((t) => t.line >= r.from && t.line < r.to);
   weeks.sort((a, b) => a.n - b.n);
-  if (start) for (const w of weeks) {
-    w.start = addDays(start, (w.n - 1) * 7);
-    w.end = addDays(w.start, 6);
-  }
+  if (start)
+    for (const w of weeks) {
+      w.start = addDays(start, (w.n - 1) * 7);
+      w.end = addDays(w.start, 6);
+    }
   const fin = isoDay(props.get('fin'));
   const last = weeks.at(-1)?.end;
   if (fin) for (const w of weeks) if (w.end && w.end > fin && w.start! <= fin) w.end = fin;
@@ -177,10 +181,18 @@ export function parseProgram(noteId: string, noteName: string, md: string): Prog
 /** Lines of the programme's undated checkboxes: steps, kept out of the task views. */
 export function stepLines(md: string): Set<number> {
   if (!isProgram(md)) return new Set();
-  return new Set(parseTasks('', '', md).filter((t) => !t.date).map((t) => t.line));
+  return new Set(
+    parseTasks('', '', md)
+      .filter((t) => !t.date)
+      .map((t) => t.line),
+  );
 }
 
-export type Moment = { state: 'before'; days: number; week?: ProgramWeek } | { state: 'during'; week?: ProgramWeek } | { state: 'after' } | { state: 'undated' };
+export type Moment =
+  | { state: 'before'; days: number; week?: ProgramWeek }
+  | { state: 'during'; week?: ProgramWeek }
+  | { state: 'after' }
+  | { state: 'undated' };
 
 /** Where `today` falls in the programme: before it (in how many days), in a week, or after its end. */
 export function momentOf(p: Program, today: string): Moment {
@@ -207,7 +219,8 @@ export function count(weeks: ProgramWeek[]): { done: number; total: number } {
 export const weekCount = (p: Program) => Math.max(0, ...p.weeks.map((w) => w.n));
 
 /** « 22-12-2026 au 28-12-2026 ». */
-export const range = (start?: string, end?: string) => (start && end ? `${frDay(start)} au ${frDay(end)}` : start ? `à partir du ${frDay(start)}` : '');
+export const range = (start?: string, end?: string) =>
+  start && end ? `${frDay(start)} au ${frDay(end)}` : start ? `à partir du ${frDay(start)}` : '';
 
 export interface NewProgram {
   start: string;
@@ -228,7 +241,10 @@ export function programBody({ start, goal, pasted, weeks = 4 }: NewProgram): str
     const own = front ? getProps(text) : new Map<string, string | string[]>();
     // The plan's own start and goal, when it has them, win over the form's defaults.
     const own1 = (k: string) => (typeof own.get(k) === 'string' && (own.get(k) as string).trim()) || undefined;
-    const props: [string, string][] = [['modele', PROGRAM_TEMPLATE], ['debut', isoDay(own1('debut')) ?? start]];
+    const props: [string, string][] = [
+      ['modele', PROGRAM_TEMPLATE],
+      ['debut', isoDay(own1('debut')) ?? start],
+    ];
     const aim = own1('objectif') ?? goal;
     if (aim) props.push(['objectif', aim]);
     // A first-level title duplicates the note's name: it goes.
@@ -238,8 +254,16 @@ export function programBody({ start, goal, pasted, weeks = 4 }: NewProgram): str
   }
   const lines: string[] = [];
   for (let n = 1; n <= weeks; n++) lines.push(`### Semaine ${n}`, '', '- [ ] Première étape', '');
-  return frontmatter([['modele', PROGRAM_TEMPLATE], ['debut', start], ['fin', ''], ['objectif', goal ?? '']])
-    + ['## Phase 1 · Premiers pas', '', 'Ce que cette phase doit installer.', '', ...lines].join('\n').trimEnd() + '\n';
+  return (
+    frontmatter([
+      ['modele', PROGRAM_TEMPLATE],
+      ['debut', start],
+      ['fin', ''],
+      ['objectif', goal ?? ''],
+    ]) +
+    ['## Phase 1 · Premiers pas', '', 'Ce que cette phase doit installer.', '', ...lines].join('\n').trimEnd() +
+    '\n'
+  );
 }
 
 /** The title of a pasted plan (its first `# heading`), to name the note. */
@@ -254,7 +278,8 @@ export function whereText(p: Program, today: string): string {
   const total = weekCount(p);
   if (m.state === 'undated') return 'Sans date de début';
   if (m.state === 'after') return `Terminé le ${frDay(p.end!)}`;
-  if (m.state === 'before') return m.days === 1 ? `Commence demain, le ${frDay(p.start!)}` : `Commence dans ${m.days} jours, le ${frDay(p.start!)}`;
+  if (m.state === 'before')
+    return m.days === 1 ? `Commence demain, le ${frDay(p.start!)}` : `Commence dans ${m.days} jours, le ${frDay(p.start!)}`;
   const phase = m.week?.phase !== undefined ? p.phases[m.week.phase]?.name : undefined;
   return m.week ? `Semaine ${m.week.n} sur ${total}${phase ? ` · ${phase}` : ''}` : 'Semaine sans étape';
 }

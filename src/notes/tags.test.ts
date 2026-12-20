@@ -3,7 +3,12 @@ import { countTags, hasTag, parseTags } from './tags';
 
 describe('parseTags', () => {
   it('reads inline tags like Obsidian', () => {
-    expect(parseTags('#projet au début\nUn texte #Sport/vélo, et (#idée).\n- [ ] tâche #travail')).toEqual(['projet', 'Sport/vélo', 'idée', 'travail']);
+    expect(parseTags('#projet au début\nUn texte #Sport/vélo, et (#idée).\n- [ ] tâche #travail')).toEqual([
+      'projet',
+      'Sport/vélo',
+      'idée',
+      'travail',
+    ]);
   });
   it('skips headings, numbers, anchors, links and code', () => {
     const md = '# Titre\n## Sous-titre\nNuméro #2026 et [[Note#Section]] et https://x.fr/a#b\n`#pasuntag`\n```\n#code\n```\nfin #ok';
@@ -23,6 +28,10 @@ describe('hasTag / countTags', () => {
     expect(hasTag(['sport'], 'sport/velo')).toBe(false);
   });
   it('counts notes per tag, most used first', () => {
-    expect(countTags([['b', 'a'], ['A'], ['c']]).map((t) => [t.tag, t.count])).toEqual([['a', 2], ['b', 1], ['c', 1]]);
+    expect(countTags([['b', 'a'], ['A'], ['c']]).map((t) => [t.tag, t.count])).toEqual([
+      ['a', 2],
+      ['b', 1],
+      ['c', 1],
+    ]);
   });
 });

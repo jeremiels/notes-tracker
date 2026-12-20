@@ -57,7 +57,10 @@ export function findTags(doc: PMNode): { from: number; to: number; tag: string }
 }
 
 const decorate = (doc: PMNode) =>
-  DecorationSet.create(doc, findTags(doc).map((t) => Decoration.inline(t.from, t.to, { class: 'nt-tag', 'data-tag': t.tag })));
+  DecorationSet.create(
+    doc,
+    findTags(doc).map((t) => Decoration.inline(t.from, t.to, { class: 'nt-tag', 'data-tag': t.tag })),
+  );
 
 export const Tag = Extension.create<TagOptions>({
   name: 'tag',
@@ -95,11 +98,15 @@ export const Tag = Extension.create<TagOptions>({
         // Not right after a word (`C#`), and not for `# ` headings: a space ends the suggestion.
         allowedPrefixes: [' ', '('],
         items: ({ query }) => (query ? tagItems(query, tags()) : tagItems('', tags())),
-        command: ({ editor, range, props }) =>
-          editor.chain().focus().insertContentAt(range, `#${props.tag} `).run(),
+        command: ({ editor, range, props }) => editor.chain().focus().insertContentAt(range, `#${props.tag} `).run(),
         render: () => {
           let popup: SuggestPopup<Item> | undefined;
-          const show = (p: { editor: import('@tiptap/core').Editor; items: Item[]; clientRect?: (() => DOMRect | null) | null; command: (i: Item) => void }) => {
+          const show = (p: {
+            editor: import('@tiptap/core').Editor;
+            items: Item[];
+            clientRect?: (() => DOMRect | null) | null;
+            command: (i: Item) => void;
+          }) => {
             // Only shown when there is something to suggest, so typing a new tag stays quiet.
             if (!p.items.length) {
               popup?.destroy();

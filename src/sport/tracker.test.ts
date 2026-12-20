@@ -17,11 +17,14 @@ test('parse a tracker note', () => {
   const t = parseTracker('n', 'Pompes.md', md)!;
   assert.equal(t.unit, 'reps');
   assert.equal(t.goal, 100);
-  assert.deepEqual(t.entries.map((e) => [e.date, e.value, e.comment]), [
-    ['2026-12-18', 60, ''],
-    ['2026-12-18', 40, 'soir'],
-    ['2026-12-16', 5.5, 'test'],
-  ]);
+  assert.deepEqual(
+    t.entries.map((e) => [e.date, e.value, e.comment]),
+    [
+      ['2026-12-18', 60, ''],
+      ['2026-12-18', 40, 'soir'],
+      ['2026-12-16', 5.5, 'test'],
+    ],
+  );
   assert.equal(parseTracker('n', 'x', '# Juste une note\n- 18-12-2026 3'), undefined);
 });
 
@@ -44,5 +47,8 @@ test('add entries', () => {
   const older = addEntry(twice, { date: '2026-12-01', value: 1, comment: '' });
   assert.equal(older.split('\n').at(-2), '- 01-12-2026 1');
   const middle = addEntry(older, { date: '2026-12-18', value: 2, comment: '' });
-  assert.deepEqual(parseTracker('n', 'C', middle)!.entries.map((e) => e.value), [3, 2, 5.2, 1]);
+  assert.deepEqual(
+    parseTracker('n', 'C', middle)!.entries.map((e) => e.value),
+    [3, 2, 5.2, 1],
+  );
 });

@@ -10,7 +10,11 @@ export function splitFrontmatter(md: string): { front: string; body: string } {
   return m ? { front: m[0], body: md.slice(m[0].length) } : { front: '', body: md };
 }
 
-const unquote = (s: string) => s.trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+const unquote = (s: string) =>
+  s
+    .trim()
+    .replace(/^(['"])(.*)\1$/, '$2')
+    .trim();
 
 export function getIcon(md: string): string | undefined {
   const m = FRONT.exec(md);

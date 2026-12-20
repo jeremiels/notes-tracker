@@ -25,7 +25,30 @@ export interface Backlink {
 
 /** Tasks, sport trackers, templates, wiki links, tags, searchable text and previews of every note, re-reading only notes whose modified date changed. */
 export class TaskIndex {
-  private byNote = new Map<string, { modified: string; tasks: Task[]; tracker?: Tracker; event?: CulturalEvent; veille?: Bookmark[]; inbox?: Idea[]; habit?: Habit; program?: Program; taskDoc?: boolean; journal?: string; month?: MonthLog & { ym: string }; template?: string; space: Space; excerpt: string; words: number; name: string; links: WikiLink[]; tags: string[]; text: string }>();
+  private byNote = new Map<
+    string,
+    {
+      modified: string;
+      tasks: Task[];
+      tracker?: Tracker;
+      event?: CulturalEvent;
+      veille?: Bookmark[];
+      inbox?: Idea[];
+      habit?: Habit;
+      program?: Program;
+      taskDoc?: boolean;
+      journal?: string;
+      month?: MonthLog & { ym: string };
+      template?: string;
+      space: Space;
+      excerpt: string;
+      words: number;
+      name: string;
+      links: WikiLink[];
+      tags: string[];
+      text: string;
+    }
+  >();
 
   get all(): Task[] {
     return [...this.byNote.values()].flatMap((n) => n.tasks);
@@ -42,12 +65,15 @@ export class TaskIndex {
 
   /** Habits of the space (`habitude::`), by name. */
   habits(space: Space = 'perso'): Habit[] {
-    return [...this.byNote.values()].flatMap((n) => (n.habit && n.space === space ? [n.habit] : [])).sort((a, b) => a.noteName.localeCompare(b.noteName));
+    return [...this.byNote.values()]
+      .flatMap((n) => (n.habit && n.space === space ? [n.habit] : []))
+      .sort((a, b) => a.noteName.localeCompare(b.noteName));
   }
 
   /** Programmes of the space (`modele: programme`), by start day then name. */
   programs(space: Space = 'perso'): Program[] {
-    return [...this.byNote.values()].flatMap((n) => (n.program && n.space === space ? [n.program] : []))
+    return [...this.byNote.values()]
+      .flatMap((n) => (n.program && n.space === space ? [n.program] : []))
       .sort((a, b) => (a.start ?? '9999').localeCompare(b.start ?? '9999') || a.noteName.localeCompare(b.noteName));
   }
 

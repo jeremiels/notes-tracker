@@ -36,7 +36,11 @@ describe('properties', () => {
     expect(setProp('Texte', 'statut', 'En cours')).toBe('---\nstatut: En cours\n---\nTexte');
   });
   it('round-trips through frontmatter()', () => {
-    const fm = frontmatter([['a', ''], ['b', ['x', 'y z']], ['c', '- tiret']]);
+    const fm = frontmatter([
+      ['a', ''],
+      ['b', ['x', 'y z']],
+      ['c', '- tiret'],
+    ]);
     expect(getProps(fm + 'x').get('b')).toEqual(['x', 'y z']);
     expect(getProps(fm + 'x').get('c')).toBe('- tiret');
   });

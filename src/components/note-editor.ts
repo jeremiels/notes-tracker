@@ -76,8 +76,7 @@ export class NoteEditor extends LitElement {
       ],
       content: body,
       contentType: 'markdown',
-      onUpdate: ({ editor }) =>
-        this.dispatchEvent(new CustomEvent('change', { detail: this.front + editor.getMarkdown() })),
+      onUpdate: ({ editor }) => this.dispatchEvent(new CustomEvent('change', { detail: this.front + editor.getMarkdown() })),
     });
   }
 

@@ -28,7 +28,11 @@ export interface SearchHit {
   inTitle: boolean;
 }
 
-const fold = (c: string) => c.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const fold = (c: string) =>
+  c
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
 export const norm = (s: string) => [...s].map(fold).join('');
 
 /**

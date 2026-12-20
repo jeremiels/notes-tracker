@@ -20,7 +20,13 @@ describe('reading list document', () => {
 
   it('parses links, previews and read state', () => {
     expect(parseVeille(doc)).toEqual([
-      { url: 'https://exemple.com/article', added: '2026-12-19', title: 'Un [bon] article', image: 'https://exemple.com/og.jpg', description: 'Une description sur deux lignes.' },
+      {
+        url: 'https://exemple.com/article',
+        added: '2026-12-19',
+        title: 'Un [bon] article',
+        image: 'https://exemple.com/og.jpg',
+        description: 'Une description sur deux lignes.',
+      },
       { url: 'https://exemple.com/autre', added: '2026-12-18', read: '2026-12-19' },
       { url: 'https://fr.wikipedia.org/wiki/Lit_(logiciel)', added: '2026-12-17', title: 'Wiki' },
     ]);

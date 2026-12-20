@@ -63,7 +63,9 @@ export function fromZip(data: Uint8Array): Backup {
     throw new Error("Ce fichier n'est pas un .zip lisible");
   }
   const raw = Object.fromEntries(
-    Object.entries(entries).map(([p, bytes]) => [p.replace(/\\/g, '/'), bytes] as const).filter(([p]) => !p.startsWith('__MACOSX/')),
+    Object.entries(entries)
+      .map(([p, bytes]) => [p.replace(/\\/g, '/'), bytes] as const)
+      .filter(([p]) => !p.startsWith('__MACOSX/')),
   );
   const paths = Object.keys(raw);
   const tops = new Set(paths.map((p) => p.split('/')[0]));

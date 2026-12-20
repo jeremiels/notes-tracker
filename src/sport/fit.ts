@@ -70,7 +70,8 @@ export const sportLabel = (sport: string) => SPORTS[sport] ?? sport.replace(/_/g
 
 const n = (v: number, digits = 1) => v.toLocaleString('fr-FR', { maximumFractionDigits: digits });
 const hm = (min: number) => {
-  const h = Math.floor(min / 60), m = Math.round(min % 60);
+  const h = Math.floor(min / 60),
+    m = Math.round(min % 60);
   return h ? `${h} h ${String(m).padStart(2, '0')}` : `${m} min`;
 };
 

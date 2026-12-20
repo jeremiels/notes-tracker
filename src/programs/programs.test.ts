@@ -47,7 +47,9 @@ describe('parseProgram', () => {
 
   it('dates each week from the start day', () => {
     expect(p.weeks.map((w) => [w.start, w.end])).toEqual([
-      ['2026-12-22', '2026-12-28'], ['2026-12-29', '2027-01-04'], ['2027-01-05', '2027-01-11'],
+      ['2026-12-22', '2026-12-28'],
+      ['2026-12-29', '2027-01-04'],
+      ['2027-01-05', '2027-01-11'],
     ]);
     expect(p.end).toBe('2027-03-12');
   });
@@ -65,7 +67,11 @@ describe('parseProgram', () => {
     const q = parseProgram('q', 'Q', md)!;
     expect(q.start).toBe('2026-12-22');
     expect(q.phases.map((x) => x.name)).toEqual(['Fondations', 'Exposition']);
-    expect(q.weeks.map((w) => [w.n, w.label, w.phase, w.items.length])).toEqual([[1, 'allégée', 0, 1], [2, '', 0, 2], [3, '', 1, 1]]);
+    expect(q.weeks.map((w) => [w.n, w.label, w.phase, w.items.length])).toEqual([
+      [1, 'allégée', 0, 1],
+      [2, '', 0, 2],
+      [3, '', 1, 1],
+    ]);
     expect(q.end).toBe('2027-01-11');
   });
 });
@@ -112,7 +118,11 @@ describe('programBody', () => {
     expect(pastedTitle('# Mon plan\n\n## Semaine 1')).toBe('Mon plan');
   });
   it('keeps the start, end and goal written in a pasted file', () => {
-    const md = programBody({ start: '2026-12-21', goal: '', pasted: '---\nmodele: programme\ndebut: 2026-12-22\nfin: 2027-03-12\nobjectif: Parler\n---\n## Semaine 1\n' });
+    const md = programBody({
+      start: '2026-12-21',
+      goal: '',
+      pasted: '---\nmodele: programme\ndebut: 2026-12-22\nfin: 2027-03-12\nobjectif: Parler\n---\n## Semaine 1\n',
+    });
     expect(md).toBe('---\nmodele: programme\ndebut: 2026-12-22\nobjectif: Parler\nfin: 2027-03-12\n---\n## Semaine 1\n');
   });
 });

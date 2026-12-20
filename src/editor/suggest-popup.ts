@@ -8,7 +8,10 @@ export class SuggestPopup<Item extends { label: string; hint: string }> {
   private active = 0;
   private pick?: (item: Item) => void;
 
-  constructor(host: Element, private empty = 'Aucun résultat') {
+  constructor(
+    host: Element,
+    private empty = 'Aucun résultat',
+  ) {
     this.el.className = 'slash-menu';
     this.el.setAttribute('role', 'listbox');
     host.append(this.el);
@@ -68,4 +71,3 @@ export class SuggestPopup<Item extends { label: string; hint: string }> {
     this.el.remove();
   }
 }
-

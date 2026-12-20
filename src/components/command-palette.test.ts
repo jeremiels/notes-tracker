@@ -28,8 +28,16 @@ describe('filterCommands sections', () => {
 describe('markParts', () => {
   it('splits text around marked ranges', async () => {
     const { markParts } = await import('./command-palette');
-    expect(markParts('une sortie à vélo', [[4, 10], [13, 17]])).toEqual([
-      { text: 'une ', mark: false }, { text: 'sortie', mark: true }, { text: ' à ', mark: false }, { text: 'vélo', mark: true },
+    expect(
+      markParts('une sortie à vélo', [
+        [4, 10],
+        [13, 17],
+      ]),
+    ).toEqual([
+      { text: 'une ', mark: false },
+      { text: 'sortie', mark: true },
+      { text: ' à ', mark: false },
+      { text: 'vélo', mark: true },
     ]);
   });
 });

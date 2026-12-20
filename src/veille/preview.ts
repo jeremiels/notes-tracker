@@ -36,7 +36,9 @@ async function fromMicrolink(url: string): Promise<Preview> {
   const r = await fetch(`https://api.microlink.io/?url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(12000) });
   if (!r.ok) return {};
   const j = (await r.json()) as { status?: string; data?: { title?: string; description?: string; image?: { url?: string } } };
-  return j.status === 'success' && j.data ? pickPreview({ title: j.data.title, description: j.data.description, image: j.data.image?.url }) : {};
+  return j.status === 'success' && j.data
+    ? pickPreview({ title: j.data.title, description: j.data.description, image: j.data.image?.url })
+    : {};
 }
 
 /** Only strings, and only web image URLs, from an answer we don't control. */

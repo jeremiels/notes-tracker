@@ -44,7 +44,10 @@ export class Reminders {
     for (const t of tasks) {
       const at = reminderTime(t, leadMinutes);
       if (at === undefined || at <= now || at - now > HORIZON) continue;
-      this.timers.set(t.key, window.setTimeout(() => void this.ring(t), at - now));
+      this.timers.set(
+        t.key,
+        window.setTimeout(() => void this.ring(t), at - now),
+      );
     }
   }
 

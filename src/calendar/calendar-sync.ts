@@ -105,7 +105,9 @@ export class CalendarSync {
     const path = `/calendars/${encodeURIComponent(cal)}/events`;
     const wanted = new Map(tasks.filter((t) => t.date).map((t) => [t.key, toEvent(t)]));
     const existing = (await this.events(cal)).filter((e) => e.extendedProperties?.private?.ntKey);
-    let created = 0, updated = 0, deleted = 0;
+    let created = 0,
+      updated = 0,
+      deleted = 0;
     for (const e of existing) {
       const key = e.extendedProperties!.private!.ntKey;
       const want = wanted.get(key);

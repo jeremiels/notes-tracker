@@ -63,15 +63,18 @@ function findRecur(body: string): { marker: string; rule: string } | undefined {
  */
 export function cleanTaskMarkers(markdown: string): string {
   if (!/[📅🔁⏰✅]|@(?:fait |rappel )?\d{4}-\d{2}-\d{2}/u.test(markdown)) return markdown;
-  return markdown.split('\n').map((line) => {
-    if (!TASK.test(line)) return line;
-    return line
-      .replace(/📅\uFE0F?\s*/gu, '@')
-      .replace(/🔁\uFE0F?\s*/gu, '@')
-      .replace(/⏰\uFE0F?\s*/gu, '@rappel ')
-      .replace(/✅\uFE0F?\s*(?=\d)/gu, '@fait ')
-      .replace(/(@(?:fait |rappel )?)(\d{4})-(\d{2})-(\d{2})(?!\d)/g, '$1$4-$3-$2');
-  }).join('\n');
+  return markdown
+    .split('\n')
+    .map((line) => {
+      if (!TASK.test(line)) return line;
+      return line
+        .replace(/📅\uFE0F?\s*/gu, '@')
+        .replace(/🔁\uFE0F?\s*/gu, '@')
+        .replace(/⏰\uFE0F?\s*/gu, '@rappel ')
+        .replace(/✅\uFE0F?\s*(?=\d)/gu, '@fait ')
+        .replace(/(@(?:fait |rappel )?)(\d{4})-(\d{2})-(\d{2})(?!\d)/g, '$1$4-$3-$2');
+    })
+    .join('\n');
 }
 
 function hash(s: string): string {
@@ -181,7 +184,11 @@ export function rescheduleTask(markdown: string, line: number, date?: string): s
   const d = DATE.exec(body);
   let next: string;
   if (date) next = d ? body.replace(DATE, (whole, old: string) => whole.replace(old, date)) : `${body.trimEnd()} @${date}`;
-  else next = body.replace(DATE, '').replace(/\s{2,}/g, ' ').trimEnd();
+  else
+    next = body
+      .replace(DATE, '')
+      .replace(/\s{2,}/g, ' ')
+      .trimEnd();
   const reminder = REMIND.exec(body);
   if (date && d && reminder?.[1]) {
     const at = new Date(`${reminder[1]}T12:00:00`);

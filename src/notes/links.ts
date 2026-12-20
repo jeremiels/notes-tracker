@@ -51,18 +51,21 @@ export function parseLinks(markdown: string): WikiLink[] {
 export function renameLinks(markdown: string, from: string, to: string): string {
   const key = from.toLowerCase();
   let fence = false;
-  return markdown.split('\n').map((line) => {
-    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
-    if (fence) return line;
-    return line.replace(WIKI_LINK, (whole, target: string, alias?: string) => {
-      if (linkKey(target) !== key) return whole;
-      const hash = target.indexOf('#');
-      const path = hash < 0 ? target : target.slice(0, hash);
-      const slash = path.lastIndexOf('/');
-      const renamed = `${path.slice(0, slash + 1)}${to}${hash < 0 ? '' : target.slice(hash)}`;
-      return `[[${renamed}${alias === undefined ? '' : `|${alias}`}]]`;
-    });
-  }).join('\n');
+  return markdown
+    .split('\n')
+    .map((line) => {
+      if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+      if (fence) return line;
+      return line.replace(WIKI_LINK, (whole, target: string, alias?: string) => {
+        if (linkKey(target) !== key) return whole;
+        const hash = target.indexOf('#');
+        const path = hash < 0 ? target : target.slice(0, hash);
+        const slash = path.lastIndexOf('/');
+        const renamed = `${path.slice(0, slash + 1)}${to}${hash < 0 ? '' : target.slice(hash)}`;
+        return `[[${renamed}${alias === undefined ? '' : `|${alias}`}]]`;
+      });
+    })
+    .join('\n');
 }
 
 /** The note a link points to: an exact path match first (`Folder/Note`), else the first note with that title. */

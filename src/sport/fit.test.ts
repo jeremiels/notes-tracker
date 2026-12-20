@@ -9,17 +9,20 @@ export function sampleFit(): ArrayBuffer {
   // The SDK's Mesg type is loose at runtime but narrow in its typings.
   const m = (o: object) => o as Parameters<Encoder['onMesg']>[1];
   e.onMesg(Profile.MesgNum.FILE_ID, m({ type: 'activity', manufacturer: 'suunto', product: 0, timeCreated: start, serialNumber: 1234 }));
-  e.onMesg(Profile.MesgNum.SESSION, m({
-    timestamp: new Date(start.getTime() + 1800_000),
-    startTime: start,
-    sport: 'running',
-    totalDistance: 5230,
-    totalTimerTime: 1690,
-    totalElapsedTime: 1800,
-    totalAscent: 42,
-    totalCalories: 410,
-    avgHeartRate: 152,
-  }));
+  e.onMesg(
+    Profile.MesgNum.SESSION,
+    m({
+      timestamp: new Date(start.getTime() + 1800_000),
+      startTime: start,
+      sport: 'running',
+      totalDistance: 5230,
+      totalTimerTime: 1690,
+      totalElapsedTime: 1800,
+      totalAscent: 42,
+      totalCalories: 410,
+      avgHeartRate: 152,
+    }),
+  );
   const bytes = e.close();
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }

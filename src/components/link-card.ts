@@ -31,21 +31,80 @@ export const linkTitle = (b: Bookmark) => b.title ?? `${hostname(b.url)}${pathHi
 function pathHint(url: string) {
   try {
     const p = decodeURIComponent(new URL(url).pathname).replace(/\/$/, '');
-    return p ? ` · ${p.split('/').pop()!.replace(/[-_]+/g, ' ').replace(/\.\w+$/, '')}` : '';
+    return p
+      ? ` · ${p
+          .split('/')
+          .pop()!
+          .replace(/[-_]+/g, ' ')
+          .replace(/\.\w+$/, '')}`
+      : '';
   } catch {
     return '';
   }
 }
 
 export const thumbStyles = css`
-  .thumb { position: relative; display: grid; place-items: center; overflow: hidden; aspect-ratio: 1.91 / 1; border-radius: var(--radius); background: light-dark(hsl(var(--h) 30% 88%), hsl(var(--h) 18% 22%)); }
-  .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .initial { font-size: 2rem; font-weight: 700; letter-spacing: -.03em; color: light-dark(hsl(var(--h) 30% 40%), hsl(var(--h) 30% 70%)); }
-  .play { position: absolute; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: rgb(0 0 0 / .55); color: white; backdrop-filter: blur(4px); }
-  .play .icon { width: 15px; height: 15px; margin-left: 2px; fill: currentColor; }
-  .thumb.loading::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / .28) 50%, transparent 70%); background-size: 250% 100%; animation: shimmer 1.2s linear infinite; }
-  @keyframes shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
-  @media (prefers-reduced-motion: reduce) { .thumb.loading::after { animation: none; opacity: .5; } }
+  .thumb {
+    position: relative;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    aspect-ratio: 1.91 / 1;
+    border-radius: var(--radius);
+    background: light-dark(hsl(var(--h) 30% 88%), hsl(var(--h) 18% 22%));
+  }
+  .thumb img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .initial {
+    font-size: 2rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: light-dark(hsl(var(--h) 30% 40%), hsl(var(--h) 30% 70%));
+  }
+  .play {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: rgb(0 0 0 / 0.55);
+    color: white;
+    backdrop-filter: blur(4px);
+  }
+  .play .icon {
+    width: 15px;
+    height: 15px;
+    margin-left: 2px;
+    fill: currentColor;
+  }
+  .thumb.loading::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.28) 50%, transparent 70%);
+    background-size: 250% 100%;
+    animation: shimmer 1.2s linear infinite;
+  }
+  @keyframes shimmer {
+    from {
+      background-position: 120% 0;
+    }
+    to {
+      background-position: -120% 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .thumb.loading::after {
+      animation: none;
+      opacity: 0.5;
+    }
+  }
 `;
 
 /** The paste field: a pasted link is saved at once, no need to press Enter. */
@@ -66,17 +125,52 @@ export function pasteField(onAdd: (text: string) => boolean, placeholder = 'Coll
   };
   return html`<form class="paste" @submit=${submit}>
     ${icon('link')}
-    <input name="url" type="url" inputmode="url" autocomplete="off" placeholder=${placeholder} aria-label="Lien à mettre de côté" @paste=${paste} />
+    <input
+      name="url"
+      type="url"
+      inputmode="url"
+      autocomplete="off"
+      placeholder=${placeholder}
+      aria-label="Lien à mettre de côté"
+      @paste=${paste}
+    />
     <button class="btn">Ajouter</button>
   </form>`;
 }
 
 export const pasteStyles = css`
-  .paste { display: flex; align-items: center; gap: .5rem; height: 40px; padding: 0 4px 0 12px; border-radius: var(--radius); background: var(--bg-sunken); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--muted); transition: box-shadow var(--fast) var(--ease); }
-  .paste:focus-within { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft); }
-  .paste input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; outline: 0; color: var(--text); }
-  .paste input::placeholder { color: var(--muted); }
-  .paste .btn { height: 30px; }
+  .paste {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 40px;
+    padding: 0 4px 0 12px;
+    border-radius: var(--radius);
+    background: var(--bg-sunken);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    color: var(--muted);
+    transition: box-shadow var(--fast) var(--ease);
+  }
+  .paste:focus-within {
+    box-shadow:
+      inset 0 0 0 1px var(--accent),
+      0 0 0 3px var(--accent-soft);
+  }
+  .paste input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    border: 0;
+    background: none;
+    outline: 0;
+    color: var(--text);
+  }
+  .paste input::placeholder {
+    color: var(--muted);
+  }
+  .paste .btn {
+    height: 30px;
+  }
 `;
 
 /** When a link was saved, from its day: « aujourd’hui », « hier », « il y a 3 j », then the date. */
@@ -86,5 +180,9 @@ export function savedLabel(day: string, today: string): string {
   if (days === 1) return 'hier';
   if (days < 7) return `il y a ${days} j`;
   const d = new Date(`${day}T12:00:00`);
-  return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' }) });
+  return d.toLocaleDateString('fr-FR', {
+    day: 'numeric',
+    month: 'short',
+    ...(day.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' }),
+  });
 }

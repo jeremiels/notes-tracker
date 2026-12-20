@@ -90,15 +90,17 @@ export function parseEvent(noteId: string, noteName: string, markdown: string): 
 
 /** The Markdown of a new event note. */
 export function eventNote(f: EventFields): string {
-  return frontmatter([
-    ['modele', EVENT_TEMPLATE],
-    ['type', f.type],
-    ['date', f.date],
-    ['fin', f.end],
-    ['lieu', f.place],
-    ['statut', f.status],
-    ['lien', f.link],
-  ]) + ['## Infos pratiques', '', '- Horaires, accès, billets', '', '## Souvenirs', '', '- Moments forts, setlist, photos', ''].join('\n');
+  return (
+    frontmatter([
+      ['modele', EVENT_TEMPLATE],
+      ['type', f.type],
+      ['date', f.date],
+      ['fin', f.end],
+      ['lieu', f.place],
+      ['statut', f.status],
+      ['lien', f.link],
+    ]) + ['## Infos pratiques', '', '- Horaires, accès, billets', '', '## Souvenirs', '', '- Moments forts, setlist, photos', ''].join('\n')
+  );
 }
 
 /** Whether the event is over: its last day is before `today`. Undated events never are. */
@@ -112,10 +114,10 @@ export const needsAnswer = (e: CulturalEvent, today: string) => isPast(e, today)
  * An event happening today, or a festival still running, is upcoming.
  */
 export function splitEvents(events: CulturalEvent[], today: string): { upcoming: CulturalEvent[]; past: CulturalEvent[] } {
-  const upcoming = events.filter((e) => !isPast(e, today))
+  const upcoming = events
+    .filter((e) => !isPast(e, today))
     .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.noteName.localeCompare(b.noteName));
-  const past = events.filter((e) => isPast(e, today))
-    .sort((a, b) => b.date.localeCompare(a.date) || a.noteName.localeCompare(b.noteName));
+  const past = events.filter((e) => isPast(e, today)).sort((a, b) => b.date.localeCompare(a.date) || a.noteName.localeCompare(b.noteName));
   return { upcoming, past };
 }
 

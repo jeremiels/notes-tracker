@@ -11,8 +11,8 @@
 /manifest.webmanifest
   Cache-Control: no-cache
 
-# Politique de sécurité du contenu, d'abord en observation (Report-Only) : une violation s'affiche dans la
-# console sans rien bloquer. Une fois vérifiée, renommer l'en-tête en Content-Security-Policy.
+# Politique de sécurité du contenu, appliquée (vérifiée d'abord en Report-Only, sans violation).
+# Une nouvelle origine (script, API, iframe…) doit y être ajoutée, sinon le navigateur la bloque.
 # Le hash est celui du script en ligne d'index.html (thème avant le premier rendu) : src/csp.test.ts vérifie
 # qu'il correspond toujours.
 /*
@@ -22,4 +22,4 @@
   Strict-Transport-Security: max-age=31536000
   Cross-Origin-Opener-Policy: same-origin-allow-popups
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()
-  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-gkLX95vEdIsHsjeBNA+lzFgFoNmgt2Q6ANMDRy4iOhc=' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' https: data: blob:; font-src 'self'; connect-src 'self' https://www.googleapis.com https://accounts.google.com https://api.microlink.io; frame-src https://accounts.google.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-gkLX95vEdIsHsjeBNA+lzFgFoNmgt2Q6ANMDRy4iOhc=' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' https: data: blob:; font-src 'self'; connect-src 'self' https://www.googleapis.com https://accounts.google.com https://api.microlink.io; frame-src https://accounts.google.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'

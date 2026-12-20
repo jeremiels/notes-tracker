@@ -2,7 +2,7 @@ import { LitElement, css, html, nothing } from 'lit';
 import { base } from '../ui/base';
 import { icon } from '../ui/icon';
 import { isoDay } from '../tasks/parse';
-import { quickDates } from './inbox-view';
+import { quickDates } from '../tasks/quick-dates';
 
 /** « Aujourd’hui », « Demain », « lun. 22 déc. », or « Sans date ». Exported for tests. */
 export function whenLabel(date: string | undefined, today = new Date()): string {

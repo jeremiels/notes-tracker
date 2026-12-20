@@ -5,4 +5,5 @@ import './components/app-shell';
 
 applyTheme();
 
-registerSW({ immediate: true });
+// The new version takes over at once (autoUpdate); the app reloads when nothing can be lost.
+registerSW({ immediate: true, onNeedReload: () => document.querySelector('app-shell')?.updateReady() });

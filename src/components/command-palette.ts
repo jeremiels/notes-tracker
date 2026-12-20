@@ -59,6 +59,9 @@ export function filterCommands(commands: Command[], query: string, limit = 50): 
   );
 }
 
+/** Pause in typing before the full-text search runs. */
+const SEARCH_DELAY = 120;
+
 /**
  * Linear-style command palette (Ctrl/⌘ K). Set `commands`, call `show()`.
  * `search`, if set, adds results computed from the query (full-text matches), after the commands.
@@ -70,53 +73,71 @@ export class CommandPalette extends LitElement {
     search: { attribute: false },
     open: { state: true },
     query: { state: true },
+    searched: { state: true },
     active: { state: true },
   };
   declare commands: Command[];
   declare search?: (query: string) => Command[];
-  private cache?: { query: string; commands: Command[]; search?: unknown; results: Command[] };
+  private cache?: { query: string; searched: string; commands: Command[]; search?: unknown; results: Command[] };
   declare open: boolean;
   declare query: string;
+  /** The query the full-text search last ran on: it follows `query` once typing pauses (it reads every note). */
+  declare searched: string;
+  private searchTimer?: number;
   declare active: number;
-  private opener?: Element | null;
 
   constructor() {
     super();
     this.commands = [];
     this.open = false;
     this.query = '';
+    this.searched = '';
     this.active = 0;
   }
 
+  private get dialog() {
+    return this.renderRoot.querySelector('dialog');
+  }
+
+  /**
+   * Opens the palette as a native modal dialog: the page behind is inert, Escape closes it, and the
+   * browser puts the focus back where it was.
+   */
   async show() {
-    this.opener = document.activeElement;
+    if (this.open) return this.renderRoot.querySelector('input')?.focus();
     this.query = '';
+    this.searched = '';
     this.active = 0;
     this.open = true;
     await this.updateComplete;
-    this.renderRoot.querySelector('input')?.focus();
+    const d = this.dialog;
+    if (d && !d.open) d.showModal();
   }
 
   hide() {
     if (!this.open) return;
+    this.dialog?.close();
     this.open = false;
-    (this.opener as HTMLElement | null)?.focus?.();
   }
 
   private get results() {
     const c = this.cache;
-    if (c && c.query === this.query && c.commands === this.commands && c.search === this.search) return c.results;
+    if (c && c.query === this.query && c.searched === this.searched && c.commands === this.commands && c.search === this.search)
+      return c.results;
     const found = filterCommands(this.commands, this.query);
     const shown = new Set(found.map((r) => r.target).filter(Boolean));
-    const extra = this.query.trim().length > 1 ? (this.search?.(this.query) ?? []).filter((r) => !r.target || !shown.has(r.target)) : [];
+    const extra =
+      this.query.trim().length > 1 && this.searched.trim().length > 1
+        ? (this.search?.(this.searched) ?? []).filter((r) => !r.target || !shown.has(r.target))
+        : [];
     const results = [...found, ...extra];
-    this.cache = { query: this.query, commands: this.commands, search: this.search, results };
+    this.cache = { query: this.query, searched: this.searched, commands: this.commands, search: this.search, results };
     return results;
   }
 
   private pick(c: Command | undefined) {
     if (!c) return;
-    this.open = false;
+    this.hide();
     c.run();
   }
 
@@ -125,7 +146,6 @@ export class CommandPalette extends LitElement {
     if (e.key === 'ArrowDown') this.active = n ? (this.active + 1) % n : 0;
     else if (e.key === 'ArrowUp') this.active = n ? (this.active - 1 + n) % n : 0;
     else if (e.key === 'Enter') this.pick(this.results[this.active]);
-    else if (e.key === 'Escape') this.hide();
     else return;
     e.preventDefault();
   }
@@ -139,8 +159,12 @@ export class CommandPalette extends LitElement {
     const results = this.results;
     let section = '';
     return html`
-      <div class="backdrop" @pointerdown=${(e: Event) => e.target === e.currentTarget && this.hide()}>
-        <div class="panel" role="dialog" aria-label="Palette de commandes">
+      <dialog
+        aria-label="Palette de commandes"
+        @close=${() => (this.open = false)}
+        @pointerdown=${(e: Event) => e.target === e.currentTarget && this.hide()}
+      >
+        <div class="panel">
           <label class="search">
             ${icon('search')}
             <input
@@ -149,11 +173,16 @@ export class CommandPalette extends LitElement {
               @input=${(e: Event) => {
                 this.query = (e.target as HTMLInputElement).value;
                 this.active = 0;
+                clearTimeout(this.searchTimer);
+                this.searchTimer = window.setTimeout(() => (this.searched = this.query), SEARCH_DELAY);
               }}
               @keydown=${this.onKey}
               role="combobox"
+              aria-label="Rechercher"
               aria-expanded="true"
               aria-controls="results"
+              aria-activedescendant=${results.length ? `opt-${this.active}` : ''}
+              autofocus
             />
             <kbd>Esc</kbd>
           </label>
@@ -167,6 +196,7 @@ export class CommandPalette extends LitElement {
                 section = c.section;
                 return html`${head}
                   <li
+                    id=${`opt-${i}`}
                     role="option"
                     aria-selected=${i === this.active}
                     class="${i === this.active ? 'active' : ''} ${c.detail ? 'two' : ''}"
@@ -190,23 +220,38 @@ export class CommandPalette extends LitElement {
             )}
           </ul>
         </div>
-      </div>
+      </dialog>
     `;
   }
 
   static styles = [
     base,
     css`
-      .backdrop {
+      /* The dialog covers the viewport; a click on it outside the panel closes it, as on the old backdrop. */
+      dialog {
         position: fixed;
         inset: 0;
-        z-index: 50;
+        width: 100%;
+        height: 100%;
+        max-width: none;
+        max-height: none;
+        margin: 0;
+        border: 0;
+        padding: 14vh 0 0;
+        background: none;
+        color: inherit;
+        overscroll-behavior: contain;
+      }
+      dialog[open] {
         display: flex;
         justify-content: center;
         align-items: flex-start;
-        padding-top: 14vh;
+      }
+      dialog::backdrop {
         background: light-dark(rgb(0 0 0 / 0.18), rgb(0 0 0 / 0.45));
         backdrop-filter: blur(2px);
+        overflow: hidden;
+        overscroll-behavior: contain;
         animation: fade var(--fast) var(--ease);
       }
       .panel {
@@ -353,7 +398,7 @@ export class CommandPalette extends LitElement {
         }
       }
       @media (max-width: 720px) {
-        .backdrop {
+        dialog {
           padding-top: 8px;
         }
         .panel {

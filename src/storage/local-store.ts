@@ -14,13 +14,28 @@ const STORE = 'notes';
 /** Folder paths, kept apart so empty folders survive. */
 const FOLDERS = 'nt.folders';
 
+let db: Promise<IDBDatabase> | undefined;
+
+/** One connection for the whole session (opening one per call cost a round trip on every read at launch). */
 function open(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  return (db ??= new Promise<IDBDatabase>((resolve, reject) => {
     const req = indexedDB.open(DB, 1);
     req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'id' });
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const conn = req.result;
+      // Another tab upgrading the database, or the browser closing it: the next call opens a new one.
+      conn.onversionchange = () => {
+        conn.close();
+        db = undefined;
+      };
+      conn.onclose = () => (db = undefined);
+      resolve(conn);
+    };
     req.onerror = () => reject(req.error);
-  });
+  }).catch((e) => {
+    db = undefined;
+    throw e;
+  }));
 }
 
 async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {

@@ -1,4 +1,3 @@
-import { Decoder, Stream } from '@garmin/fitsdk';
 import { isoDay } from '../tasks/parse';
 
 /**
@@ -28,7 +27,9 @@ interface SessionMesg {
   avgHeartRate?: number;
 }
 
-export function parseFit(bytes: ArrayBuffer): Activity[] {
+/** Reads a FIT file. The Garmin SDK (a third of the app's size) loads on the first import only. */
+export async function parseFit(bytes: ArrayBuffer): Promise<Activity[]> {
+  const { Decoder, Stream } = await import('@garmin/fitsdk');
   const decoder = new Decoder(Stream.fromArrayBuffer(bytes));
   if (!decoder.isFIT()) throw new Error("Ce fichier n'est pas un fichier FIT");
   const { messages, errors } = decoder.read();

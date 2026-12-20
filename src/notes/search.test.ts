@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { searchNotes, searchText, snippet, type SearchDoc } from './search';
+import { norm, searchNotes, searchText, snippet, type SearchDoc } from './search';
 
 const doc = (id: string, title: string, md: string, tags: string[] = []): SearchDoc => ({ id, title, text: searchText(md), tags });
 
@@ -22,6 +22,14 @@ describe('snippet', () => {
   });
 });
 
+describe('norm', () => {
+  it('folds case and accents, composed or not', () => {
+    expect(norm('Été À VÉLO')).toBe('ete a velo');
+    expect(norm('e\u0301te\u0301')).toBe('ete');
+    expect(norm('Œufs')).toBe('œufs');
+  });
+});
+
 describe('searchNotes', () => {
   const docs = [
     doc('1', 'Courses', 'Acheter du pain et des œufs'),
@@ -33,6 +41,10 @@ describe('searchNotes', () => {
     expect(searchNotes(docs, 'sortie velo matin').map((h) => h.id)).toEqual(['3']);
     expect(searchNotes(docs, 'PAIN').map((h) => h.id)).toEqual(['1']);
     expect(searchNotes(docs, 'rien')).toEqual([]);
+  });
+  it('uses the folded text the caller keeps', () => {
+    const kept = docs.map((d) => ({ ...d, folded: { title: norm(d.title), text: norm(d.text) } }));
+    expect(searchNotes(kept, 'sortie velo matin').map((h) => h.id)).toEqual(['3']);
   });
   it('filters by #tag, including nested tags and partial tags while typing', () => {
     expect(searchNotes(docs, '#sport').map((h) => h.id)).toEqual(['2']);

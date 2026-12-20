@@ -22,7 +22,6 @@ export class QuickCapture extends LitElement {
   static properties = { open: { state: true }, space: { attribute: false } };
   declare open: boolean;
   declare space: Space;
-  private opener?: Element | null;
 
   constructor() {
     super();
@@ -36,10 +35,12 @@ export class QuickCapture extends LitElement {
 
   /** Opens the box, with `text` in it if given (else the unsaved draft). */
   async show(text?: string) {
-    if (!this.open) this.opener = document.activeElement;
     if (text !== undefined) localStorage.setItem(DRAFT, text);
     this.open = true;
     await this.updateComplete;
+    // A native modal: the page behind is inert, Escape closes it, the focus goes back where it was.
+    const d = this.renderRoot.querySelector('dialog');
+    if (d && !d.open) d.showModal();
     const area = this.textarea;
     if (!area) return;
     area.value = localStorage.getItem(DRAFT) ?? '';
@@ -50,8 +51,8 @@ export class QuickCapture extends LitElement {
 
   hide() {
     if (!this.open) return;
+    this.renderRoot.querySelector('dialog')?.close();
     this.open = false;
-    (this.opener as HTMLElement | null)?.focus?.();
   }
 
   private get textarea() {
@@ -75,7 +76,7 @@ export class QuickCapture extends LitElement {
     const text = cleanIdea(this.textarea?.value ?? '');
     if (!text) return void this.textarea?.focus();
     localStorage.removeItem(DRAFT);
-    this.open = false;
+    this.hide();
     this.dispatchEvent(new CustomEvent('capture', { detail: text, bubbles: true, composed: true }));
   };
 
@@ -83,20 +84,19 @@ export class QuickCapture extends LitElement {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       this.submit();
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      this.hide();
     }
   };
 
   render() {
     if (!this.open) return nothing;
     return html`
-      <div class="backdrop" @pointerdown=${(e: Event) => e.target === e.currentTarget && this.hide()}>
+      <dialog
+        aria-label="Capture rapide"
+        @close=${() => (this.open = false)}
+        @pointerdown=${(e: Event) => e.target === e.currentTarget && this.hide()}
+      >
         <form
           class="panel"
-          role="dialog"
-          aria-label="Capture rapide"
           @submit=${(e: Event) => {
             e.preventDefault();
             this.submit();
@@ -120,23 +120,38 @@ export class QuickCapture extends LitElement {
             <button class="btn primary">Ajouter</button>
           </div>
         </form>
-      </div>
+      </dialog>
     `;
   }
 
   static styles = [
     base,
     css`
-      .backdrop {
+      /* The dialog covers the viewport; a click on it outside the panel closes it. */
+      dialog {
         position: fixed;
         inset: 0;
-        z-index: 50;
+        width: 100%;
+        height: 100%;
+        max-width: none;
+        max-height: none;
+        margin: 0;
+        border: 0;
+        padding: 18vh 0 0;
+        background: none;
+        color: inherit;
+        overscroll-behavior: contain;
+      }
+      dialog[open] {
         display: flex;
         justify-content: center;
         align-items: flex-start;
-        padding-top: 18vh;
+      }
+      dialog::backdrop {
         background: light-dark(rgb(0 0 0 / 0.18), rgb(0 0 0 / 0.45));
         backdrop-filter: blur(2px);
+        overflow: hidden;
+        overscroll-behavior: contain;
         animation: fade var(--fast) var(--ease);
       }
       .panel {
@@ -237,7 +252,7 @@ export class QuickCapture extends LitElement {
         }
       }
       @media (max-width: 720px) {
-        .backdrop {
+        dialog {
           padding-top: 8px;
         }
         .keys {

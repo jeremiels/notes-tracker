@@ -95,3 +95,35 @@ describe('TaskIndex and monthly logs', () => {
     expect(index.monthLog('Décembre 2026')?.goals.map((g) => g.text)).toEqual(['Lire deux livres']);
   });
 });
+
+describe('TaskIndex cache', () => {
+  it('returns the same lists until a note changes, then fresh ones', () => {
+    const index = new TaskIndex();
+    index.set(meta('A'), '- [ ] Une tâche #projet\n');
+    const tasks = index.all;
+    const tags = index.tagCounts();
+    expect(index.all).toBe(tasks);
+    expect(index.tagCounts()).toBe(tags);
+    const v = index.version;
+    index.set(meta('B'), '- [ ] Une autre #projet\n');
+    expect(index.version).toBeGreaterThan(v);
+    expect(index.all).not.toBe(tasks);
+    expect(index.all).toHaveLength(2);
+    expect(index.tagCounts()).toEqual([expect.objectContaining({ key: 'projet', count: 2 })]);
+    index.delete('B');
+    expect(index.all).toHaveLength(1);
+    index.clear();
+    expect(index.all).toEqual([]);
+  });
+
+  it('finds backlinks and search hits after an edit', () => {
+    const index = new TaskIndex();
+    index.set(meta('Cible'), 'Texte');
+    index.set(meta('Source'), 'Voir [[Cible]]');
+    expect(index.backlinks('Cible', 'Cible.md').map((b) => b.noteId)).toEqual(['Source']);
+    expect(index.search('voir').map((h) => h.id)).toEqual(['Source']);
+    index.set(meta('Source'), 'Plus de lien, été');
+    expect(index.backlinks('Cible', 'Cible.md')).toEqual([]);
+    expect(index.search('ete').map((h) => h.id)).toEqual(['Source']);
+  });
+});

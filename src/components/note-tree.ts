@@ -1,4 +1,5 @@
 import { LitElement, css, html, nothing, type TemplateResult } from 'lit';
+import { repeat } from 'lit/directives/repeat.js';
 import { icon } from '../ui/icon';
 import { base } from '../ui/base';
 import { title, folderOf, type NoteMeta } from '../storage/types';
@@ -228,7 +229,16 @@ export class NoteTree extends LitElement {
 
   private renderChildren(f: FolderNode, depth: number): TemplateResult {
     return html` ${this.editing?.parent === f.path ? this.nameField('', depth) : nothing}
-    ${f.folders.map((c) => this.renderFolder(c, depth))} ${f.notes.map((n) => this.renderNote(n, depth))}
+    ${repeat(
+      f.folders,
+      (c) => c.path,
+      (c) => this.renderFolder(c, depth),
+    )}
+    ${repeat(
+      f.notes,
+      (n) => n.id,
+      (n) => this.renderNote(n, depth),
+    )}
     ${depth > 0 && !f.count && this.editing?.parent !== f.path ? html`<li class="none" style="--depth: ${depth}">Dossier vide</li>` : nothing}`;
   }
 

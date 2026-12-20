@@ -13,6 +13,10 @@ export default {
     const { pathname } = new URL(request.url);
     if (pathname === '/api/preview') {
       if (request.method !== 'GET') return Promise.resolve(new Response('Method Not Allowed', { status: 405 }));
+      // Asked by a page of another site, through a visitor's browser: only the app may use it.
+      // (Browsers send Sec-Fetch-Site; other clients don't, and are not stopped by this.)
+      const site = request.headers.get('sec-fetch-site');
+      if (site && site !== 'same-origin') return Promise.resolve(new Response('Forbidden', { status: 403 }));
       return previewResponse(request.url);
     }
     // Anything else: index.html for the app, like Cloudflare's single-page-application mode.

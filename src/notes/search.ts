@@ -15,6 +15,8 @@ export interface SearchDoc {
   /** Plain text: Markdown markers dropped, front matter values kept. */
   text: string;
   tags: readonly string[];
+  /** `norm(title)` and `norm(text)`, when the caller keeps them (the index folds each note once, not on every keystroke). */
+  folded?: { title: string; text: string };
 }
 
 export interface SearchHit {
@@ -33,7 +35,12 @@ const fold = (c: string) =>
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
-export const norm = (s: string) => [...s].map(fold).join('');
+/** Lower case without accents, for matching. One pass over the whole string: it runs on every note's text. */
+export const norm = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
 
 /**
  * Folds text one character at a time, keeping where each folded character came from,
@@ -126,8 +133,8 @@ export function searchNotes(docs: Iterable<SearchDoc>, query: string, limit = 20
   const hits: (SearchHit & { score: number })[] = [];
   for (const d of docs) {
     if (!tags.every((t) => hasTag(d.tags, t) || d.tags.some((k) => tagKey(k).startsWith(t)))) continue;
-    const title = norm(d.title);
-    const text = norm(d.text);
+    const title = d.folded?.title ?? norm(d.title);
+    const text = d.folded?.text ?? norm(d.text);
     if (!words.every((w) => title.includes(w) || text.includes(w))) continue;
     const inTitle = words.length > 0 && words.every((w) => title.includes(w));
     let score = 0;

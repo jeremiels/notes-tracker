@@ -27,8 +27,16 @@ export default defineConfig({
         importScripts: ['share-target-sw.js'],
         // The link preview endpoint is never answered from the cache or by index.html.
         navigateFallbackDenylist: [/^\/api\//],
-        // Inter: only the Latin subsets are cached for offline use. The SQLite wasm (Health Connect import) too.
-        globPatterns: ['**/*.{js,css,html,svg,wasm}', 'capture-192.png', '**/inter-latin-*.woff2'],
+        // Installed with the app: the code and Inter's Latin subset (French included, œ too).
+        globPatterns: ['**/*.{js,css,html,svg}', 'capture-192.png', 'icon-192.png', 'badge-96.png', '**/inter-latin-opsz-*.woff2'],
+        // Kept once used: the other Inter subsets, and the SQLite wasm (688 KB, only for a Health Connect import).
+        runtimeCaching: [
+          {
+            urlPattern: /\/assets\/.+\.(?:woff2|wasm)$/,
+            handler: 'CacheFirst',
+            options: { cacheName: 'assets-on-demand', expiration: { maxEntries: 20 } },
+          },
+        ],
       },
       manifest: {
         name: 'Notes',
@@ -50,7 +58,15 @@ export default defineConfig({
             files: [{ name: 'file', accept: ['.fit', 'application/vnd.ant.fit', 'application/fit', 'application/octet-stream'] }],
           },
         },
-        icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
+        // Same identity as before (the default id is start_url): installed apps stay the same app.
+        id: '/',
+        scope: '/',
+        icons: [
+          { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+          { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
         // Long press on the app icon (Android) or right click in the taskbar (Windows): straight to quick capture.
         shortcuts: [
           {

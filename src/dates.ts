@@ -32,3 +32,16 @@ export const frListDates = (md: string) =>
   md
     .replace(/^(\s*[-*+]\s+)(\d{4})-(\d{2})-(\d{2})(?=\s|$)/gm, '$1$4-$3-$2')
     .replace(/(@lu\s+)(\d{4})-(\d{2})-(\d{2})(?!\d)/g, '$1$4-$3-$2');
+
+const formats = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * A French date format, made once per set of options: `toLocaleDateString('fr-FR', options)`
+ * builds a new formatter on every call, which adds up on pages that print hundreds of dates.
+ */
+export function frDate(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = JSON.stringify(options);
+  let f = formats.get(key);
+  if (!f) formats.set(key, (f = new Intl.DateTimeFormat('fr-FR', options)));
+  return f;
+}

@@ -20,20 +20,22 @@
   /* Text */
   --text: light-dark(#262823, #ebe5da);
   --text-2: light-dark(#4b4a43, #c2b8bc);
-  --muted: light-dark(#86827a, #92859a);
+  /* Muted text still reaches 4.5:1 (WCAG AA) on every surface, the sidebar included. */
+  --muted: light-dark(#605e57, #9a8ea0);
   /* Colors */
   --accent: light-dark(#2443d6, #7189ff);
   --accent-soft: color-mix(in srgb, var(--accent) 13%, transparent);
   --accent-softer: color-mix(in srgb, var(--accent) 7%, transparent);
   --accent-glow:
     0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), 0 4px 16px color-mix(in srgb, var(--accent) 30%, transparent);
-  --on-accent: #fff;
+  /* Text on an accent fill: white on the deep light-mode accents, ink on the pale dark-mode ones. */
+  --on-accent: light-dark(#fff, #1d1521);
   /* Spaces: perso in terracotta, pro in the ultramarine accent. The active one becomes the accent. */
   --perso: light-dark(#a84a18, #e8925f);
   --pro: light-dark(#2443d6, #7189ff);
   --danger: light-dark(#b4323f, #f0727f);
-  --warning: light-dark(#b47a1c, #e5b04f);
-  --success: light-dark(#3a7a55, #6cc493);
+  --warning: light-dark(#8b5d12, #e5b04f);
+  --success: light-dark(#35724f, #6cc493);
   --plum: light-dark(#6e2c5f, #d197c2);
   --wine: light-dark(#8a2c3b, #ea8c99);
   /* Shape */
@@ -58,7 +60,8 @@
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --fast: 120ms;
   font-family: var(--font);
-  font-size: 14px;
+  /* 14px with the browser's default size, and larger when the user asks for larger text. */
+  font-size: 87.5%;
   font-feature-settings: 'cv11', 'ss01';
   /* Inter's optical size axis: display cuts for big titles, text cuts for body. */
   font-optical-sizing: auto;

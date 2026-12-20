@@ -6,7 +6,7 @@ import { getSpace, type Space } from '../notes/spaces';
 import { excerpt, wordCount } from '../home/stats';
 import { linkKey, parseLinks, type WikiLink } from '../notes/links';
 import { countTags, parseTags, type TagCount } from '../notes/tags';
-import { searchNotes, searchText, type SearchHit } from '../notes/search';
+import { norm, searchNotes, searchText, type SearchDoc, type SearchHit } from '../notes/search';
 import { title } from '../storage/types';
 import { isVeille, parseVeille, type Bookmark } from '../veille/veille';
 import { parseEvent, type CulturalEvent } from '../events/events';
@@ -15,6 +15,12 @@ import { parseHabit, type Habit } from '../habits/habits';
 import { journalDay } from '../journal/daily';
 import { logMonth, parseMonth, type MonthLog } from '../journal/monthly';
 import { parseProgram, stepLines, type Program } from '../programs/programs';
+
+/** Lets input and rendering run before the next piece of work (scheduler.yield where it exists). */
+const yieldToMain = (): Promise<void> => {
+  const s = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
+  return s?.yield ? s.yield() : new Promise((resolve) => setTimeout(resolve, 0));
+};
 
 /** A note that links to another one, with the lines the links sit on. */
 export interface Backlink {
@@ -44,37 +50,68 @@ export class TaskIndex {
       excerpt: string;
       words: number;
       name: string;
-      links: WikiLink[];
+      links: (WikiLink & { key: string })[];
       tags: string[];
       text: string;
+      folded: { title: string; text: string };
     }
   >();
 
-  get all(): Task[] {
-    return [...this.byNote.values()].flatMap((n) => n.tasks);
+  /**
+   * Lists derived from every note, kept until a note changes: the shell reads them on each
+   * render (every keystroke), and the same array back means child views don't re-render.
+   * Callers must not change them in place.
+   */
+  private cache = new Map<string, unknown>();
+  private ver = 0;
+
+  /** Goes up whenever a note is added, changed or removed. */
+  get version(): number {
+    return this.ver;
   }
 
+  private changed() {
+    this.ver++;
+    this.cache.clear();
+  }
+
+  private memo<T>(key: string, make: () => T): T {
+    if (!this.cache.has(key)) this.cache.set(key, make());
+    return this.cache.get(key) as T;
+  }
+
+  get all(): Task[] {
+    return this.memo('all', () => [...this.byNote.values()].flatMap((n) => n.tasks));
+  }
+
+  /** Sport trackers, by name. */
   get trackers(): Tracker[] {
-    return [...this.byNote.values()].flatMap((n) => (n.tracker ? [n.tracker] : []));
+    return this.memo('trackers', () =>
+      [...this.byNote.values()].flatMap((n) => (n.tracker ? [n.tracker] : [])).sort((a, b) => a.noteName.localeCompare(b.noteName)),
+    );
   }
 
   /** Cultural events: notes made from the « Événement » template. */
   get events(): CulturalEvent[] {
-    return [...this.byNote.values()].flatMap((n) => (n.event ? [n.event] : []));
+    return this.memo('events', () => [...this.byNote.values()].flatMap((n) => (n.event ? [n.event] : [])));
   }
 
   /** Habits of the space (`habitude::`), by name. */
   habits(space: Space = 'perso'): Habit[] {
-    return [...this.byNote.values()]
-      .flatMap((n) => (n.habit && n.space === space ? [n.habit] : []))
-      .sort((a, b) => a.noteName.localeCompare(b.noteName));
+    return this.memo(`habits:${space}`, () =>
+      [...this.byNote.values()]
+        .flatMap((n) => (n.habit && n.space === space ? [n.habit] : []))
+        .sort((a, b) => a.noteName.localeCompare(b.noteName)),
+    );
   }
 
   /** Programmes of the space (`modele: programme`), by start day then name. */
   programs(space: Space = 'perso'): Program[] {
-    return [...this.byNote.values()]
-      .flatMap((n) => (n.program && n.space === space ? [n.program] : []))
-      .sort((a, b) => (a.start ?? '9999').localeCompare(b.start ?? '9999') || a.noteName.localeCompare(b.noteName));
+    return this.memo(`programs:${space}`, () =>
+      [...this.byNote.values()]
+        .flatMap((n) => (n.program && n.space === space ? [n.program] : []))
+        .sort((a, b) => (a.start ?? '9999').localeCompare(b.start ?? '9999') || a.noteName.localeCompare(b.noteName)),
+    );
   }
 
   /** Whether the note is a habit: it lives on the Habitudes page, not among the notes. */
@@ -89,8 +126,10 @@ export class TaskIndex {
 
   /** The space's reading list note (`veille::`, with `espace: pro` for pro), the first by name if there are several. */
   veilleId(space: Space = 'perso'): string | undefined {
-    const docs = [...this.byNote].filter(([, n]) => n.veille && n.space === space).sort(([, a], [, b]) => a.name.localeCompare(b.name));
-    return docs[0]?.[0];
+    return this.memo(`veilleId:${space}`, () => {
+      const docs = [...this.byNote].filter(([, n]) => n.veille && n.space === space).sort(([, a], [, b]) => a.name.localeCompare(b.name));
+      return docs[0]?.[0];
+    });
   }
 
   /** Saved links of the space's reading list, newest first as written. */
@@ -101,8 +140,10 @@ export class TaskIndex {
 
   /** The space's Inbox note (`inbox::`, with `espace: pro` for pro), the first by name if there are several. */
   inboxId(space: Space = 'perso'): string | undefined {
-    const docs = [...this.byNote].filter(([, n]) => n.inbox && n.space === space).sort(([, a], [, b]) => a.name.localeCompare(b.name));
-    return docs[0]?.[0];
+    return this.memo(`inboxId:${space}`, () => {
+      const docs = [...this.byNote].filter(([, n]) => n.inbox && n.space === space).sort(([, a], [, b]) => a.name.localeCompare(b.name));
+      return docs[0]?.[0];
+    });
   }
 
   /** Ideas waiting in the space's Inbox, newest first as written. */
@@ -113,8 +154,10 @@ export class TaskIndex {
 
   /** The space's « Tâches » note (front matter `role: taches`), where ideas from the Inbox become tasks. */
   taskDocId(space: Space = 'perso'): string | undefined {
-    const docs = [...this.byNote].filter(([, n]) => n.taskDoc && n.space === space).sort(([, a], [, b]) => a.name.localeCompare(b.name));
-    return docs[0]?.[0];
+    return this.memo(`taskDocId:${space}`, () => {
+      const docs = [...this.byNote].filter(([, n]) => n.taskDoc && n.space === space).sort(([, a], [, b]) => a.name.localeCompare(b.name));
+      return docs[0]?.[0];
+    });
   }
 
   /** Whether the note is a « Tâches » note: its tasks show in the task views, the note itself stays out of the notes. */
@@ -145,23 +188,27 @@ export class TaskIndex {
 
   /** Every note but trackers, habits, the reading list, the Inbox and the « Tâches » notes. */
   private get prose() {
-    return [...this.byNote].filter(([, n]) => !n.tracker && !n.veille && !n.inbox && !n.habit && !n.taskDoc);
+    return this.memo('prose', () => [...this.byNote].filter(([, n]) => !n.tracker && !n.veille && !n.inbox && !n.habit && !n.taskDoc));
   }
 
   /** The space's daily notes by ISO day (journal notes with a `date:`), the first by name when a day has several. */
-  dailyNotes(space: Space = 'perso'): Map<string, string> {
-    const out = new Map<string, string>();
-    const docs = this.prose.filter(([, n]) => n.journal && n.space === space).sort(([, a], [, b]) => a.name.localeCompare(b.name));
-    for (const [id, n] of docs) if (!out.has(n.journal!)) out.set(n.journal!, id);
-    return out;
+  dailyNotes(space: Space = 'perso'): ReadonlyMap<string, string> {
+    return this.memo(`daily:${space}`, () => {
+      const out = new Map<string, string>();
+      const docs = this.prose.filter(([, n]) => n.journal && n.space === space).sort(([, a], [, b]) => a.name.localeCompare(b.name));
+      for (const [id, n] of docs) if (!out.has(n.journal!)) out.set(n.journal!, id);
+      return out;
+    });
   }
 
   /** The space's monthly logs by month ("2026-12"), the first by name when a month has several. */
-  monthlyNotes(space: Space = 'perso'): Map<string, string> {
-    const out = new Map<string, string>();
-    const docs = this.prose.filter(([, n]) => n.month && n.space === space).sort(([, a], [, b]) => a.name.localeCompare(b.name));
-    for (const [id, n] of docs) if (!out.has(n.month!.ym)) out.set(n.month!.ym, id);
-    return out;
+  monthlyNotes(space: Space = 'perso'): ReadonlyMap<string, string> {
+    return this.memo(`monthly:${space}`, () => {
+      const out = new Map<string, string>();
+      const docs = this.prose.filter(([, n]) => n.month && n.space === space).sort(([, a], [, b]) => a.name.localeCompare(b.name));
+      for (const [id, n] of docs) if (!out.has(n.month!.ym)) out.set(n.month!.ym, id);
+      return out;
+    });
   }
 
   /** Goals, tasks and calendar lines of a monthly log. */
@@ -187,9 +234,11 @@ export class TaskIndex {
 
   /** Words written across every note (in one space, if given; trackers and the reading list aside). */
   words(space?: Space): number {
-    let n = 0;
-    for (const [, v] of this.prose) if (!space || v.space === space) n += v.words;
-    return n;
+    return this.memo(`words:${space ?? ''}`, () => {
+      let n = 0;
+      for (const [, v] of this.prose) if (!space || v.space === space) n += v.words;
+      return n;
+    });
   }
 
   /** The note's tags (`#tag` and front matter `tags:`). */
@@ -199,25 +248,31 @@ export class TaskIndex {
 
   /** Every tag in use (in one space, if given), with how many notes carry it. */
   tagCounts(space?: Space): TagCount[] {
-    return countTags(this.prose.filter(([, n]) => !space || n.space === space).map(([, n]) => n.tags));
+    return this.memo(`tags:${space ?? ''}`, () =>
+      countTags(this.prose.filter(([, n]) => !space || n.space === space).map(([, n]) => n.tags)),
+    );
   }
 
   /** Full-text search over every note but data notes (see notes/search.ts). */
   search(query: string, limit?: number): SearchHit[] {
-    const docs = this.prose.map(([id, n]) => ({ id, title: title(n.name), text: n.text, tags: n.tags }));
+    const docs = this.memo('searchDocs', () =>
+      this.prose.map(([id, n]): SearchDoc => ({ id, title: title(n.name), text: n.text, tags: n.tags, folded: n.folded })),
+    );
     return searchNotes(docs, query, limit);
   }
 
   /** Notes linking to the note named `name` (by title, as Obsidian resolves `[[Note]]`), itself excepted. */
   backlinks(noteId: string, name: string): Backlink[] {
     const key = linkKey(name);
-    const out: Backlink[] = [];
-    for (const [id, n] of this.byNote) {
-      if (id === noteId) continue;
-      const contexts = n.links.filter((l) => linkKey(l.target) === key).map((l) => l.context);
-      if (contexts.length) out.push({ noteId: id, noteName: n.name, contexts: [...new Set(contexts)] });
-    }
-    return out.sort((a, b) => a.noteName.localeCompare(b.noteName));
+    return this.memo(`backlinks:${noteId}\n${key}`, () => {
+      const out: Backlink[] = [];
+      for (const [id, n] of this.byNote) {
+        if (id === noteId) continue;
+        const contexts = n.links.filter((l) => l.key === key).map((l) => l.context);
+        if (contexts.length) out.push({ noteId: id, noteName: n.name, contexts: [...new Set(contexts)] });
+      }
+      return out.sort((a, b) => a.noteName.localeCompare(b.noteName));
+    });
   }
 
   /** Updates the index from known content (after an edit), without a read. */
@@ -228,6 +283,7 @@ export class TaskIndex {
     const goals = new Set(month?.goals.map((g) => g.line));
     // A programme's undated checkboxes are its steps, not tasks.
     for (const l of stepLines(markdown)) goals.add(l);
+    const text = searchText(markdown);
     this.byNote.set(note.id, {
       modified: note.modified,
       tasks: parseTasks(note.id, note.name, markdown).filter((t) => !goals.has(t.line)),
@@ -245,28 +301,39 @@ export class TaskIndex {
       excerpt: excerpt(markdown),
       words: wordCount(markdown),
       name: note.name,
-      links: parseLinks(markdown),
+      links: parseLinks(markdown).map((l) => ({ ...l, key: linkKey(l.target) })),
       tags: parseTags(markdown),
-      text: searchText(markdown),
+      text,
+      folded: { title: norm(title(note.name)), text: norm(text) },
     });
+    this.changed();
   }
 
   delete(noteId: string) {
-    this.byNote.delete(noteId);
+    if (this.byNote.delete(noteId)) this.changed();
   }
 
   async refresh(store: NoteStore, notes: NoteMeta[]) {
     const ids = new Set(notes.map((n) => n.id));
-    for (const id of this.byNote.keys()) if (!ids.has(id)) this.byNote.delete(id);
+    for (const id of this.byNote.keys()) if (!ids.has(id)) this.delete(id);
     const stale = notes.filter((n) => this.byNote.get(n.id)?.modified !== n.modified);
     const queue = [...stale];
+    // Parsing hundreds of notes in one go blocks the page: the main thread gets a turn every ~40 ms.
+    let slice = performance.now();
     const worker = async () => {
-      for (let n = queue.shift(); n; n = queue.shift()) this.set(n, await store.read(n.id));
+      for (let n = queue.shift(); n; n = queue.shift()) {
+        this.set(n, await store.read(n.id));
+        if (performance.now() - slice > 40) {
+          await yieldToMain();
+          slice = performance.now();
+        }
+      }
     };
     await Promise.all(Array.from({ length: 4 }, worker));
   }
 
   clear() {
     this.byNote.clear();
+    this.changed();
   }
 }

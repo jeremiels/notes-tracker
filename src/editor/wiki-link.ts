@@ -141,8 +141,15 @@ export const WikiLink = Node.create<WikiLinkOptions>({
   addProseMirrorPlugins() {
     const { notes, onOpen } = this.options;
     const type = this.type;
+    // The known titles, rebuilt only when the list of notes changes (not on every keystroke).
+    let cache: { list: LinkTarget[]; keys: Set<string> } | undefined;
+    const knownKeys = () => {
+      const list = notes();
+      if (cache?.list !== list) cache = { list, keys: new Set(list.map((n) => linkKey(n.title))) };
+      return cache.keys;
+    };
     const missing = (doc: import('@tiptap/pm/model').Node) => {
-      const known = new Set(notes().map((n) => linkKey(n.title)));
+      const known = knownKeys();
       const decos: Decoration[] = [];
       doc.descendants((node, pos) => {
         if (node.type === type && !known.has(linkKey(node.attrs.target)))

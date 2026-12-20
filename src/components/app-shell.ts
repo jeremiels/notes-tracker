@@ -1,3 +1,4 @@
+import { persistStorage } from '../storage/persist';
 import { LitElement, css, html, nothing, unsafeCSS } from 'lit';
 import { CALENDAR_SCOPE, DRIVE_SCOPE, GoogleAuth } from '../auth/google';
 import { FolderStore } from '../storage/folder-store';
@@ -7,7 +8,7 @@ import { DriveStore } from '../storage/drive-store';
 import { LocalStore } from '../storage/local-store';
 import { OfflineStore, type SyncStatus, type SyncedDetail } from '../storage/offline-store';
 import { cleanName, folderOf, title, type NoteMeta, type NoteStore } from '../storage/types';
-import { backupName, collect, fromZip, plan, restore, toZip, type Backup, type RestorePlan } from '../storage/backup';
+import type { Backup, RestorePlan } from '../storage/backup';
 import {
   autoBackupSettings,
   BackupFolder,
@@ -21,7 +22,7 @@ import {
 import { ancestors, baseName, buildTree, joinPath, parentPath, rebase, within, type FolderNode } from '../notes/folders';
 import './note-tree';
 import type { NoteTree } from './note-tree';
-import { CalendarSync } from '../calendar/calendar-sync';
+import { CalendarSync, calendarSignature } from '../calendar/calendar-sync';
 import {
   abandonTask,
   cleanTaskMarkers,
@@ -33,27 +34,22 @@ import {
   skipOccurrence,
   type Task,
 } from '../tasks/parse';
-import './migration-review';
-import { overdueTasks, type Migration } from './migration-review';
+import type { Migration } from './migration-review';
+import { overdueTasks } from '../tasks/overdue';
 import { frDay, frListDates } from '../dates';
 import { Reminders } from '../tasks/reminders';
 import { TaskIndex } from '../tasks/task-index';
-import './note-editor';
 import './task-list';
 import './task-add';
-import './sport-view';
 import './home-view';
-import './events-view';
 import './command-palette';
 import type { CommandPalette, Command } from './command-palette';
 import type { SportView } from './sport-view';
 import { takeSharedFiles, takeSharedLinks, takeSharedTexts } from '../share/shared';
-import './inbox-view';
 import './quick-capture';
 import { CAPTURE_KEY, isCaptureKey, type QuickCapture } from './quick-capture';
 import { DAILY_FOLDER, dailyBody, dailyName, journalDay } from '../journal/daily';
 import { appendEntry, entryLine, type EntryKind } from '../journal/rapid-log';
-import './month-view';
 import type { MonthEntry } from './month-view';
 import { MONTH_FOLDER, MONTH_TEMPLATE, addItem, itemTexts, monthBody, monthName, removeLines, setDayText } from '../journal/monthly';
 
@@ -66,9 +62,6 @@ const isTyping = (e: KeyboardEvent) => {
 };
 const isDailyKey = (e: KeyboardEvent) => e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyJ';
 import { addIdea, appendLine, ideaToNote, newInbox, taskLine, TASK_DOC, removeIdea, stamp, type Idea } from '../inbox/inbox';
-import './veille-view';
-import './habits-view';
-import './programs-view';
 import { PROGRAM_FOLDER, pastedTitle, programBody, type NewProgram } from '../programs/programs';
 import { newHabit, setDone, type Goal, type Habit } from '../habits/habits';
 import { addBookmark, cleanUrl, newVeille, removeBookmark, setRead, urlKey, withPreview, type Bookmark } from '../veille/veille';
@@ -78,7 +71,7 @@ import type { Goals } from './home-view';
 import { addEntry, mergeDaily, newTracker, type Entry, type Tracker } from '../sport/tracker';
 import { icon, iconUrl, isIconName, PAGE_ICONS, type IconName } from '../ui/icon';
 import { base } from '../ui/base';
-import { getIcon, getProps, getTemplateId, setIcon, setProp, visibleProps, type PropValue } from '../notes/frontmatter';
+import { getIcon, getProps, getTemplateId, setIcon, setProp, splitFrontmatter, visibleProps, type PropValue } from '../notes/frontmatter';
 import { TEMPLATES, previewBlocks, templateById, uniqueName, type Field, type Template } from '../notes/templates';
 import './note-properties';
 import './rapid-log';
@@ -105,6 +98,7 @@ const SYNC_DELAY = 5000;
 const REFRESH_EVERY = 30_000;
 const TOAST_DELAY = 8000;
 const NOTICE_DELAY = 4000;
+const ACTION_NOTICE_DELAY = 10_000;
 
 /** "20-12-2026 à 14h05" */
 const lastBackupLabel = (iso: string) => {
@@ -147,6 +141,48 @@ const TAB_DATES: Record<TaskTab, () => string> = {
   review: () => isoDay(),
 };
 const isTaskTab = (v: string): v is TaskTab => (TASK_TABS as readonly string[]).includes(v);
+/** The note editor (TipTap, about a third of the app) loads when a note opens, or once the app is idle. */
+let editorLoad: Promise<unknown> | undefined;
+const loadEditor = () =>
+  (editorLoad ??= import('./note-editor').catch((e: unknown) => {
+    // A failed download (offline before the app was cached): the next note tries again.
+    editorLoad = undefined;
+    throw e;
+  }));
+
+/** Backup and restore (with the zip library) load when used. */
+const loadBackup = () => import('../storage/backup');
+
+/** Pages whose code loads the first time they show (the custom element upgrades once defined). */
+const VIEW_MODULES: Record<string, () => Promise<unknown>> = {
+  month: () => import('./month-view'),
+  habits: () => import('./habits-view'),
+  programs: () => import('./programs-view'),
+  sport: () => import('./sport-view'),
+  review: () => import('./migration-review'),
+  capture: () => import('./inbox-view'),
+  veille: () => import('./veille-view'),
+  events: () => import('./events-view'),
+};
+const viewLoads = new Map<string, Promise<unknown>>();
+const loadView = (view: string | undefined): Promise<unknown> => {
+  const load = view ? VIEW_MODULES[view] : undefined;
+  if (!load) return Promise.resolve();
+  let p = viewLoads.get(view!);
+  if (!p) {
+    p = load().catch((e: unknown) => {
+      viewLoads.delete(view!);
+      throw e;
+    });
+    viewLoads.set(view!, p);
+  }
+  return p;
+};
+
+/** Runs `fn` when the browser is idle (within 5 s), or soon where requestIdleCallback is missing (Safari). */
+const whenIdle = (fn: () => void) =>
+  'requestIdleCallback' in globalThis ? requestIdleCallback(fn, { timeout: 5000 }) : setTimeout(fn, 1000);
+
 /** Pages listed under « Collections » in the sidebar. Each can be hidden in Réglages; Sport and Événements are perso only. */
 const COLLECTIONS: { view: 'habits' | 'programs' | 'sport' | 'events' | 'veille'; icon: IconName; persoOnly?: boolean }[] = [
   { view: 'habits', icon: 'calendar-check' },
@@ -325,6 +361,8 @@ export class AppShell extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     addEventListener('beforeunload', this.onUnload);
+    addEventListener('pagehide', this.onHide);
+    document.addEventListener('visibilitychange', this.onHide);
     addEventListener('pointerdown', this.closePopovers);
     addEventListener('keydown', this.onKey);
     navigator.serviceWorker?.addEventListener('message', this.onWorkerMessage);
@@ -344,7 +382,9 @@ export class AppShell extends LitElement {
       .then(() => this.importShared())
       .then(() => this.openFromUrl())
       .then(() => this.startRouting())
-      .then(() => this.checkBackup());
+      // The launch backup reads every note and zips them: once the page is idle, not while it opens.
+      .then(() => whenIdle(() => void this.checkBackup()))
+      .then(() => whenIdle(() => void loadEditor().catch(() => undefined)));
   }
 
   /** Started from the app icon's « Capturer » shortcut (`/?capture`, `&text=` to fill it in): the box opens at once, before the notes load. */
@@ -568,6 +608,8 @@ export class AppShell extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback();
     removeEventListener('beforeunload', this.onUnload);
+    removeEventListener('pagehide', this.onHide);
+    document.removeEventListener('visibilitychange', this.onHide);
     removeEventListener('pointerdown', this.closePopovers);
     removeEventListener('keydown', this.onKey);
     navigator.serviceWorker?.removeEventListener('message', this.onWorkerMessage);
@@ -584,6 +626,34 @@ export class AppShell extends LitElement {
   private onUnload = (e: BeforeUnloadEvent) => {
     if (this.draft) e.preventDefault();
   };
+
+  /**
+   * The app goes out of sight (another tab or app, the screen locks, the tab closes): the typing
+   * is saved now rather than after SAVE_DELAY, since a mobile OS may kill a background PWA
+   * without warning. A waiting update reloads now, where nobody sees it.
+   */
+  private onHide = (e: Event) => {
+    if (e.type !== 'pagehide' && document.visibilityState !== 'hidden') return;
+    void (this.updateWaiting ? this.reloadSafely() : this.flush());
+  };
+
+  private updateWaiting = false;
+
+  /**
+   * A new version of the app is installed (see main.ts). Reloading straight away would drop the
+   * last keystrokes, so it waits for the app to go out of sight, or for « Recharger ».
+   */
+  updateReady() {
+    this.updateWaiting = true;
+    if (document.visibilityState === 'hidden') return void this.reloadSafely();
+    this.notice = { text: 'Nouvelle version de l’app', action: 'Recharger', run: () => void this.reloadSafely() };
+  }
+
+  /** Reloads once the open note is saved; if the save fails, the page (and the text) stays. */
+  private async reloadSafely() {
+    await this.flush();
+    if (!this.draft) location.reload();
+  }
 
   private async run<T>(fn: () => Promise<T>): Promise<T | undefined> {
     try {
@@ -625,6 +695,7 @@ export class AppShell extends LitElement {
       if (!this.signedIn && !offline) return void (this.blocker = signIn);
       if (offline) this.error = '';
       this.store = this.watchStore(new OfflineStore(drive));
+      void persistStorage();
     } else if (mode === 'folder') {
       const store = picked ?? (await this.run(() => FolderStore.restore().then((r) => r.store ?? r)));
       if (store instanceof FolderStore) this.store = store;
@@ -647,6 +718,7 @@ export class AppShell extends LitElement {
       }
     } else {
       this.store = new LocalStore();
+      void persistStorage();
     }
     await this.refresh();
     const pending = this.pendingUrl;
@@ -717,6 +789,9 @@ export class AppShell extends LitElement {
   private syncUrl(replace?: boolean) {
     if (!this.routed || this.applying || this.blocker) return;
     const { path, key } = this.route;
+    // The tab, the history menu and screen readers say which page this is.
+    const page = this.current ? title(this.current.name) : this.view === 'home' || this.view === 'note' ? '' : VIEW_LABELS[this.view];
+    document.title = page ? `${page} · Notes` : 'Notes';
     const push = replace === undefined ? key !== this.routeKey : !replace;
     this.routeKey = key;
     this.router.go(path, !push);
@@ -727,6 +802,7 @@ export class AppShell extends LitElement {
     const shared = new URLSearchParams(location.search).get('shared');
     if (!shared) return;
     this.router.go(location.pathname, true);
+    if (shared === 'error') return void (this.error = 'Le partage n’a pas pu être reçu. Réessaie depuis l’autre app.');
     if (shared === 'text') {
       const texts = (await this.run(takeSharedTexts)) ?? [];
       await this.showView('capture');
@@ -742,6 +818,7 @@ export class AppShell extends LitElement {
     const files = await this.run(takeSharedFiles);
     if (!files?.length) return;
     await this.showView('sport');
+    await loadView('sport');
     await this.updateComplete;
     await this.shadowRoot!.querySelector<SportView>('sport-view')?.importFileList(files);
   }
@@ -811,7 +888,7 @@ export class AppShell extends LitElement {
 
   private syncIndex() {
     this.tasks = this.index.all;
-    this.trackers = this.index.trackers.sort((a, b) => a.noteName.localeCompare(b.noteName));
+    this.trackers = this.index.trackers;
     this.bookmarks = this.index.bookmarks(this.space);
     this.habits = this.index.habits(this.space);
     this.ideas = this.index.ideas(this.space);
@@ -1003,8 +1080,13 @@ export class AppShell extends LitElement {
   }
 
   /** Pushes dated tasks to Google Calendar, debounced. Only once every note is indexed. */
+  /** The tasks as last sent to the calendar (see calendarSignature). */
+  private syncedTasks = '';
+
   private scheduleSync(delay = SYNC_DELAY) {
     if (!this.signedIn || !settings.calendar) return;
+    // After a local edit (a delay): no dated task changed, nothing to send. A sync re-reads every Drive note first.
+    if (delay && this.syncedTasks === calendarSignature(this.index.all)) return;
     clearTimeout(this.syncTimer);
     this.syncTimer = window.setTimeout(() => void this.syncCalendar(), delay);
   }
@@ -1018,7 +1100,9 @@ export class AppShell extends LitElement {
       await this.flush();
       if (!(await this.reloadNotes())) return void (this.syncState = 'Agenda non synchronisé');
     }
-    const r = await this.run(() => this.calendar.sync(this.store, this.index.all));
+    const tasks = this.index.all;
+    const r = await this.run(() => this.calendar.sync(this.store, tasks));
+    if (r) this.syncedTasks = calendarSignature(tasks);
     this.syncState = r
       ? `Agenda à jour ${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
       : 'Agenda non synchronisé';
@@ -1156,7 +1240,7 @@ export class AppShell extends LitElement {
 
   private async open(note: NoteMeta) {
     await this.flush();
-    const text = await this.run(() => this.store.read(note.id));
+    const [text] = await Promise.all([this.run(() => this.store.read(note.id)), this.run(loadEditor)]);
     if (text === undefined) return;
     // Opening a note of the other space (search, link, calendar) moves there, so the sidebar shows its neighbours.
     if (!this.index.isTracker(note.id) && getSpace(text) !== this.space) this.switchSpace(getSpace(text));
@@ -1544,6 +1628,7 @@ export class AppShell extends LitElement {
     if (!quiet) this.backupDone = '';
     await this.flush();
     const saved = await this.run(async () => {
+      const { backupName, collect, toZip } = await loadBackup();
       const backup = await collect(this.store);
       const name = backupName();
       const zip = toZip(backup, name);
@@ -1629,6 +1714,7 @@ export class AppShell extends LitElement {
     this.backupDone = '';
     await this.flush();
     const read = await this.run(async () => {
+      const { fromZip, plan } = await loadBackup();
       const backup = fromZip(new Uint8Array(await file.arrayBuffer()));
       return { file: file.name, backup, plan: await plan(this.store, backup) };
     });
@@ -1642,6 +1728,7 @@ export class AppShell extends LitElement {
     this.backupBusy = 'Restauration…';
     await this.flush();
     const ok = await this.run(async () => {
+      const { restore } = await loadBackup();
       await restore(this.store, p.backup, p.plan, (done, total) => (this.backupBusy = `Restauration ${done}/${total}…`));
       return true;
     });
@@ -1934,8 +2021,36 @@ export class AppShell extends LitElement {
     return this.shadowRoot?.querySelector<CommandPalette>('command-palette');
   }
 
+  private memos = new Map<string, { deps: unknown[]; value: unknown }>();
+
+  /**
+   * `make()`, run again only when one of `deps` changed (compared by identity). The shell
+   * renders on every keystroke: lists derived from every note are rebuilt only when they change,
+   * and the same array back means the child view doesn't re-render either.
+   */
+  private memo<T>(key: string, deps: unknown[], make: () => T): T {
+    const m = this.memos.get(key);
+    if (m && m.deps.length === deps.length && m.deps.every((d, i) => Object.is(d, deps[i]))) return m.value as T;
+    const value = make();
+    this.memos.set(key, { deps, value });
+    return value;
+  }
+
+  /** The open note's front matter: what its properties, icon, template and space are read from. */
+  private get front(): string {
+    return this.memo('front', [this.content], () => splitFrontmatter(this.content).front);
+  }
+
   /** What the Ctrl+K palette offers: actions, notes, then open tasks. */
   private get commands(): Command[] {
+    return this.memo(
+      'commands',
+      [this.space, this.current, this.view, this.front, this.signedIn, settings.calendar, this.proseNotes, this.index.version, this.tasks],
+      () => this.buildCommands(),
+    );
+  }
+
+  private buildCommands(): Command[] {
     const nav = (v: View, i: IconName): Command => ({
       id: `view:${v}`,
       label: VIEW_LABELS[v],
@@ -2152,7 +2267,9 @@ export class AppShell extends LitElement {
 
   private renderTabbar() {
     const tab = (label: string, name: IconName, active: boolean, run: () => void) =>
-      html`<button class=${active ? 'active' : ''} @click=${run} aria-label=${label}>${icon(name)}<span>${label}</span></button>`;
+      html`<button class=${active ? 'active' : ''} aria-current=${active ? 'page' : nothing} @click=${run} aria-label=${label}>
+        ${icon(name)}<span>${label}</span>
+      </button>`;
     const onView = (v: View) => !this.menu && !this.current && this.view === v;
     return html`<nav class="tabbar" aria-label="Navigation">
       ${tab('Accueil', 'home', onView('home'), () => void this.showView('home'))}
@@ -2166,6 +2283,13 @@ export class AppShell extends LitElement {
     </nav>`;
   }
 
+  willUpdate() {
+    // A note shows (whatever opened it): the editor element must be defined. It upgrades when its code arrives.
+    if (this.current) loadEditor().catch(() => undefined);
+    loadView(this.view).catch(() => undefined);
+    loadView(this.editingData).catch(() => undefined);
+  }
+
   updated(changed: Map<string, unknown>) {
     this.syncUrl();
     if (changed.has('error') && this.error) {
@@ -2174,7 +2298,8 @@ export class AppShell extends LitElement {
     }
     if (changed.has('notice') && this.notice) {
       clearTimeout(this.noticeTimer);
-      this.noticeTimer = window.setTimeout(() => (this.notice = undefined), NOTICE_DELAY);
+      // A notice with an action (« Annuler », « Recharger ») stays long enough to be used.
+      this.noticeTimer = window.setTimeout(() => (this.notice = undefined), this.notice.action ? ACTION_NOTICE_DELAY : NOTICE_DELAY);
     }
   }
 
@@ -2249,6 +2374,10 @@ export class AppShell extends LitElement {
 
   /** The open note's properties: its template's fields, then any other front matter key as text. */
   private get fields(): Field[] {
+    return this.memo('fields', [this.front], () => this.buildFields());
+  }
+
+  private buildFields(): Field[] {
     const props = visibleProps(this.content);
     const own = this.template?.fields ?? [];
     const extra = [...props.keys()]
@@ -2258,7 +2387,7 @@ export class AppShell extends LitElement {
   }
 
   private get template() {
-    return templateById(getTemplateId(this.content) ?? '');
+    return this.memo('template', [this.front], () => templateById(getTemplateId(this.content) ?? ''));
   }
 
   private onProp(e: CustomEvent<{ key: string; value: PropValue }>) {
@@ -2350,17 +2479,35 @@ export class AppShell extends LitElement {
   private get visibleNotes(): NoteMeta[] {
     const f = this.tagFilter;
     const notes = this.spaceNotes;
-    return f ? notes.filter((n) => hasTag(this.index.tags(n.id), f)) : notes;
+    return this.memo('visibleNotes', [notes, f, this.index.version], () =>
+      f ? notes.filter((n) => hasTag(this.index.tags(n.id), f)) : notes,
+    );
   }
 
   /** The sidebar's folders and notes. Empty folders show in both spaces, but not while a tag filters the list. */
   private get tree(): FolderNode {
-    return buildTree(this.visibleNotes, this.folders, this.notes, !this.tagFilter);
+    const visible = this.visibleNotes;
+    return this.memo('tree', [visible, this.folders, this.notes, this.tagFilter], () =>
+      buildTree(visible, this.folders, this.notes, !this.tagFilter),
+    );
+  }
+
+  /** A note's icon in the sidebar tree; a new function only when templates may have changed, so the tree re-renders then. */
+  private get treeGlyph() {
+    return this.memo('treeGlyph', [this.index.version], () => (id: string) => this.noteIcon(this.index.template(id)));
+  }
+
+  /** Lookups handed to views; new functions only when the index changed, so the views re-render then and only then. */
+  private get indexFns() {
+    return this.memo('indexFns', [this.index.version], () => ({
+      spaceOf: (id: string) => this.index.space(id),
+      excerpt: (id: string) => this.index.excerpt(id),
+    }));
   }
 
   /** Folders holding at least one note, hidden ones (sport trackers…) included: they can't be deleted. */
   private get usedFolders(): Set<string> {
-    return new Set(this.notes.flatMap((n) => ancestors(folderOf(n))));
+    return this.memo('usedFolders', [this.notes], () => new Set(this.notes.flatMap((n) => ancestors(folderOf(n)))));
   }
 
   private async newRootFolder() {
@@ -2371,12 +2518,17 @@ export class AppShell extends LitElement {
 
   /** Notes of the active space. */
   private get spaceNotes(): NoteMeta[] {
-    return this.proseNotes.filter((n) => this.index.space(n.id) === this.space);
+    const prose = this.proseNotes;
+    return this.memo('spaceNotes', [prose, this.space, this.index.version], () =>
+      prose.filter((n) => this.index.space(n.id) === this.space),
+    );
   }
 
   /** Tasks of the active space (the home calendar shows both). */
   private get spaceTasks(): Task[] {
-    return this.tasks.filter((t) => this.index.space(t.noteId) === this.space);
+    return this.memo('spaceTasks', [this.tasks, this.space, this.index.version], () =>
+      this.tasks.filter((t) => this.index.space(t.noteId) === this.space),
+    );
   }
 
   /** Shows the other space: its notes, tasks, tags and home, in its color. */
@@ -2466,7 +2618,11 @@ export class AppShell extends LitElement {
 
   private renderSidebar() {
     const navItem = (v: View, name: IconName) =>
-      html` <button class="item ${this.view === v && !this.current ? 'active' : ''}" @click=${() => this.showView(v)}>
+      html` <button
+        class="item ${this.view === v && !this.current ? 'active' : ''}"
+        aria-current=${this.view === v && !this.current ? 'page' : nothing}
+        @click=${() => this.showView(v)}
+      >
         ${icon(name)}<span class="label">${VIEW_LABELS[v]}</span>
         ${this.count(v) ? html`<span class="count">${this.count(v)}</span>` : nothing}
       </button>`;
@@ -2499,11 +2655,20 @@ export class AppShell extends LitElement {
         </button>
         <nav>
           ${navItem('home', 'home')} ${navItem('capture', 'inbox')}
-          <button class="item ${isTaskTab(this.view) && !this.current ? 'active' : ''}" @click=${() => this.showTasks()}>
+          <button
+            class="item ${isTaskTab(this.view) && !this.current ? 'active' : ''}"
+            aria-current=${isTaskTab(this.view) && !this.current ? 'page' : nothing}
+            @click=${() => this.showTasks()}
+          >
             ${icon('list-todo')}<span class="label">Tâches</span>
             ${this.count('today') ? html`<span class="count hot">${this.count('today')}</span>` : nothing}
           </button>
-          <button class="item ${this.journalTab ? 'active' : ''}" @click=${() => this.showJournal()} title=${`Note du jour (${DAILY_KEY})`}>
+          <button
+            class="item ${this.journalTab ? 'active' : ''}"
+            aria-current=${this.journalTab ? 'page' : nothing}
+            @click=${() => this.showJournal()}
+            title=${`Note du jour (${DAILY_KEY})`}
+          >
             ${icon('notebook')}<span class="label">Journal</span>
           </button>
         </nav>
@@ -2560,7 +2725,7 @@ export class AppShell extends LitElement {
                   .currentId=${this.current?.id}
                   .open=${this.openFolders}
                   .used=${this.usedFolders}
-                  .glyph=${(id: string) => this.noteIcon(this.index.template(id))}
+                  .glyph=${this.treeGlyph}
                   .emptyText=${this.tagFilter ? 'Aucune note avec ce tag' : 'Aucune note'}
                   @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
                   @toggle-folder=${(e: CustomEvent<string>) => this.toggleFolder(e.detail)}
@@ -2592,7 +2757,11 @@ export class AppShell extends LitElement {
                 </button>`
               : nothing
           }
-          <button class="item ${this.view === 'settings' && !this.current ? 'active' : ''}" @click=${() => this.showView('settings')}>
+          <button
+            class="item ${this.view === 'settings' && !this.current ? 'active' : ''}"
+            aria-current=${this.view === 'settings' && !this.current ? 'page' : nothing}
+            @click=${() => this.showView('settings')}
+          >
             ${icon('settings')}<span class="label">Réglages</span>
           </button>
           <small class="store">${this.blocker ? 'Stockage non ouvert' : this.store.label}</small>
@@ -2761,6 +2930,7 @@ export class AppShell extends LitElement {
         <note-properties .fields=${this.fields} .values=${visibleProps(this.content)} @prop-change=${this.onProp}></note-properties>
         ${day ? html`<rapid-log @log-entry=${(e: CustomEvent<{ kind: EntryKind; text: string }>) => this.logEntry(day, e.detail)}></rapid-log>` : nothing}
         <note-editor
+          .noteId=${this.current.id}
           .markdown=${this.content}
           ?bujo=${!!day}
           .links=${this.linkTargets}
@@ -2887,7 +3057,7 @@ export class AppShell extends LitElement {
           .tasks=${this.spaceTasks}
           .allTasks=${this.tasks}
           .space=${this.space}
-          .spaceOf=${(id: string) => this.index.space(id)}
+          .spaceOf=${this.indexFns.spaceOf}
           .events=${this.events}
           .dailyNotes=${this.index.dailyNotes(this.space)}
           .dailyKey=${DAILY_KEY}
@@ -2901,8 +3071,8 @@ export class AppShell extends LitElement {
           .loadingLinks=${this.previewing}
           @add-link=${(e: CustomEvent<{ url: string }>) => this.addLink(e.detail.url)}
           @set-goals=${this.setGoals}
-          .noteIcon=${(id: string) => this.noteIcon(this.index.template(id))}
-          .excerpt=${(id: string) => this.index.excerpt(id)}
+          .noteIcon=${this.treeGlyph}
+          .excerpt=${this.indexFns.excerpt}
           @toggle=${this.toggleTask}
           @open-note=${(e: CustomEvent<string>) => this.openById(e.detail)}
           @new-note=${() => this.create()}
@@ -2931,40 +3101,43 @@ export class AppShell extends LitElement {
         ${this.renderTopbar()}
         <div class="scroll">${this.renderMain()}</div>
       </main>
-      ${
-        this.error
-          ? html`<div class="toast" role="alert">
-              ${icon('alert')}<span>${this.error}</span>
-              <button class="icon-btn small" @click=${() => (this.error = '')} aria-label="Fermer">${icon('x')}</button>
-            </div>`
-          : this.notice
-            ? html`<div class="toast notice" role="status">
-                ${icon('check')}<span>${this.notice.text}</span>
-                ${
-                  this.notice.action
-                    ? html`<button
-                        class="link"
-                        @click=${() => {
-                          this.notice?.run?.();
-                          this.notice = undefined;
-                        }}
-                      >
-                        ${this.notice.action}
-                      </button>`
-                    : nothing
-                }
-                <button class="icon-btn small" @click=${() => (this.notice = undefined)} aria-label="Fermer">${icon('x')}</button>
+      <!-- Kept in the page even when empty: screen readers only announce changes inside a live region they already know. -->
+      <div class="live" aria-live="polite">
+        ${
+          this.error
+            ? html`<div class="toast" role="alert">
+                ${icon('alert')}<span>${this.error}</span>
+                <button class="icon-btn small" @click=${() => (this.error = '')} aria-label="Fermer">${icon('x')}</button>
               </div>`
-            : this.backupDue && !this.blocker
-              ? html`<div class="toast notice backup-due" role="status">
-                  ${icon('download')}<span>${reminderText(settings.lastBackup)}</span>
-                  <button class="link" ?disabled=${!!this.backupBusy} @click=${this.backupNow}>
-                    ${this.backupBusy ? 'Sauvegarde…' : 'Sauvegarder'}
-                  </button>
-                  <button class="link muted" @click=${this.backupLater}>Plus tard</button>
+            : this.notice
+              ? html`<div class="toast notice">
+                  ${icon('check')}<span>${this.notice.text}</span>
+                  ${
+                    this.notice.action
+                      ? html`<button
+                          class="link"
+                          @click=${() => {
+                            this.notice?.run?.();
+                            this.notice = undefined;
+                          }}
+                        >
+                          ${this.notice.action}
+                        </button>`
+                      : nothing
+                  }
+                  <button class="icon-btn small" @click=${() => (this.notice = undefined)} aria-label="Fermer">${icon('x')}</button>
                 </div>`
-              : nothing
-      }
+              : this.backupDue && !this.blocker
+                ? html`<div class="toast notice backup-due">
+                    ${icon('download')}<span>${reminderText(settings.lastBackup)}</span>
+                    <button class="link" ?disabled=${!!this.backupBusy} @click=${this.backupNow}>
+                      ${this.backupBusy ? 'Sauvegarde…' : 'Sauvegarder'}
+                    </button>
+                    <button class="link muted" @click=${this.backupLater}>Plus tard</button>
+                  </div>`
+                : nothing
+        }
+      </div>
       ${this.current || this.blocker ? nothing : html`<button class="fab" @click=${() => this.openCapture()} aria-label="Capture rapide">${icon('zap')}</button>`}
       ${this.renderTabbar()}
       <command-palette .commands=${this.commands} .search=${this.searchCommands}></command-palette>
@@ -3565,6 +3738,13 @@ export class AppShell extends LitElement {
       .queue.syncing .icon {
         animation: spin 1s linear infinite;
       }
+      /* Reduced motion: the color says it is saving, the icon stays still. */
+      @media (prefers-reduced-motion: reduce) {
+        .status.saving .icon,
+        .queue.syncing .icon {
+          animation: none;
+        }
+      }
       @keyframes spin {
         to {
           transform: rotate(360deg);
@@ -4074,6 +4254,10 @@ export class AppShell extends LitElement {
       }
 
       /* Toast */
+      /* The live region holds no box of its own (the toasts are fixed), so it takes no grid cell. */
+      .live {
+        position: fixed;
+      }
       .toast {
         position: fixed;
         right: 16px;
@@ -4698,3 +4882,9 @@ export class AppShell extends LitElement {
   ];
 }
 customElements.define('app-shell', AppShell);
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'app-shell': AppShell;
+  }
+}

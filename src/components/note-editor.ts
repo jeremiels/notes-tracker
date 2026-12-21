@@ -1,10 +1,11 @@
 import { LitElement, html } from 'lit';
 import { Editor } from '@tiptap/core';
-import StarterKit from '@tiptap/starter-kit';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { Placeholder } from '@tiptap/extensions';
 import { Markdown } from '@tiptap/markdown';
 import { SlashMenu } from './slash-menu';
+import { Kit } from '../editor/kit';
+import { Raw, keepWordUnderscores } from '../editor/raw';
 import { Callout } from '../editor/callout';
 import { BlockHandle } from '../editor/block-handle';
 import { splitFrontmatter } from '../notes/frontmatter';
@@ -80,7 +81,8 @@ export class NoteEditor extends LitElement {
     this.editor = new Editor({
       element: this.querySelector<HTMLElement>('.nt-editor')!,
       extensions: [
-        StarterKit.configure({ blockquote: false }),
+        Kit.configure({ blockquote: false }),
+        Raw,
         Callout,
         TaskList,
         TaskItem.configure({ nested: true }),
@@ -114,6 +116,7 @@ export class NoteEditor extends LitElement {
         this.dispatchEvent(new CustomEvent('change', { detail: this.emitted }));
       },
     });
+    keepWordUnderscores(this.editor);
   }
 
   updated(changed: Map<string, unknown>) {

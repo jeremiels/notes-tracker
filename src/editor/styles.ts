@@ -159,6 +159,18 @@ export const editorStyles = css`
     padding: 0;
     font-size: inherit;
   }
+  /* Markdown kept as written (HTML, footnotes, math…): its source, quieter than code. */
+  .nt-editor .nt-raw {
+    font-family: var(--mono);
+    font-size: 0.85em;
+    color: var(--muted);
+  }
+  .nt-editor pre.nt-raw {
+    padding: 6px 10px;
+    margin: 0.6em 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
   /* Tables (GFM): the first row is the header. Wide tables scroll inside their wrapper. */
   .nt-editor .tableWrapper {
     overflow-x: auto;

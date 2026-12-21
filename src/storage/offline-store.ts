@@ -11,8 +11,11 @@ import { title, type Config, type NoteMeta, type NoteStore } from './types';
  *
  * - A note created offline gets a temporary id (`local-…`), mapped to its Drive id once sent;
  *   the old id keeps working.
- * - A queued change to a note that was changed on another device meanwhile does not overwrite
- *   it: it is saved as a copy « Titre (conflit JJ-MM-AAAA HHhMM) » next to it.
+ * - Every change of a note's text goes through the queue, online too: it is on the device before it
+ *   is sent. A change made while the note is being sent waits behind it, never lost nor sent out of order.
+ * - A change to a note that was changed on another device meanwhile does not overwrite it: it is
+ *   saved as a copy « Titre (conflit JJ-MM-AAAA HHhMM) » next to it. « Changed » is about the text:
+ *   each queued change keeps the text it was made from, compared with the one on Drive.
  * - A note deleted on Drive meanwhile is created again with the queued text.
  * - Attachments (images) are kept on the device once seen or added: a path never changes what it
  *   points to (see attachments.ts), so the kept copy is always right.
@@ -27,9 +30,13 @@ export interface Kv {
 }
 
 export type Op =
-  | { kind: 'create'; id: string; name: string; folder: string }
-  /** `base`: the note's Drive date before the change, to spot a change made elsewhere. */
-  | { kind: 'write'; id: string; base?: string }
+  /** `content`: the text to send (queues kept by older versions don't have it: the device copy is sent). */
+  | { kind: 'create'; id: string; name: string; folder: string; content?: string }
+  /**
+   * `from`: the text the change was made from, to spot a change made elsewhere. `base`: the Drive date
+   * of that text when known: the same date on Drive spares reading the text again.
+   */
+  | { kind: 'write'; id: string; content?: string; from?: string; base?: string }
   | { kind: 'rename'; id: string; name: string }
   | { kind: 'move'; id: string; folder: string }
   | { kind: 'remove'; id: string }
@@ -49,7 +56,7 @@ export interface SyncedDetail {
   /** Temporary id → Drive id, for notes created offline. */
   remapped: Record<string, string>;
   /** Notes changed elsewhere meanwhile (`id`, which now holds the other device's text) and the copy holding the queued text. */
-  conflicts: { id: string; copy: string }[];
+  conflicts: { id: string; copy: string; copyId: string }[];
 }
 
 interface State {
@@ -79,6 +86,10 @@ export class OfflineStore extends EventTarget implements NoteStore {
   private cached = false;
   private loaded: Promise<void>;
   private chain: Promise<void> = Promise.resolve();
+  /** The change being sent: still in the queue (the app may close), but no longer to be changed. */
+  private sending?: Op;
+  /** A note's text on its way to Drive while nothing else waits (see `write`). */
+  private direct?: Promise<void>;
   /** The inner store reads its folder tree once before the first queued change (Drive needs it to move notes). */
   private walked = false;
 
@@ -138,21 +149,32 @@ export class OfflineStore extends EventTarget implements NoteStore {
     return this.online() && this.queue.length === 0;
   }
 
+  /** The kept notes and queue are read, and a text being sent has arrived: other changes needn't be queued behind it. */
+  private async ready() {
+    await this.loaded;
+    await this.direct;
+  }
+
   private metaFor(callerId: string, id: string): NoteMeta {
     return { ...this.notes.get(id)!, id: callerId };
   }
 
   /** Sends the queued changes, in order. Safe to call any time; calls run one after the other. */
   sync(): Promise<void> {
-    this.chain = this.chain.then(() => this.drain()).catch(() => {});
+    return this.send();
+  }
+
+  /** `quiet`: an ordinary save, which the app already shows as such: no « sending » status. */
+  private send(quiet = false): Promise<void> {
+    this.chain = this.chain.then(() => this.drain(quiet)).catch(() => {});
     return this.chain;
   }
 
-  private async drain() {
+  private async drain(quiet: boolean) {
     await this.loaded;
     if (!this.queue.length) return this.setStatus('ok');
     if (!this.online()) return this.setStatus('offline');
-    this.setStatus('syncing');
+    if (!quiet) this.setStatus('syncing');
     const detail: SyncedDetail = { remapped: {}, conflicts: [] };
     try {
       if (!this.walked) {
@@ -160,11 +182,16 @@ export class OfflineStore extends EventTarget implements NoteStore {
         this.walked = true;
       }
       while (this.queue.length) {
-        await this.apply(this.queue[0], detail);
-        this.queue.shift();
+        const op = this.queue[0];
+        this.sending = op;
+        await this.apply(op, detail);
+        this.sending = undefined;
+        // By identity: the queue may have changed while it was sent.
+        this.queue = this.queue.filter((o) => o !== op);
         await this.save();
       }
     } catch (e) {
+      this.sending = undefined;
       this.failed(e);
       await this.save();
       return this.announce(detail);
@@ -183,8 +210,8 @@ export class OfflineStore extends EventTarget implements NoteStore {
     const content = await this.kv.get<string>(this.body(from));
     if (content !== undefined) await this.kv.set(this.body(meta.id), content);
     await this.kv.del(this.body(from));
-    this.notes.delete(from);
-    this.notes.set(meta.id, meta);
+    // Deleted while it was being sent: it stays out of the list, its removal is next in the queue.
+    if (this.notes.delete(from)) this.notes.set(meta.id, meta);
     for (const [k, v] of Object.entries(this.aliases)) if (v === from) this.aliases[k] = meta.id;
     this.aliases[from] = meta.id;
     for (const op of this.queue) if (hasId(op) && op.id === from) op.id = meta.id;
@@ -192,36 +219,73 @@ export class OfflineStore extends EventTarget implements NoteStore {
     detail.remapped[from] = meta.id;
   }
 
+  /** After a note's text was sent: a change of it still waiting was made from this text. */
+  private async sent(id: string, meta: NoteMeta, md: string) {
+    const next = this.waiting(id, 'write');
+    if (next) {
+      next.from = md;
+      next.base = meta.modified;
+    } else await this.kv.set(this.seen(id), meta.modified);
+  }
+
+  /**
+   * The note's text on Drive when it isn't the one the change was made from, so was changed elsewhere.
+   * A text equal to the one to send is no conflict: it was sent before, and the answer got lost.
+   */
+  private async changedElsewhere(op: Extract<Op, { kind: 'write' }>, md: string, remote: NoteMeta): Promise<string | undefined> {
+    if (remote.modified === op.base) return undefined;
+    if (op.from === undefined && op.base === undefined) return undefined;
+    const text = await this.inner.read(op.id);
+    return text === op.from || text === md ? undefined : text;
+  }
+
+  /** The change is saved as a copy next to the note, which keeps the other device's text. */
+  private async divert(op: Extract<Op, { kind: 'write' }>, md: string, remote: NoteMeta, text: string, detail: SyncedDetail) {
+    const { id } = op;
+    const folder = remote.folder ?? this.notes.get(id)?.folder;
+    const copy = await this.inner.create(conflictName(remote.name, this.now()), md, folder ?? '');
+    this.notes.set(copy.id, copy);
+    // What was typed since goes on in the copy.
+    const next = this.waiting(id, 'write');
+    if (next) next.id = copy.id;
+    op.id = copy.id;
+    if (this.notes.has(id)) this.notes.set(id, { ...remote, folder });
+    detail.conflicts.push({ id, copy: copy.name, copyId: copy.id });
+    await Promise.all([
+      this.kv.set(this.body(copy.id), next?.content ?? md),
+      this.kv.set(this.body(id), text),
+      this.kv.set(this.seen(id), remote.modified),
+    ]);
+    await this.sent(copy.id, copy, md);
+  }
+
   private async apply(op: Op, detail: SyncedDetail) {
-    const content = async (id: string) => (await this.kv.get<string>(this.body(id))) ?? '';
+    const content = async (o: { id: string; content?: string }) => o.content ?? (await this.kv.get<string>(this.body(o.id))) ?? '';
     switch (op.kind) {
       case 'create': {
-        const meta = await this.inner.create(op.name, await content(op.id), op.folder);
+        const md = await content(op);
+        const meta = await this.inner.create(op.name, md, op.folder);
         await this.remap(op.id, meta, detail);
-        return;
+        return this.sent(meta.id, meta, md);
       }
       case 'write': {
         const local = this.notes.get(op.id);
-        const md = await content(op.id);
-        const recreate = async () =>
-          this.remap(op.id, await this.inner.create(local?.name ?? 'Sans titre', md, local?.folder ?? ''), detail);
-        if (op.base && this.inner.stat) {
+        const md = await content(op);
+        const recreate = async () => {
+          const meta = await this.inner.create(local?.name ?? 'Sans titre', md, local?.folder ?? '');
+          await this.remap(op.id, meta, detail);
+          await this.sent(meta.id, meta, md);
+        };
+        if (this.inner.stat) {
           const remote = await this.inner.stat(op.id);
           if (!remote) return recreate();
-          if (remote.modified !== op.base) {
-            const copy = await this.inner.create(conflictName(remote.name, this.now()), md, remote.folder ?? local?.folder ?? '');
-            this.notes.set(copy.id, copy);
-            await this.kv.set(this.body(copy.id), md);
-            // The note keeps the other device's text: read it again from Drive.
-            this.notes.set(op.id, { ...remote, folder: remote.folder ?? local?.folder });
-            await this.kv.del(this.body(op.id));
-            detail.conflicts.push({ id: op.id, copy: copy.name });
-            return;
-          }
+          const text = await this.changedElsewhere(op, md, remote);
+          if (text !== undefined) return this.divert(op, md, remote, text, detail);
         }
         try {
           const meta = await this.inner.write(op.id, md);
-          this.notes.set(op.id, { ...meta, folder: meta.folder ?? local?.folder });
+          if (this.notes.has(op.id)) this.notes.set(op.id, { ...meta, folder: meta.folder ?? local?.folder });
+          await this.sent(op.id, meta, md);
         } catch (e) {
           if (!notFound(e)) throw e;
           await recreate();
@@ -232,7 +296,10 @@ export class OfflineStore extends EventTarget implements NoteStore {
       case 'move':
       case 'remove':
         try {
-          if (op.kind === 'remove') return void (await this.inner.remove(op.id));
+          if (op.kind === 'remove') {
+            this.notes.delete(op.id);
+            return void (await this.inner.remove(op.id));
+          }
           const meta = op.kind === 'rename' ? await this.inner.rename(op.id, op.name) : await this.inner.move(op.id, op.folder);
           if (meta.id !== op.id) await this.remap(op.id, meta, detail);
           else this.notes.set(op.id, meta);
@@ -261,18 +328,37 @@ export class OfflineStore extends EventTarget implements NoteStore {
     return this.queue.filter((op) => hasId(op) && op.id === id);
   }
 
+  /** The note's queued change of one of these kinds, not being sent yet: it can still be changed. */
+  private waiting<K extends Extract<Op, { id: string }>['kind']>(id: string, ...kinds: K[]): Extract<Op, { kind: K }> | undefined {
+    return this.queuedFor(id).find((op) => op !== this.sending && (kinds as string[]).includes(op.kind)) as
+      | Extract<Op, { kind: K }>
+      | undefined;
+  }
+
+  private textQueued(id: string) {
+    return this.queuedFor(id).some((op) => op.kind === 'create' || op.kind === 'write');
+  }
+
   async list() {
     await this.loaded;
     await this.sync();
     if (this.live()) {
       try {
-        const notes = await this.inner.list();
+        const listed = await this.inner.list();
         this.walked = true;
-        await this.prune(notes);
-        this.notes = new Map(notes.map((n) => [n.id, n]));
+        const notes = new Map(listed.map((n) => [n.id, n]));
+        // Changed here while Drive was answering: Drive doesn't know yet.
+        for (const op of this.queue) {
+          if (!hasId(op)) continue;
+          const mine = this.notes.get(op.id);
+          if (mine) notes.set(op.id, mine);
+          else notes.delete(op.id);
+        }
+        this.notes = notes;
+        await this.prune();
         await this.save();
-        this.setStatus('ok');
-        return notes;
+        if (!this.queue.length) this.setStatus('ok');
+        return [...notes.values()];
       } catch (e) {
         if (!this.cached) throw e;
         this.failed(e);
@@ -283,17 +369,16 @@ export class OfflineStore extends EventTarget implements NoteStore {
   }
 
   /** Forgets the kept text of notes no longer on Drive. */
-  private async prune(notes: NoteMeta[]) {
-    const ids = new Set(notes.map((n) => n.id));
+  private async prune() {
     for (const prefix of [this.key('body:'), this.key('seen:')]) {
       for (const k of await this.kv.keys(prefix)) {
-        if (!ids.has(k.slice(prefix.length))) await this.kv.del(k);
+        if (!this.notes.has(k.slice(prefix.length))) await this.kv.del(k);
       }
     }
   }
 
   async folders() {
-    await this.loaded;
+    await this.ready();
     if (this.live()) {
       try {
         this.folderList = await this.inner.folders();
@@ -310,8 +395,7 @@ export class OfflineStore extends EventTarget implements NoteStore {
   async read(callerId: string) {
     await this.loaded;
     const id = this.resolve(callerId);
-    const changed = this.queuedFor(id).some((op) => op.kind === 'create' || op.kind === 'write');
-    if (!changed && this.online()) {
+    if (!this.textQueued(id) && this.online()) {
       // Unchanged on Drive since it was read: the kept copy, without a download (every note is read at launch).
       const modified = this.notes.get(id)?.modified;
       if (modified && (await this.kv.get<string>(this.seen(id))) === modified) {
@@ -320,8 +404,9 @@ export class OfflineStore extends EventTarget implements NoteStore {
       }
       try {
         const md = await this.inner.read(id);
-        await this.kv.set(this.body(id), md);
-        if (modified) await this.kv.set(this.seen(id), modified);
+        // Changed here during the download: that text is the note's now, not the downloaded one.
+        if (this.textQueued(id) || this.notes.get(id)?.modified !== modified) return (await this.kv.get<string>(this.body(id))) ?? md;
+        await Promise.all([this.kv.set(this.body(id), md), modified && this.kv.set(this.seen(id), modified)]);
         return md;
       } catch (e) {
         if (notFound(e)) throw e;
@@ -334,12 +419,12 @@ export class OfflineStore extends EventTarget implements NoteStore {
   }
 
   async create(name: string, content: string, folder = '') {
-    await this.loaded;
+    await this.ready();
     if (this.live()) {
       try {
         const meta = await this.inner.create(name, content, folder);
         this.notes.set(meta.id, meta);
-        await this.kv.set(this.body(meta.id), content);
+        await Promise.all([this.kv.set(this.body(meta.id), content), this.kv.set(this.seen(meta.id), meta.modified)]);
         await this.save();
         return meta;
       } catch (e) {
@@ -355,34 +440,40 @@ export class OfflineStore extends EventTarget implements NoteStore {
     };
     this.notes.set(meta.id, meta);
     await this.kv.set(this.body(meta.id), content);
-    this.enqueue({ kind: 'create', id: meta.id, name, folder });
+    this.enqueue({ kind: 'create', id: meta.id, name, folder, content });
     if (folder) this.addFolders(folder);
     await this.save();
     this.pendingStatus();
     return meta;
   }
 
-  async write(callerId: string, content: string) {
+  async write(callerId: string, content: string, base?: string) {
     await this.loaded;
     const id = this.resolve(callerId);
+    const [kept, seen] = await Promise.all([this.kv.get<string>(this.body(id)), this.kv.get<string>(this.seen(id))]);
+    // From here to the queue without waiting: a change can't slip in between.
+    const live = this.live();
     const known = this.notes.get(id);
-    await this.kv.set(this.body(id), content);
-    if (this.live()) {
-      try {
-        const meta = await this.inner.write(id, content);
-        this.notes.set(id, { ...meta, folder: meta.folder ?? known?.folder });
-        await this.save();
-        return this.metaFor(callerId, id);
-      } catch (e) {
-        this.failed(e);
-      }
+    const before = this.queuedFor(id).findLast((op) => op.kind === 'create' || op.kind === 'write');
+    let op = this.waiting(id, 'create', 'write');
+    if (op) op.content = content;
+    else {
+      // Behind a text being sent, this one was made from it; else from `base`, or the text last read.
+      const from = before && 'content' in before ? before.content : (base ?? kept);
+      op = { kind: 'write', id, content, from, base: from === kept ? seen : undefined };
+      this.enqueue(op);
     }
-    if (!this.queuedFor(id).some((op) => op.kind === 'create' || op.kind === 'write'))
-      this.enqueue({ kind: 'write', id, base: known?.modified });
     this.notes.set(id, { id, name: known?.name ?? `${id}.md`, folder: known?.folder ?? '', modified: this.now().toISOString() });
-    await this.save();
-    this.pendingStatus();
-    return this.metaFor(callerId, id);
+    await Promise.all([this.kv.set(this.body(id), content), this.save()]);
+    if (live) {
+      const direct = this.send(true);
+      this.direct = direct;
+      await direct;
+      if (this.direct === direct) this.direct = undefined;
+    } else this.pendingStatus();
+    // Changed elsewhere meanwhile: the text went to a copy.
+    const now = this.resolve(callerId);
+    return op.id !== now && this.notes.has(op.id) ? this.notes.get(op.id)! : this.metaFor(callerId, now);
   }
 
   /** After a change was queued: shows it, and sends it now if the network seems there (not after a Drive refusal: that retries later). */
@@ -405,15 +496,15 @@ export class OfflineStore extends EventTarget implements NoteStore {
   }
 
   async rename(callerId: string, name: string) {
-    await this.loaded;
+    await this.ready();
     const id = this.resolve(callerId);
     const r = await this.attempt(() => this.inner.rename(id, name));
     const known = this.notes.get(id);
     if (r.done) this.notes.set(id, { ...r.value, folder: r.value.folder ?? known?.folder });
     else {
       const fileName = name.toLowerCase().endsWith('.md') ? name : `${name}.md`;
-      const create = this.queuedFor(id).find((op) => op.kind === 'create' || op.kind === 'rename') as { name: string } | undefined;
-      if (create) create.name = fileName;
+      const pending = this.waiting(id, 'create', 'rename');
+      if (pending) pending.name = fileName;
       else this.enqueue({ kind: 'rename', id, name: fileName });
       this.notes.set(id, { ...known, id, name: fileName, modified: this.now().toISOString() });
       this.pendingStatus();
@@ -423,7 +514,7 @@ export class OfflineStore extends EventTarget implements NoteStore {
   }
 
   async move(callerId: string, folder: string) {
-    await this.loaded;
+    await this.ready();
     const id = this.resolve(callerId);
     const r = await this.attempt(() => this.inner.move(id, folder));
     if (r.done) {
@@ -433,7 +524,7 @@ export class OfflineStore extends EventTarget implements NoteStore {
       await this.save();
       return r.value.id === id ? this.metaFor(callerId, id) : r.value;
     }
-    const pending = this.queuedFor(id).find((op) => op.kind === 'create' || op.kind === 'move') as { folder: string } | undefined;
+    const pending = this.waiting(id, 'create', 'move');
     if (pending) pending.folder = folder;
     else this.enqueue({ kind: 'move', id, folder });
     this.notes.set(id, { ...this.notes.get(id)!, folder });
@@ -444,11 +535,11 @@ export class OfflineStore extends EventTarget implements NoteStore {
   }
 
   async remove(callerId: string) {
-    await this.loaded;
+    await this.ready();
     const id = this.resolve(callerId);
     const r = await this.attempt(() => this.inner.remove(id));
-    const createdHere = this.queuedFor(id).some((op) => op.kind === 'create');
-    this.queue = this.queue.filter((op) => !(hasId(op) && op.id === id));
+    const createdHere = !!this.waiting(id, 'create');
+    this.queue = this.queue.filter((op) => op === this.sending || !(hasId(op) && op.id === id));
     if (!r.done && !createdHere) this.enqueue({ kind: 'remove', id });
     this.notes.delete(id);
     await this.kv.del(this.body(id));
@@ -462,7 +553,7 @@ export class OfflineStore extends EventTarget implements NoteStore {
   }
 
   async createFolder(path: string) {
-    await this.loaded;
+    await this.ready();
     const r = await this.attempt(() => this.inner.createFolder(path));
     this.addFolders(path);
     if (!r.done && !this.queue.some((op) => op.kind === 'folder' && op.path === path)) {
@@ -493,7 +584,7 @@ export class OfflineStore extends EventTarget implements NoteStore {
   }
 
   async writeAttachment(path: string, data: Blob) {
-    await this.loaded;
+    await this.ready();
     if (!this.inner.writeAttachment) throw new Error('Ce stockage ne garde pas les images');
     await this.kv.set(this.file(path), data);
     const r = await this.attempt(() => this.inner.writeAttachment!(path, data));
@@ -519,7 +610,7 @@ export class OfflineStore extends EventTarget implements NoteStore {
 
   /** The attachments on Drive and those still waiting on the device. */
   async listAttachments() {
-    await this.loaded;
+    await this.ready();
     const prefix = this.file('');
     const kept = (await this.kv.keys(prefix)).map((k) => k.slice(prefix.length));
     let remote: string[] = [];
@@ -535,7 +626,7 @@ export class OfflineStore extends EventTarget implements NoteStore {
   }
 
   async getConfig(): Promise<Config> {
-    await this.loaded;
+    await this.ready();
     if (this.live()) {
       try {
         const config = await this.inner.getConfig();
@@ -550,7 +641,7 @@ export class OfflineStore extends EventTarget implements NoteStore {
   }
 
   async setConfig(config: Config) {
-    await this.loaded;
+    await this.ready();
     await this.kv.set(this.key('config'), config);
     if (this.live()) {
       try {
@@ -559,7 +650,7 @@ export class OfflineStore extends EventTarget implements NoteStore {
         this.failed(e);
       }
     }
-    if (!this.queue.some((op) => op.kind === 'config')) this.enqueue({ kind: 'config' });
+    if (!this.queue.some((op) => op.kind === 'config' && op !== this.sending)) this.enqueue({ kind: 'config' });
     await this.save();
     this.pendingStatus();
   }

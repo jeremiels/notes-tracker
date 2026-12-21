@@ -96,6 +96,17 @@ interface Blocker {
   run: () => Promise<void>;
 }
 
+/** A note's text typed but not saved yet. */
+interface Draft {
+  id: string;
+  content: string;
+  /** The text it was edited from (see NoteStore.write). */
+  base: string;
+  /** The storage it belongs to (its label): never written to another one. */
+  store: string;
+  saving?: Promise<void>;
+}
+
 type SaveState = 'saved' | 'pending' | 'saving' | 'error';
 const SAVE_DELAY = 800;
 const SYNC_DELAY = 5000;
@@ -320,7 +331,15 @@ export class AppShell extends LitElement {
   private auth = new GoogleAuth(import.meta.env.VITE_GOOGLE_CLIENT_ID ?? '');
   private store: NoteStore = new LocalStore();
   private timer?: number;
-  private draft?: { id: string; content: string };
+  /**
+   * Typing not saved yet, by note. Several at once when a save failed and another note was opened:
+   * each stays here, shown when its note is opened again, until it is saved.
+   */
+  private drafts = new Map<string, Draft>();
+  /** The open note's text as the store has it: what the next edit is made from. */
+  private base = '';
+  /** Changes when another note is opened, not when the open one gets another id (sent to Drive, renamed): the editor then keeps its cursor and undo. */
+  private docKey = 0;
   private index = new TaskIndex();
   private calendar = new CalendarSync(this.auth.getToken);
   private syncTimer?: number;
@@ -397,7 +416,10 @@ export class AppShell extends LitElement {
     addEventListener('online', this.onOnline);
     this.auth.onBlocked = () => (this.signedIn = false);
     document.addEventListener('visibilitychange', this.onOnline);
-    this.retryTimer = window.setInterval(() => this.syncStatus?.pending && void this.sendQueued(), RETRY_DELAY);
+    this.retryTimer = window.setInterval(() => {
+      if (this.drafts.size) void this.flush();
+      if (this.syncStatus?.pending) void this.sendQueued();
+    }, RETRY_DELAY);
     // Reminders are planned 24 h ahead: re-plan every hour.
     this.reminderTimer = window.setInterval(() => {
       this.scheduleReminders();
@@ -484,7 +506,7 @@ export class AppShell extends LitElement {
       );
       const meta = found ? await this.store.write(found.id, md) : await this.store.create(uniqueName(name, this.takenNames()), md);
       this.index.set(meta, md);
-      if (this.current?.id === meta.id) this.content = md;
+      if (this.current?.id === meta.id) this.content = this.base = md;
       return meta;
     });
     if (!meta) return undefined;
@@ -561,18 +583,21 @@ export class AppShell extends LitElement {
     this.syncStatus = (e as CustomEvent<SyncStatus>).detail;
   };
 
-  /** Notes created offline now have their Drive id; changes made elsewhere meanwhile became copies. */
+  /**
+   * Notes created offline now have their Drive id; changes made elsewhere meanwhile became copies.
+   * If the open note is one of those, the editor goes on in the copy, which holds the text it shows.
+   */
   private onSynced = async (e: Event) => {
     const { remapped, conflicts } = (e as CustomEvent<SyncedDetail>).detail;
-    if (this.draft && remapped[this.draft.id]) this.draft = { ...this.draft, id: remapped[this.draft.id] };
-    const current = this.current && (remapped[this.current.id] ?? this.current.id);
-    if (Object.keys(remapped).length || conflicts.length) await this.refresh();
-    if (current) this.current = this.notes.find((n) => n.id === current) ?? this.current;
-    // The open note now holds the other device's text: show it, so the next save doesn't overwrite it.
-    if (current && !this.draft && conflicts.some((c) => c.id === current)) {
-      const md = await this.run(() => this.store.read(current));
-      if (md !== undefined && this.current?.id === current) this.content = md;
+    for (const [from, to] of Object.entries(remapped)) this.follow(from, { id: to });
+    let openOther: string | undefined;
+    for (const c of conflicts) {
+      if (this.current?.id === c.id) openOther = c.id;
+      this.follow(c.id, { id: c.copyId, name: c.copy });
     }
+    if (Object.keys(remapped).length || conflicts.length) await this.refresh();
+    const current = this.current?.id;
+    if (current) this.current = this.notes.find((n) => n.id === current) ?? this.current;
     if (conflicts.length) {
       const copy = conflicts[0].copy;
       this.notice = {
@@ -580,11 +605,21 @@ export class AppShell extends LitElement {
           conflicts.length === 1
             ? `Note modifiée ailleurs entre-temps : ta version est dans « ${title(copy)} »`
             : `${conflicts.length} notes modifiées ailleurs entre-temps : tes versions sont dans des copies « (conflit …) »`,
-        action: 'Ouvrir',
-        run: () => void this.openById(this.notes.find((n) => n.name === copy)?.id ?? ''),
+        action: openOther ? 'Voir l’autre' : 'Ouvrir',
+        run: () => void this.openById(openOther ?? conflicts[0].copyId),
       };
     }
   };
+
+  /** The open note and its typing go on under another id. */
+  private follow(from: string, to: Partial<NoteMeta> & { id: string }) {
+    if (this.current?.id === from) this.current = { ...this.current, ...to };
+    const draft = this.drafts.get(from);
+    if (!draft || from === to.id) return;
+    this.drafts.delete(from);
+    draft.id = to.id;
+    this.drafts.set(to.id, draft);
+  }
 
   private watchStore(store: OfflineStore) {
     this.unwatchStore();
@@ -661,7 +696,7 @@ export class AppShell extends LitElement {
   }
 
   private onUnload = (e: BeforeUnloadEvent) => {
-    if (this.draft) e.preventDefault();
+    if (this.drafts.size) e.preventDefault();
   };
 
   /**
@@ -690,7 +725,7 @@ export class AppShell extends LitElement {
   /** Reloads once the open note is saved; if the save fails, the page (and the text) stays. */
   private async reloadSafely() {
     await this.flush();
-    if (!this.draft) location.reload();
+    if (!this.drafts.size) location.reload();
   }
 
   private async run<T>(fn: () => Promise<T>): Promise<T | undefined> {
@@ -944,7 +979,19 @@ export class AppShell extends LitElement {
     if ((await this.run(() => this.index.refresh(this.store, this.notes))) === undefined && this.error) return false;
     this.indexReady = true;
     this.syncIndex();
+    await this.showLatest();
     return true;
+  }
+
+  /** The open note was changed on another device: its new text shows, unless something typed here waits to be saved. */
+  private async showLatest() {
+    const open = this.current;
+    const note = open && this.notes.find((n) => n.id === open.id);
+    if (!note || note.modified === open.modified || this.drafts.has(note.id)) return;
+    const text = await this.run(() => this.store.read(note.id));
+    if (text === undefined || this.current?.id !== note.id || this.drafts.has(note.id)) return;
+    this.current = note;
+    if (text !== this.base) this.content = this.base = text;
   }
 
   private async loadGoals() {
@@ -1096,7 +1143,7 @@ export class AppShell extends LitElement {
         this.index.set(meta, md);
         if (this.current?.id === meta.id) {
           this.current = meta;
-          this.content = md;
+          this.content = this.base = md;
         }
         return meta;
       });
@@ -1209,7 +1256,7 @@ export class AppShell extends LitElement {
     if (!note) return;
     if (this.current?.id === note.id) {
       this.content = completeTask(this.content, task.line, done);
-      this.draft = { id: note.id, content: this.content };
+      this.setDraft();
       await this.flush();
       return;
     }
@@ -1264,7 +1311,7 @@ export class AppShell extends LitElement {
       const after = edit(before);
       if (after === before) return undefined;
       this.content = after;
-      this.draft = { id: noteId, content: after };
+      this.setDraft();
       await this.flush();
       return { noteId, before, after };
     }
@@ -1335,19 +1382,35 @@ export class AppShell extends LitElement {
 
   private async open(note: NoteMeta) {
     await this.flush();
-    const [text] = await Promise.all([this.run(() => this.store.read(note.id)), this.run(loadEditor)]);
+    // Its last save failed: what was typed, not what the storage still has.
+    const unsaved = () => {
+      const draft = this.drafts.get(note.id);
+      return draft?.store === this.store.label ? draft : undefined;
+    };
+    const [read] = await Promise.all([unsaved() ? undefined : this.run(() => this.store.read(note.id)), this.run(loadEditor)]);
+    const draft = unsaved();
+    const text = draft?.content ?? read;
     if (text === undefined) return;
     // Opening a note of the other space (search, link, calendar) moves there, so the sidebar shows its neighbours.
     if (!this.index.isTracker(note.id) && getSpace(text) !== this.space) this.switchSpace(getSpace(text));
     this.picker.close();
+    if (this.current?.id !== note.id) this.docKey++;
     this.current = note;
     this.content = text;
+    this.base = draft?.base ?? text;
+    this.save = draft ? 'error' : 'saved';
     this.view = 'note';
     this.menu = false;
     this.expand(folderOf(note));
     // Old emoji task markers (📅 🔁 ⏰ ✅) and ISO dates are rewritten (plain text, French dates), and saved, when the note is opened.
     const clean = this.index.isData(note.id) ? frListDates(cleanTaskMarkers(text)) : cleanTaskMarkers(text);
     if (clean !== text) this.onChange(new CustomEvent('change', { detail: clean }));
+    // Another note's text still isn't saved: opening this one must not hide it.
+    const lost = [...this.drafts.values()].find((d) => d.id !== note.id && !d.saving);
+    if (lost) {
+      const name = title(this.notes.find((n) => n.id === lost.id)?.name ?? '');
+      this.error = `« ${name} » n’est pas enregistrée : ton texte est gardé tant que l’app reste ouverte, et l’enregistrement est réessayé.`;
+    }
   }
 
   /** A click on `[[Note]]`: opens the note, or creates it when it doesn't exist yet (as Obsidian does). */
@@ -1479,8 +1542,10 @@ export class AppShell extends LitElement {
     if (folder && !this.folders.includes(folder)) this.folders = [...this.folders, ...ancestors(folder)];
     this.expand(folder);
     this.notes = [note, ...this.notes];
+    this.docKey++;
     this.current = note;
-    this.content = md;
+    this.content = this.base = md;
+    this.save = 'saved';
     this.view = 'note';
     this.menu = false;
     if (md) {
@@ -1508,31 +1573,51 @@ export class AppShell extends LitElement {
     // Native `change` events (a task checkbox in the editor) bubble here too: only the editor's carry Markdown.
     if (!this.current || typeof e.detail !== 'string') return;
     this.content = recurAfterEdit(this.content, e.detail) ?? e.detail;
-    this.draft = { id: this.current.id, content: this.content };
+    this.setDraft();
     this.save = 'pending';
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => void this.flush(), SAVE_DELAY);
   }
 
-  /** Writes the pending draft, if any. */
+  /** The open note's text waits to be saved. */
+  private setDraft() {
+    const { id } = this.current!;
+    this.drafts.set(id, { id, content: this.content, base: this.base, store: this.store.label });
+  }
+
+  /** Writes what was typed, including what couldn't be saved before; done once it is written, or failed. */
   private async flush() {
     clearTimeout(this.timer);
-    const draft = this.draft;
-    if (!draft) return;
-    this.draft = undefined;
-    this.save = 'saving';
-    const meta = await this.run(() => this.store.write(draft.id, draft.content));
+    const mine = [...this.drafts.values()].filter((d) => d.store === this.store.label);
+    await Promise.all(mine.map((d) => (d.saving ??= this.saveDraft(d))));
+  }
+
+  private async saveDraft(draft: Draft) {
+    const shown = () => this.current?.id === draft.id;
+    if (shown()) {
+      this.save = 'saving';
+      // What is typed from here on is made from this text.
+      this.base = draft.content;
+    }
+    const meta = await this.run(() => this.store.write(draft.id, draft.content, draft.base));
+    const latest = this.drafts.get(draft.id);
     if (!meta) {
-      this.draft ??= draft;
-      this.save = 'error';
+      // It stays in `drafts`, for the next save. What was typed since is still made from the older text.
+      draft.saving = undefined;
+      if (latest && latest !== draft) latest.base = draft.base;
+      if (shown()) {
+        this.base = draft.base;
+        this.save = 'error';
+      }
       return;
     }
+    if (latest === draft) this.drafts.delete(draft.id);
     this.notes = [meta, ...this.notes.filter((n) => n.id !== meta.id)];
     if (this.current?.id === meta.id) this.current = meta;
     this.index.set(meta, draft.content);
     this.syncIndex();
     this.scheduleSync();
-    this.save = this.draft ? 'pending' : 'saved';
+    if (shown()) this.save = this.drafts.has(draft.id) ? 'pending' : 'saved';
   }
 
   private async rename(e: Event) {
@@ -1541,6 +1626,9 @@ export class AppShell extends LitElement {
 
   private async renameTo(name: string) {
     if (!this.current || !name || name === title(this.current.name)) return;
+    // A local folder's ids are paths: typing saved after the rename would bring the old file back.
+    await this.flush();
+    if (!this.current) return;
     const old = title(this.current.name);
     const linking = this.index.backlinks(this.current.id, this.current.name);
     const oldId = this.current.id;
@@ -1564,7 +1652,7 @@ export class AppShell extends LitElement {
     this.notes = this.notes.map((n) => (n.id === oldId ? meta : n));
     if (oldId !== meta.id) this.index.delete(oldId);
     if (content !== undefined) this.index.set(meta, content);
-    if (this.current?.id === oldId) this.current = meta;
+    this.follow(oldId, meta);
   }
 
   /** Opens the folder and its parents in the sidebar. */
@@ -1637,6 +1725,8 @@ export class AppShell extends LitElement {
         if (next === md) return undefined;
         const meta = await this.store.write(id, next);
         this.index.set(meta, next);
+        // A note that links to itself.
+        if (this.current?.id === id && !this.drafts.has(id)) this.content = this.base = next;
         return meta;
       });
       if (updated) this.notes = [updated, ...this.notes.filter((n) => n.id !== updated.id)];
@@ -1666,7 +1756,7 @@ export class AppShell extends LitElement {
   private async removeNote() {
     const note = this.current;
     if (!note) return;
-    this.draft = undefined;
+    this.drafts.delete(note.id);
     clearTimeout(this.timer);
     await this.run(() => this.store.remove(note.id));
     this.notes = this.notes.filter((n) => n.id !== note.id);
@@ -1835,7 +1925,7 @@ export class AppShell extends LitElement {
       ? `${n} note${n > 1 ? 's' : ''} restaurée${n > 1 ? 's' : ''} depuis ${p.file}`
       : `Rien à restaurer : tout est déjà à jour`;
     const mine = this.current && p.plan.replaced.find((r) => r.id === this.current!.id);
-    if (mine) this.content = mine.content;
+    if (mine) this.content = this.base = mine.content;
     await this.refresh();
   }
 
@@ -3093,7 +3183,7 @@ export class AppShell extends LitElement {
         <note-properties .fields=${this.fields} .values=${visibleProps(this.content)} @prop-change=${this.onProp}></note-properties>
         ${day ? html`<rapid-log @log-entry=${(e: CustomEvent<{ kind: EntryKind; text: string }>) => this.logEntry(day, e.detail)}></rapid-log>` : nothing}
         <note-editor
-          .noteId=${this.current.id}
+          .noteId=${String(this.docKey)}
           .markdown=${this.content}
           ?bujo=${!!day}
           .links=${this.linkTargets}

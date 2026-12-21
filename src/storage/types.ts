@@ -13,7 +13,12 @@ export interface NoteStore {
   read(id: string): Promise<string>;
   /** Creates the note in `folder` (default: the root). */
   create(name: string, content: string, folder?: string): Promise<NoteMeta>;
-  write(id: string, content: string): Promise<NoteMeta>;
+  /**
+   * `base`: the text this one was edited from (default: the one last read). A store shared with other
+   * devices compares it with what it holds now: if that changed, `content` is saved as a new note next
+   * to it, whose metadata (another id) is returned.
+   */
+  write(id: string, content: string, base?: string): Promise<NoteMeta>;
   rename(id: string, name: string): Promise<NoteMeta>;
   remove(id: string): Promise<void>;
   /** Every folder path under the notes root, empty ones included (hidden ones like `.trash` left out). */

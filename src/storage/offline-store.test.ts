@@ -174,7 +174,7 @@ describe('OfflineStore', () => {
     expect(files.get(note.id)?.content).toBe('version ordinateur');
     const copy = [...files.values()].find((f) => f.name === 'Courses (conflit 20-12-2026 14h05).md');
     expect(copy?.content).toBe('version téléphone');
-    expect(synced).toEqual([[{ id: note.id, copy: 'Courses (conflit 20-12-2026 14h05).md' }]]);
+    expect(synced).toEqual([[{ id: note.id, copy: 'Courses (conflit 20-12-2026 14h05).md', copyId: copy?.id }]]);
     expect(await store.read(note.id)).toBe('version ordinateur');
   });
 
@@ -247,6 +247,164 @@ describe('OfflineStore', () => {
     await again.list();
     expect(await again.read(note.id)).toBe('pain, beurre');
     expect(reads).toBe(1);
+  });
+
+  describe('while a change is being sent', () => {
+    /** Holds the next `method` call to Drive until `release` is called. */
+    function hold(remote: NoteStore, method: 'write' | 'create' | 'setConfig') {
+      const original = remote[method].bind(remote) as (...a: unknown[]) => Promise<unknown>;
+      let release!: () => void;
+      let reached!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      const started = new Promise<void>((r) => (reached = r));
+      (remote as unknown as Record<string, unknown>)[method] = async (...args: unknown[]) => {
+        (remote as unknown as Record<string, unknown>)[method] = original;
+        reached();
+        await gate;
+        return original(...args);
+      };
+      return { release, started };
+    }
+    const contents = (files: Map<string, { name: string; content: string }>) =>
+      Object.fromEntries([...files.values()].map((f) => [f.name, f.content]));
+
+    /** Notes A and B changed offline, then back online. */
+    async function queued() {
+      const s = setup();
+      const a = await s.store.create('A', 'a0');
+      const b = await s.store.create('B', 'b0');
+      await s.store.list();
+      s.net.up = false;
+      await s.store.write(a.id, 'a1');
+      await s.store.write(b.id, 'b1');
+      s.net.up = true;
+      return { ...s, a, b, remote: (s.store as unknown as { inner: NoteStore }).inner };
+    }
+
+    it('sends what is typed meanwhile after it, without a conflict', async () => {
+      const { store, files, a, remote } = await queued();
+      const { release, started } = hold(remote, 'write');
+      const sync = store.sync();
+      await started;
+      await store.write(a.id, 'a2');
+      expect(await store.read(a.id)).toBe('a2');
+      release();
+      await sync;
+      await store.sync();
+      expect(contents(files)).toEqual({ 'A.md': 'a2', 'B.md': 'b1' });
+      await store.list();
+      expect(await store.read(a.id)).toBe('a2');
+      expect(store.status).toMatchObject({ state: 'ok', pending: 0 });
+    });
+
+    it('keeps what is typed in a note being created', async () => {
+      const { store, files, net } = setup();
+      await store.list();
+      net.up = false;
+      const note = await store.create('Idée', 'v1');
+      net.up = true;
+      const { release, started } = hold((store as unknown as { inner: NoteStore }).inner, 'create');
+      const sync = store.sync();
+      await started;
+      await store.write(note.id, 'v2');
+      await store.rename(note.id, 'Projet');
+      release();
+      await sync;
+      await store.sync();
+      expect(contents(files)).toEqual({ 'Projet.md': 'v2' });
+      expect(await store.read(note.id)).toBe('v2');
+    });
+
+    it('deletes a note being sent without losing the next change', async () => {
+      const { store, files, a, remote } = await queued();
+      const { release, started } = hold(remote, 'write');
+      const sync = store.sync();
+      await started;
+      await store.remove(a.id);
+      release();
+      await sync;
+      await store.sync();
+      expect(contents(files)).toEqual({ 'B.md': 'b1' });
+      expect((await store.list()).map((n) => n.name)).toEqual(['B.md']);
+    });
+
+    it('sends the settings changed meanwhile', async () => {
+      const { store, net, config } = setup();
+      await store.list();
+      net.up = false;
+      await store.setConfig({ goalKmMonth: '100' });
+      net.up = true;
+      const { release, started } = hold((store as unknown as { inner: NoteStore }).inner, 'setConfig');
+      const sync = store.sync();
+      await started;
+      await store.setConfig({ goalKmMonth: '200' });
+      release();
+      await sync;
+      await store.sync();
+      expect(config()).toEqual({ goalKmMonth: '200' });
+    });
+
+    it('sends quick saves in order, online', async () => {
+      const { store, files } = setup();
+      const note = await store.create('A', 'a0');
+      const { release, started } = hold((store as unknown as { inner: NoteStore }).inner, 'write');
+      const first = store.write(note.id, 'a1', 'a0');
+      await started;
+      const second = store.write(note.id, 'a2', 'a1');
+      release();
+      await Promise.all([first, second]);
+      await store.sync();
+      expect(contents(files)).toEqual({ 'A.md': 'a2' });
+    });
+  });
+
+  describe('online, with another device', () => {
+    it('saves a copy instead of overwriting the other device’s text, then goes on in it', async () => {
+      const { store, files, edit } = setup();
+      const note = await store.create('Courses', 'pain');
+      await store.list();
+      edit(note.id, 'pain, sel (téléphone)');
+      const saved = await store.write(note.id, 'pain, lait', 'pain');
+      expect(saved.name).toBe('Courses (conflit 20-12-2026 14h05).md');
+      expect(files.get(note.id)?.content).toBe('pain, sel (téléphone)');
+      expect(await store.read(note.id)).toBe('pain, sel (téléphone)');
+      await store.write(saved.id, 'pain, lait, oeufs', 'pain, lait');
+      expect([...files.values()].map((f) => f.content)).toEqual(['pain, sel (téléphone)', 'pain, lait, oeufs']);
+    });
+
+    it('sees the conflict when the new text was already read here, but not shown', async () => {
+      const { store, files, edit } = setup();
+      const note = await store.create('Courses', 'pain');
+      edit(note.id, 'téléphone');
+      await store.list();
+      // The index reads every changed note; the editor still shows « pain ».
+      await store.read(note.id);
+      await store.write(note.id, 'pain, lait', 'pain');
+      expect(files.get(note.id)?.content).toBe('téléphone');
+      expect(files.size).toBe(2);
+    });
+
+    it('sees no conflict when only the date changed, or when the text had arrived', async () => {
+      const { store, files, edit } = setup();
+      const note = await store.create('Courses', 'pain');
+      edit(note.id, 'pain');
+      await store.write(note.id, 'pain, lait', 'pain');
+      edit(note.id, 'pain, lait, sel');
+      await store.write(note.id, 'pain, lait, sel', 'pain, lait');
+      expect([...files.values()].map((f) => f.content)).toEqual(['pain, lait, sel']);
+    });
+  });
+
+  it('sends a queue kept by an older version of the app', async () => {
+    const { files, kv, make, store } = setup();
+    const note = await store.create('Courses', 'pain');
+    await store.list();
+    const key = 'Google Drive / Notes|state';
+    const state = await kv.get<{ queue: unknown[] }>(key);
+    await kv.set(key, { ...state, queue: [{ kind: 'write', id: note.id, base: files.get(note.id)!.modified }] });
+    await kv.set(`Google Drive / Notes|body:${note.id}`, 'pain, lait');
+    await make().sync();
+    expect([...files.values()].map((f) => f.content)).toEqual(['pain, lait']);
   });
 
   it('names conflict copies with a French date', () => {
